@@ -4,7 +4,7 @@
 
 **Test your tactics locally with the original FM27 match engine.**
 
-> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venue and opponent mix, a sampling plan for the labs, Find best tactic, and pausing. The changes are written by Claude (Anthropic's AI model) for the account owner. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
+> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venue and opponent mix, a sampling plan for the labs, Find best tactic, and pausing. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
 
 Configure both squads in Free Simulation or import an FM27 career save to play opponents from the same league. Compare scores, xG, shots, possession and passing statistics across complete matches.
 

@@ -625,8 +625,6 @@ window.FM27EnglishMessages = {
  "逐事件导出仅用于完整整场比赛": "Event-by-event export is only for complete full matches",
  "逐事件导出目前仅支持已验证的 Steam FM27 27.1.1、27.2.0 和 27.2.1 构建": "Event-by-event export currently supports only the verified Steam FM27 builds 27.1.1, 27.2.0 and 27.2.1",
  "缺少当前引擎的个人指令规则，请更新桌面工具的数据包。": "Individual instruction rules for this engine are missing. Update the app's data package.",
- "主": "Home",
- "客": "Away",
  "需要1–10000个不重复种子": "Enter 1–10000 different seeds",
  "旧版名单不完整": "The old-format squad is incomplete",
  "旧版无球阵型不完整": "The old-format out-of-possession formation is incomplete",

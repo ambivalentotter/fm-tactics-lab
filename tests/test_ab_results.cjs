@@ -38,9 +38,9 @@ const order=()=>{const html=c.abReport(job);return html.indexOf('>Press<')<html.
 c.setSort({key:'d.xgd',direction:1});assert.equal(order(),false);
 c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),true);
 c.setSort({key:'name',direction:1});assert.equal(order(),false);c.setSort(null);assert.equal(order(),true);
-assert.doesNotMatch(c.abReport(job),/ab-venue/);
-c.open.add('0');assert.equal(c.abReport(job).match(/ab-venue/g).length,2);
-assert.doesNotMatch(c.abReport(job),/NaN|undefined|null/);
+// One team quality: an opponent has nothing to unfold, and home and away are never listed.
+c.open.add('0');assert.doesNotMatch(c.abReport(job),/ab-toggle|ab-sub|ab-venue|[>][主客]</);
+assert.doesNotMatch(c.abReport(job),/NaN|undefined|null/);c.open.clear();
 // Quick runs without statistics, one venue, one opponent.
 const plain={mode:'comparison',runs:['A','B'].map(variant=>({variant,seed:1,result:{score:[1,0]}}))};
 assert.doesNotMatch(c.abReport(plain),/NaN|undefined|ab-toggle|tfoot/);
@@ -108,6 +108,53 @@ const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
 assert.match(c.matchStatistics(one),/colspan="9"/);assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
 assert.equal(c.qualityReport(one).match(/<tr>/g).length,5);assert.doesNotMatch(c.qualityReport(one),/NaN|undefined|null/);
 assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/labMatchup|劣势/);
+// Unfolding: team quality by opponent, on two venues, against a direct calculation on the same matches.
+{
+ const names=['Press','Block','Wide'],made=[];
+ ids.forEach((quality,q)=>names.forEach((opponent,entry)=>[0,1,2].forEach(seed=>['H','A'].forEach((venue,v)=>['A','B'].forEach(group=>{
+  const xg=1+q/3+(group==='B')*(entry-1+seed/10+v/20+q*entry/7);
+  made.push({variant:`${group}_${q}_${entry}_${venue}`,group,venue,quality,entry,seed,xg});
+ })))));
+ const crossed={mode:'comparison',tactic_pool:{enabled:true},run_conditions:{matchups:ids.map(id=>({id,tested_ca:138,opponent_ca:119}))},
+  schedule:Object.fromEntries(made.map(m=>[m.variant,{group:m.group,venue:m.venue,tested_side:+(m.venue==='A'),opponent_key:'x',matchup:m.quality}])),
+  runs:made.map(m=>{const teams=[team(m.xg,10,5,500,400,.5),team(1,10,5,500,400,.5)];if(m.venue==='A')teams.reverse();
+   return {variant:m.variant,seed:m.seed,tactic_pool_entry:{index:m.entry,name:names[m.entry],probability:1/3},result:{score:[1,1]},statistics:{teams}};})};
+ // Opponent e at quality q: both venues pooled, a block per venue and seed.
+ const direct=(q,entry)=>{
+  const deltas=made.filter(m=>m.group==='B'&&m.quality===ids[q]&&m.entry===entry).map(m=>m.xg-(1+q/3));
+  const mean=deltas.reduce((x,y)=>x+y)/6,error=Math.sqrt(deltas.reduce((s,x)=>s+(x-mean)**2,0)/5/6);
+  return [mean,mean-2.571*error,mean+2.571*error];
+ };
+ const signed=x=>(x>=.005?'+':'')+(Math.abs(x)<.005?0:x).toFixed(2);
+ const expected=(q,entry)=>{const [mean,low,high]=direct(q,entry);return [signed(mean),`${signed(low)} ～ ${signed(high)}`];};
+ // The lines under one row of one table: [label, change, range].
+ const under=(html,key)=>{
+  const from=html.indexOf(`data-ab-open="${key}"`),rest=html.slice(html.indexOf('</tr>',from)+5);
+  const block=/^(?:\s*<tr class="ab-sub">.*?<\/tr>)*/.exec(rest)[0];
+  return [...block.matchAll(/<th scope="row">(.*?)<\/th><td[^>]*>(.*?)<\/td><td>(.*?)<\/td>/g)].map(x=>[x[1].replace(/<[^>]*>/g,'').split(' ')[0],x[2],x[3]]);
+ };
+ c.setSort(null);c.open.clear();
+ let html=c.abReport(crossed);
+ assert.equal(html.match(/ab-toggle/g).length,6);assert.doesNotMatch(html,/ab-sub/);
+ assert.doesNotMatch(html,/data-ab-open="(quality-)?total"/);
+ c.open.add('quality-even');c.open.add('2');html=c.abReport(crossed);
+ assert.deepEqual(under(html,'quality-even'),names.map((name,entry)=>[name,...expected(1,entry)]));
+ assert.deepEqual(under(html,'2'),['劣势','势均力敌','优势'].map((name,q)=>[name,...expected(q,2)]));
+ assert.equal(html.match(/ab-sub/g).length,6);assert.doesNotMatch(html,/NaN|undefined|null|ab-venue|[>][主客]</);
+ const order=()=>under(c.abReport(crossed),'quality-even').map(line=>line[0]).join();
+ c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),'Wide,Block,Press');
+ c.setSort({key:'name',direction:1});assert.equal(order(),'Block,Press,Wide');
+ assert.deepEqual(under(c.abReport(crossed),'2').map(line=>line[0]),['劣势','势均力敌','优势']);
+ c.setSort(null);assert.equal(order(),'Press,Block,Wide');
+ // One opponent: the team qualities have nothing to unfold, the opponent still has.
+ c.open.add('0');
+ const lone=c.abReport({...crossed,runs:crossed.runs.filter(r=>r.tactic_pool_entry.index===0)});
+ assert.doesNotMatch(lone,/data-ab-open="quality-/);assert.equal(under(lone,'0').length,3);
+ // A quality without matches has no arrow.
+ const early=c.abReport({...crossed,runs:crossed.runs.filter(r=>!r.variant.includes('_2_'))});
+ assert.doesNotMatch(early,/data-ab-open="quality-favourite"/);assert.match(early,/data-ab-open="quality-even"/);
+ c.open.clear();
+}
 console.log('A/B summary, opponent table and ranges verified');
 // The combined range when some qualities have few finished matches. The old size is the number of seeds.
 {

@@ -192,25 +192,27 @@ function abSorted(rows){
  });
 }
 const abColumns=[['n','场数'],['xg','xG'],['xga','对手 xG'],['xgd','净 xG'],['gf','进球'],['ga','失球'],['points','积分']];
-function abBreakdown(matches,rows,title,name,sortable){
+// unfold gives the lines under an open row, as [label, row]. They are only worked out for open rows.
+function abBreakdown(matches,rows,title,name,sortable,unfold){
  const help='每场 B 减 A。';
- const venues=new Set(matches.map(match=>match.venue)).size>1;
  const header=(key,label,first='')=>sortable?sortHeader(key,label,first,abSort,'ab-sort'):`<th ${first}>${label}</th>`;
  const cells=row=>`<td class="ab-first ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
   +['a','b'].map(group=>abColumns.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${key==='n'?row[group].n:key==='xgd'?abSigned(row[group][key]):abNumber(row[group][key])}</td>`).join('')).join('');
- const line=(row,label)=>{
-  const open=abOpen.has(row.key);
-  return `<tr><th scope="row">${venues?`<button type="button" class="ab-toggle" data-ab-open="${esc(row.key)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i>${label}</button>`:label}</th>${cells(row)}</tr>`
-   +(venues&&open?[['H','主'],['A','客']].map(([venue,name])=>`<tr class="ab-venue"><th scope="row">${name}</th>${cells(abRow(row.part.filter(match=>match.venue===venue)))}</tr>`).join(''):'');
+ const line=(row,label,lines)=>{
+  const open=Boolean(lines)&&abOpen.has(row.key);
+  return `<tr><th scope="row">${lines?`<button type="button" class="ab-toggle" data-ab-open="${esc(row.key)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i>${label}</button>`:label}</th>${cells(row)}</tr>`
+   +(open?lines(row).map(([label,part])=>`<tr class="ab-sub"><th scope="row">${label}</th>${cells(part)}</tr>`).join(''):'');
  };
  const total={key:sortable?'total':'quality-total',part:matches,...abRow(matches)};
  return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="2" class="ab-first" title="${help}">B − A</th><th colspan="7" class="ab-first">对照 A</th><th colspan="7" class="ab-first">本次 B</th></tr>
   <tr>${header('d.xgd','净 xG',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
-  <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row))).join('')}</tbody>${rows.length>1||venues?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
+  <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row),row.part.length?unfold:null)).join('')}</tbody>${rows.length>1?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
 }
-function abOpponentTable(matches){
- const name=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('当前对手'))}</span>${row.share==null?'':` <small>${pct(row.share)}</small>`}`;
- return abBreakdown(matches,abOpponents(matches),'对手战术',name,true);
+const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('当前对手'))}</span>${row.share==null?'':` <small>${pct(row.share)}</small>`}`;
+// An opponent unfolds to its result at each team quality, when more than one was played.
+function abOpponentTable(job,matches){
+ const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
+ return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
 }
 // The same for a run of one tactic: its result against each quality.
 function qualityReport(job){
@@ -224,13 +226,16 @@ function abReport(job){
  const {matches,stage}=abMatches(job);
  if(!matches.length)return '';
  const total=abRow(matches),d=total.d,qualities=abQualityRows(job,matches);
- const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false):'';
+ // A team quality unfolds to its result against each opponent, sorted like the opponent table.
+ const against=new Set(matches.map(match=>match.key)).size>1
+  ?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
+ const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
  const row=(group,label)=>{const t=total[group];return `<tr><th scope="row">${label}${name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''}</th><td>${t.n}</td><td>${abSigned(t.xgd)}</td><td>${abBounds(t.range)}</td><td>${abSigned(t.gd)}</td><td>${abNumber(t.points)}</td><td>${t.wins} / ${t.draws} / ${t.losses}</td></tr>`;};
  return `<section class="card ab-report"><div class="card-head"><h3>A/B 对比</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
   <div class="table-scroll"><table class="ab-table ab-summary"><thead><tr><th>战术</th><th>场数</th><th>场均净 xG</th><th>95% 区间</th><th>场均净胜球</th><th>场均积分</th><th>胜 / 平 / 负</th></tr></thead><tbody>
   ${row('a','对照 A')}${row('b','本次 B')}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.gd)}</td><td>${abSigned(d.points)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>
-  ${tables}${tables&&!job.tactic_pool?.enabled?'':abOpponentTable(matches)}</section>`;
+  ${tables}${tables&&!job.tactic_pool?.enabled?'':abOpponentTable(job,matches)}</section>`;
 }
 // Every row comes from what the engine reports for a team in every mode: score, xG, shots,
 // shots on target, passes, completed passes and possession. Ratios are ratios of totals.
