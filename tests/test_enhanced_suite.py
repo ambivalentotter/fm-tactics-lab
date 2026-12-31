@@ -14,6 +14,7 @@ import fm27_fmf_offline
 import desktop_tactical_analysis as ta
 import desktop_enhanced_analytics as ea
 import desktop_season_suite as ss
+import fm27_season as rules
 
 
 class TestOfflineFmf(unittest.TestCase):
@@ -188,25 +189,15 @@ class TestEnhancedAnalytics(unittest.TestCase):
 
 class TestSeasonSuite(unittest.TestCase):
     def test_five_league_rules(self):
-        # Serie A stepped rule: 5, 10, 15, 19, 23
-        sa = ss.resolve_discipline_rule('serie_a')
-        self.assertEqual(sa['straight_red_games'], 1)
-        self.assertEqual(ss.accumulate_yellow_ban(4, 1, 10, sa['thresholds']), (5, 1))
-        self.assertEqual(ss.accumulate_yellow_ban(18, 1, 30, sa['thresholds']), (19, 1))
-        # Premier League cutoff rule: 5th yellow at round 25 does NOT trigger a ban
-        pl = ss.resolve_discipline_rule('premier_league')
-        self.assertEqual(ss.accumulate_yellow_ban(4, 1, 25, pl['thresholds']), (5, 0))
-        self.assertEqual(ss.accumulate_yellow_ban(9, 1, 28, pl['thresholds']), (10, 2))
-        # Auto league DB ID resolution across all five major leagues
-        self.assertEqual(ss.resolve_discipline_rule('auto', league_db_id=11)['id'], 'premier_league')
-        self.assertEqual(ss.resolve_discipline_rule('auto', league_db_id=67)['id'], 'la_liga')
-        self.assertEqual(ss.resolve_discipline_rule('auto', league_db_id=32)['id'], 'serie_a')
-        self.assertEqual(ss.resolve_discipline_rule('auto', league_db_id=22)['id'], 'bundesliga')
-        self.assertEqual(ss.resolve_discipline_rule('auto', league_db_id=16)['id'], 'ligue_1')
-        # Custom rule
-        cu = ss.resolve_discipline_rule('custom', custom_every_n=4, custom_red=2)
-        self.assertEqual(cu['straight_red_games'], 2)
-        self.assertEqual(ss.accumulate_yellow_ban(3, 1, 12, cu['thresholds']), (4, 1))
+        def ban(name, yellows, match):
+            return rules.book(yellows - 1, 1, match, rules.rule_by_name(name)['thresholds'])[1]
+        # Serie A: 5, 10, 14, 17, 19, then every card
+        self.assertEqual([yellows for yellows in range(1, 23) if ban('serie_a', yellows, 30)], [5, 10, 14, 17, 19, 20, 21, 22])
+        # Premier League cutoff: the 5th yellow at round 25 does not ban
+        self.assertEqual((ban('premier_league', 5, 25), ban('premier_league', 5, 19), ban('premier_league', 10, 28)), (0, 1, 2))
+        # The league's id in the database names its rule
+        self.assertEqual([rules.rule_for(number)['id'] for number in (11, 67, 32, 22, 16, 999)],
+                         ['premier_league', 'la_liga', 'serie_a', 'bundesliga', 'ligue_1', 'general'])
 
     def test_dual_tactic_switching(self):
         self.assertEqual(ss.select_tactic_for_match({'mode': 'off'}, is_home=False, opponent_rank=1, opponent_strength=80, own_strength=70), 'A')
@@ -216,21 +207,6 @@ class TestSeasonSuite(unittest.TestCase):
         self.assertEqual(ss.select_tactic_for_match({'mode': 'away_top_n', 'top_n': 6}, is_home=True, opponent_rank=2, opponent_strength=80, own_strength=70), 'A')
         self.assertEqual(ss.select_tactic_for_match({'mode': 'away_top_n', 'top_n': 6}, is_home=False, opponent_rank=2, opponent_strength=80, own_strength=70), 'B')
         self.assertEqual(ss.select_tactic_for_match({'mode': 'strength_delta', 'strength_delta': 2.0}, is_home=True, opponent_rank=4, opponent_strength=73.0, own_strength=70.5), 'B')
-
-    def test_season_manager_latest_and_cancel(self):
-        mgr = ss.ContinuousSeasonManager()
-        self.assertIsNone(mgr.latest())
-        self.assertFalse(mgr.is_busy())
-        self.assertFalse(mgr.cancel('missing')['accepted'])
-        mgr.jobs['s1'] = {'id': 's1', 'status': 'running', 'stage': 'running'}
-        mgr._active_id = 's1'
-        self.assertTrue(mgr.is_busy())
-        self.assertEqual(mgr.latest()['id'], 's1')
-        res = mgr.cancel('s1')
-        self.assertTrue(res['accepted'])
-        self.assertIn('取消', mgr.status('s1')['stage'])
-        mgr.jobs['s1']['status'] = 'cancelled'
-        self.assertFalse(mgr.is_busy())
 
 
 class TestReliabilityAndPerformanceFixes(unittest.TestCase):

@@ -18,7 +18,7 @@ def validate_saved_run(job,known,planned,run):
 
 
 def check_finished_runs(job,known,planned,progress):
-    """Hash every saved log; replay the full validation once per tactic.
+    """Hash every saved log; replay the full validation once per tactic, or once per simulated season.
 
     Each log passed full validation when it was recorded, so an unchanged hash
     lets the experiment continue. Returns False if the user cancels, otherwise
@@ -44,7 +44,8 @@ def check_finished_runs(job,known,planned,progress):
             index=job['_pool_draws'][str(run['seed'])]
             if run.get('tactic_pool_entry',{}).get('index')!=index:
                 raise ValueError('已完成比赛的客队战术与原安排不符')
-        key=(run['variant'],index);work.append((run,key not in first))
+        group=getattr(planned,'group',str)(run['variant'])
+        key=(group,index);work.append((run,key not in first))
         if key in first and position>=validated:later.append((position,run))
         first.add(key)
     with ThreadPoolExecutor(8) as pool:

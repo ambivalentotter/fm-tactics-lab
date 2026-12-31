@@ -68,7 +68,6 @@ EXECUTION_EXPERIMENT_DLLS = {
     'c986c4696bd672d0e78491d51fd5fb141268cfabc5fc13256879e54a1b2d95d4',
     '56f41570fc37ef339e31fa95646b5247c1c3d7fe2aea69f701a43d17783eb0e5',
 }
-SEASON_MANAGER = season_suite.ContinuousSeasonManager()
 EXECUTION_COMPONENTS = ('understanding', 'buy_in', 'opposition', 'ability')
 
 
@@ -1426,7 +1425,7 @@ def episode_metrics(runs,side):
 TABLE_REFRESH_SECONDS=120
 
 def update_metrics(job,scenarios):
-    if job.get('attribute_screen') or job.get('tactical_screen'):return
+    if job.get('attribute_screen') or job.get('tactical_screen') or job.get('season'):return
     if job.get('tactic_pool'):
         entries=job['tactic_pool'].get('entries',[])
         counts=fm27_tactic_pool.completed_draw_counts(job['runs'],len(entries))
@@ -1645,11 +1644,11 @@ def execute(job,scenarios,seeds):
                 runner.run(tasks,result,progress)
             with LOCK:
                 job['attribute_report']=attribute_analysis.research_report(job['runs'],details)
-        elif tactical_analysis.planned(job.get('tactical_screen', {})):
-            crashes={}
+        elif job.get('season') or tactical_analysis.planned(job.get('tactical_screen', {})):
+            crashes={};play=season_suite.play if job.get('season') else run_automatic_plan
             while True:
                 stopped=None
-                try:run_automatic_plan(job, runner, job['tactical_screen'], result, progress)
+                try:play(job, runner, job.get('tactical_screen'), result, progress)
                 except RuntimeError as error:stopped=error
                 with LOCK:
                     if not restart_after_crash(job,crashes):
@@ -1744,6 +1743,7 @@ def resume_automatic_plan(job, provenance, scenarios):
 
 def resume_refusal(job):
     """Why an experiment of this kind cannot be resumed, or None. Pause is offered only where it can."""
+    if job.get('season'):return season_suite.resume_refusal(job)
     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):return '由早期版本生成，此版本无法继续'
     if 'best' in (job.get('tactical_screen') or {}) and role_duty.missing(job['tactical_screen']):return '此实验改变的角色在比赛中没有职责值，无法继续；请新建实验'
     if job.get('initial_state_policy',{}).get('id')!='controlled-start-v3':return '旧实验的开赛状态规则不同，请新建实验，避免混合结果'
@@ -1802,6 +1802,7 @@ def resume_job(job,workers):
     planned=None
     if tactical_analysis.planned(job.get('tactical_screen') or {}):
         planned=resume_automatic_plan(job,provenance,scenarios)
+    if job.get('season'):planned=season_suite.resume(sys.modules[__name__],job,provenance)
     # Paused with every match played: finished ones still have to be checked.
     if not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
@@ -1816,7 +1817,9 @@ def resume_checked(job,scenarios,seeds,planned):
     try:
         def progress(done,total):
             with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}'
-        checked=check_finished_runs(job,dict(scenarios),planned,progress)
+        # The line-ups of a season follow from its earlier matches, so it is worked out again first.
+        checked=not job.get('season') or planned.restore(job,progress)
+        if checked:checked=check_finished_runs(job,dict(scenarios),planned,progress)
     except Exception as error:
         with LOCK:
             job.update(status='error',error=str(error),stage=None);released(job);persist(job)
@@ -1880,7 +1883,6 @@ class TacticsApi:
         if path=='/api/desktop-idle':
             with LOCK:
                 idle = not (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or
-                            SEASON_MANAGER.is_busy() or
                             any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values()))
                 return self.send({'idle':idle})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
@@ -1891,12 +1893,6 @@ class TacticsApi:
         if path=='/api/defaults':return self.send(DEFAULT)
         if path=='/api/phase-defaults':return self.send(phase_inputs.pack(DEFAULT,CATALOG))
         if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','offline_fmf_supported':True,'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
-        if path=='/api/season/rules':return self.send({'rules':SEASON_MANAGER.catalog_rules()})
-        if path=='/api/season/latest':return self.send({'job':SEASON_MANAGER.latest()})
-        if path.startswith('/api/season/status/'):
-            sid=path.split('/api/season/status/',1)[1].strip('/')
-            try:return self.send(SEASON_MANAGER.status(sid))
-            except KeyError as error:return self.send({'error':str(error)},404)
         if path=='/api/save/status':
             query=parse_qs(urlparse(self.path).query)
             try: return self.send(SAVE_LIBRARY.status(query.get('id',[None])[0]))
@@ -2117,7 +2113,10 @@ class TacticsApi:
                     with IMPORT_LOCK:
                         require_league_idle('导入客队战术池')
                         return self.send(SAVE_LIBRARY.import_league_tactics_pool(data['id'],data['league'],data['scenario']))
-                if path=='/api/save/import': return self.send(SAVE_LIBRARY.start(data['path']),202)
+                if path=='/api/save/import':
+                    with LOCK:
+                        if season_suite.running(JOBS.values()):raise ValueError('赛季模拟运行中，请等待结束后再读取存档')
+                        return self.send(SAVE_LIBRARY.start(data['path']),202)
                 if path in ('/api/save/player-display','/api/save/import-player-display'):
                     import desktop_player_display as display
                     if path.endswith('import-player-display'):
@@ -2155,7 +2154,7 @@ class TacticsApi:
                 return self.send({'ok':True,'path':str(RUNS.parent.resolve())})
             if path=='/api/data-directory/clear-cache':
                 with IMPORT_LOCK,LOCK:
-                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or SEASON_MANAGER.is_busy()
+                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active
                             or any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values())):
                         return self.send({'error':'有操作正在进行，请等待任务结束后再清理缓存。'},409)
                     removed = SAVE_LIBRARY.cleanup_stale_progress()
@@ -2174,7 +2173,7 @@ class TacticsApi:
                 settings_file=os.environ.get('FM27_DATA_DIR_SETTINGS')
                 if not settings_file:raise ValueError('当前运行模式不支持更改数据目录')
                 with IMPORT_LOCK,LOCK:
-                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or SEASON_MANAGER.is_busy()
+                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active
                             or any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values())):
                         return self.send({'error':'有操作正在进行，请等待比赛、读档或生成任务结束后再更改数据目录。'},409)
                 chosen=desktop_save_mode.choose_folder()
@@ -2207,10 +2206,10 @@ class TacticsApi:
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
+            if path=='/api/season/options':
+                return self.send(season_suite.dialog_options(sys.modules[__name__], data['save_id'], data['club_uid']))
             if path=='/api/season/run':
-                return self.send(SEASON_MANAGER.start(sys.modules[__name__], data), 202)
-            if path=='/api/season/cancel':
-                return self.send(SEASON_MANAGER.cancel(data.get('id')))
+                return self.send(season_suite.start(sys.modules[__name__], data), 202)
             if path=='/api/export-setpiece':
                 desktop_engine.require_available(ENGINE_COMPATIBILITY)
             if path=='/api/import-fmf':return self.send(import_fmf(data))
