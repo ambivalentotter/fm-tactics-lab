@@ -1,0 +1,7 @@
+# Downloads
+
+The app as a single file, built from the tag of the same version with `scripts/build_from_release.py`. Release notes: https://github.com/ambivalentotter/fm-tactics-lab/releases
+
+| File | SHA-256 |
+| --- | --- |
+| FM27-Tactics-Lab-v1216-fork-16.exe | `fc33efa5445260ae7e6066575251cdc3f664a6b2ccaeb4f02842f5da8f6fd529` |
