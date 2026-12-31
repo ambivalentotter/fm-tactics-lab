@@ -86,6 +86,14 @@ Supply a full CPython 3.12 x64 distribution containing `Lib`, `DLLs`, `python312
 
 The build script packages the save reader from the active Python environment. The release EXE and a local build can have different hashes.
 
+### Build from an installed release
+
+`scripts/build_from_release.py` needs neither the older game DLLs nor the private engine files. It takes the engine hosts, Python runtime, save reader and catalogue from a release that has been started once, and everything else from this tree.
+
+```powershell
+python scripts/build_from_release.py --release "<FM27>\data\FM27TacticsDesktop\releases\<release>" --output "dist\FM27-Tactics-Lab.exe"
+```
+
 ## Validate and export source
 
 ```powershell

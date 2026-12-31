@@ -4,6 +4,8 @@
 
 **用原版比赛引擎，在本机批量测试你的战术。**
 
+> 这是 [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab) 的分支，基于 v1216。新增完整英文、更快的批量推演、球队实力、主客场与对手战术组合、实验室抽样方案、寻找最佳战术，以及暂停。改动由 Claude（Anthropic 的 AI 模型）为账号所有者编写。下载见 [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases)。真实比赛只在 Windows 的 Steam 27.2.1 上测试过。
+
 在自由推演中设置双方球员，或导入 FM27 职业生涯存档与同联赛球队对战。用比分、xG、射门和控球等数据比较战术表现。
 
 它适合解决这些问题：
