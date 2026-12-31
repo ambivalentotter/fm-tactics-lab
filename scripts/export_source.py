@@ -9,7 +9,7 @@ import zipfile
 from generate_profile import ADAPTERS
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_DOCS = {'README.md', 'README.en.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+PUBLIC_DOCS = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                'THIRD_PARTY_NOTICES.md', 'docs/DEVELOPMENT.md',
                'docs/SIMULATION_FIDELITY.md', 'docs/STATISTICS.md', 'docs/STATISTICS.en.md',
                'docs/TROUBLESHOOTING.md'}
@@ -26,7 +26,8 @@ NATIVE_JSON = {f'native/{prefix}{name}.json' for prefix in NATIVE_PREFIXES
                for name in ('profile_metadata', 'adapter_version')}
 SCREENSHOTS = {'docs/screenshots/tactics.png', 'docs/screenshots/players.png',
                'docs/screenshots/results.png', 'docs/screenshots/save-tactics.png',
-               'docs/screenshots/save-tactics-progress.png', 'docs/screenshots/away-pool.png'}
+               'docs/screenshots/save-tactics-progress.png', 'docs/screenshots/away-pool.png',
+               'docs/screenshots/board.png', 'docs/screenshots/labs.png', 'docs/screenshots/best-tactic.png'}
 FORBIDDEN = {'engine_compat_profile.h', 'engine_compat_profile.json'}
 
 

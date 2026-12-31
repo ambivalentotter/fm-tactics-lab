@@ -1,5 +1,37 @@
 # Changelog
 
+Versions named `v1216-fork.N` belong to this fork. All others are releases of the [original project](https://github.com/lqf0624/fm-tactics-lab/releases) by lqf0624 and its contributors.
+
+## [v1216-fork.16](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.16) · 2026-12-31
+
+Based on v1216 of the original project.
+
+### 中文
+
+- 完整英文界面，包括对话框、导出文件和提示。角色、位置和指令使用游戏自己的名称。
+- 引擎在比赛之间保持运行，每场完成的比赛只保存一次，大型实验的保存和打开更快。
+- 新增球队实力（较弱、相当、占优）、主客场，以及按准确比例对阵多套战术。
+- A/B 结果列出 xG、进球和积分，xG 差附 95% 区间，并按球队实力和对手分别列出。
+- 角色、指令和位置实验室可以自动安排场次并控制误报。方法见[统计方法](docs/STATISTICS.md)。
+- 新增「寻找最佳战术」，用新的比赛检验搜索结果。
+- 新增暂停和继续，底部栏重新分组。并行数超过逻辑处理器数时显示警告。
+- 修复角色职责、示例阵容、卡住或取消的实验、损坏的比赛文件，以及换边球员的问题。
+
+v1216 的实验可以在本版本打开。v1216 不显示用本版本完成的实验。只在 Windows 的 Steam 27.2.1 上用真实比赛测试过。
+
+### English
+
+- Complete English, including dialogs, exports and messages. Roles, positions and instructions use the game's own names.
+- Engines stay open between matches, and each finished match is saved once. Large experiments save and open faster.
+- Team quality (underdog, evenly matched, favourite), home and away, and exact shares for several opposing tactics.
+- A/B results list xG, goals and points, with a 95% range for the xG difference, in total, per team quality and per opponent.
+- The role, instruction and position labs can plan their own matches and control false claims. See [Statistics](docs/STATISTICS.en.md).
+- Find best tactic searches the changes you allow and checks the result on fresh matches.
+- Pause and resume. The bottom bar is arranged in groups. A warning appears when there are more workers than logical processors.
+- Fixes for role duties, sample line-ups, stuck or cancelled experiments, damaged match files and players moved to the other side.
+
+Experiments made with v1216 open in this version. v1216 does not show experiments made with this version. Tested with real matches on Windows with Steam 27.2.1 only.
+
 ## [v1216](https://github.com/lqf0624/fm-tactics-lab/releases/tag/v1216) · 2026-12-16
 
 ### 中文

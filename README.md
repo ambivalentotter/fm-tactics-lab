@@ -1,259 +1,119 @@
-# FM 战术实验室 · FM Tactics Lab
+# FM Tactics Lab
 
-**简体中文** | [English](README.en.md)
+**English** | [简体中文](README.zh-CN.md)
 
-**用原版比赛引擎，在本机批量测试你的战术。**
+**Test your tactics with the original FM27 match engine, on your own PC.**
 
-> 这是 [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab) 的分支，基于 v1216。新增完整英文、更快的批量推演、球队实力、主客场与对手战术组合、实验室抽样方案、寻找最佳战术，以及暂停。改动由 Claude（Anthropic 的 AI 模型）为账号所有者编写。下载见 [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases)。真实比赛只在 Windows 的 Steam 27.2.1 上测试过。
+FM Tactics Lab plays hundreds or thousands of complete FM27 matches in the background and compares the results. Use it to find out which of two tactics is better, which role or instruction helps, or whether an advantage holds against different opponents.
 
-在自由推演中设置双方球员，或导入 FM27 职业生涯存档与同联赛球队对战。用比分、xG、射门和控球等数据比较战术表现。
+> **Original project:** [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab) by [lqf0624](https://github.com/lqf0624) and its [contributors](#credits). This fork is based on their v1216 and adds the features listed below.
 
-它适合解决这些问题：
+![Tactics board with both phases and team instructions](docs/screenshots/board.png)
 
-- 同一批球员，哪套阵型更合适？
-- 提高逼抢强度、调整防线或更换角色后，攻防表现怎样变化？
-- 下载的战术放到自己的阵容里，效果如何？
-- 一套战术面对不同对手，表现是否稳定？
+## Download
 
-## 界面预览
+1. Download the EXE from the [latest release](https://github.com/ambivalentotter/fm-tactics-lab/releases/latest). It is a single file and needs no installation.
+2. Close any older version of the app.
+3. Start Steam and sign in to the account that owns FM27, then open the EXE. The game itself does not have to run.
 
-双阶段战术板：同时查看有球与无球站位，编辑球队指令和球员角色。
+The app finds the game by itself. If it does not, open **Local engine** at the top and choose the folder that contains `fm_Data` and `shared`. The EXE is not signed, so Windows may show a warning the first time.
 
-![双阶段战术板与球队指令](docs/screenshots/tactics.png)
+You need Windows x64, WebView2, the Microsoft Visual C++ x64 runtime and an installed copy of FM27. The interface follows the Windows display language: Chinese on a Chinese system, English on all others.
 
-截图展示使用内置示例球员的自由推演界面。
-
-存档战术：读取存档后按联赛浏览对手主教练的主/次偏好预设，导出或加入对手战术组合。
-
-![存档战术页面](docs/screenshots/save-tactics.png)
-
-对手战术组合：勾选运行比赛旁边的选项，导入战术并设置每套的比例。
-
-![客队战术池页面](docs/screenshots/away-pool.png)
-
-## 推演原理
-
-工具直接加载本地 FM27 的原版比赛引擎，提交双方的球员、阵型、角色、指令和定位球设置，由原版代码计算球员决策、跑位、传球、对抗、射门和比赛规则，推进到自然终场。
-
-```text
-球员与战术 → 原版引擎计算完整比赛 → 比分、事件和统计 → 多场汇总与战术对比
-```
-
-**比赛计算和画面展示是两个层面。** 比赛引擎推进球员、球和事件，画面呈现这些比赛状态。本工具把详细比赛放在后台运行，省去球场画面的展示，直接收集比赛结果。
-
-### 和手打、度假、跳过比赛有什么关系？
-
-本工具运行的是**原版详细比赛计算**，对应进场手打时所使用的详细模拟这一层。你在开赛前设好战术，让引擎在后台把整场踢完，再查看结果；比赛中由玩家临时改阵、喊话等操作留在正常游戏中进行。
-
-“后台运行”和“跳过画面”也可以使用完整比赛逻辑。度假、即时结果等入口还涉及比赛任务和助教接管等外围流程。这里最直接的理解是：**把原版详细比赛引擎变成可以批量运行的战术试验工具。**
-
-### 结果为什么能用于测试战术？
-
-球员动作和比赛规则使用原版实现，比分、xG、射门、传球等数据也从原版比赛对象中读取。工具把配置、运行和汇总集中到一起，方便你在固定条件下反复测试。
-
-相同输入和种子可用于复查实验；战术对比会让两套方案使用同一组种子分别运行。多场结果帮助你观察调整带来的平均变化，减少单场偶然性的影响。
-
-## [v1216](https://github.com/lqf0624/fm-tactics-lab/releases/tag/v1216)
-
-- 新增 Steam FM27 `27.2.1+2536568` 的原版比赛引擎和存档适配，支持自由推演、存档对战、手动战术执行力、比赛重要性及逐事件导出。
-- 存档对战现在按存档里球队选中的战术槽预选方案，手动切换后会保留选择。多套方案且无法确认选中槽时，提示手动选择。
-- 修复部分新版存档的球衣号码读取失败，以及个别球员缺失姓名导致整批中文译名读取失败的问题。
-- 适配新版存档的赛程和联赛识别，保留旧存档读取兼容性。
-
-## [v1211 · 2026-12-11](https://github.com/lqf0624/fm-tactics-lab/releases/tag/v1211)
-
-- 存档读取升级到 fmsave 0.18.2，修复部分青训新生和一线队球员无法入选比赛名单的问题。升级后再点一次「读取存档」即可重建名单，无需在 FM 里另存。
-- Steam 27.1.1 和 27.2.0 的详细模式日志记录开球与终场的球员体能。修正部分版本开赛状态显示为零的问题。快速模式仍省略逐人记录。
-- 支持 Steam FM27 `27.2.0+2531741` 的比赛引擎和存档。感谢 [jtstothard 的 PR #30](https://github.com/lqf0624/fm-tactics-lab/pull/30)。
-- 详细模式可导出逐射门 xG、传球和球权转换等事件。新增[单队赛季模拟和生涯校准](#单队联赛赛季模拟windows)，感谢 [Rankf 的 PR #27](https://github.com/lqf0624/fm-tactics-lab/pull/27)。
-- 自由推演和存档对战结束后，胜率卡片会根据本次战术的胜率显示一句评语。
-
-## v1126
-
-统一 Windows EXE 新增 Xbox PC / Game Pass 版 FM27 `27.1.1+2511875` 的原版比赛引擎适配。若未自动找到 Xbox 安装，请在引擎设置里选择游戏的 `Content` 目录。感谢 [seva324](https://github.com/seva324) 提供适配与实机验证。[v1126 更新说明](https://github.com/lqf0624/fm-tactics-lab/releases/tag/v1126)
-
-## v1125
-
-- 适配 Steam FM27 `27.1.1+2511875` 的存档和原版引擎。统一 EXE 保留 Steam 27.1.0 和已有 Epic 适配。
-- 修复多人类经理生涯档的选择、部分大型存档的联赛目录读取，以及强制关闭期间被中断的存档任务阻塞重新读取的问题。
-- 结果页优先显示胜率等总览，分别标明 A、B 当次使用的实际战术。历史实验可按名称搜索，并可选择用于比较胜率、进失球和场均积分的历史基准。
-- 战术板新增「另存战术 FMF」。可让工具在批次启动时按可用资源和可选的内存预算估计并行数，也可以继续手动设置。
-
-**属性实验室**在「战术」页的双阶段战术板工具区。勾选首发位置和属性范围，原版引擎会逐项比较提高前后的表现，共用同一批种子，对筛选出的候选再用新种子复测。在存档模式下，点「属性实验室」里的「选择存档对手」，可在同一批实验中混选五大联赛的可用球队，最多 120 支。自由推演可以用当前固定对手或对手战术组合。结果按 xG 差和每点收益排序，可导出 HTML。角色属性研究由 [PR #18](https://github.com/lqf0624/fm-tactics-lab/pull/18) 提供。
-
-## 下载与启动
-
-从 [GitHub Releases](https://github.com/lqf0624/fm-tactics-lab/releases) 下载统一的 Windows EXE。运行前彻底退出旧版。升级后在「存档对战」重新点一次「读取存档」。
-
-本版已验证的最新 Steam 构建为 `27.2.1+2536568`。使用 Steam 时，先打开客户端并登录拥有游戏的账号。工具会查找本地游戏，也可在引擎设置中手动选择包含 `fm_Data` 和 `shared` 的游戏根目录。
-
-EXE 自带 Python 运行环境，玩家无需安装 Python 或编译工具。双击运行后，按下面的步骤开始测试。源码构建步骤见[开发者文档](docs/DEVELOPMENT.md)。
-
-桌面版使用 Tauri，经管道与本地后端通信。默认数据目录为 `%LOCALAPPDATA%\FM27TacticsDesktop`，首次启动或在设置中均可更改。换机时，可在新工具里选择迁移后的数据目录，再重新定位游戏和原始存档。详见[故障诊断](docs/TROUBLESHOOTING.md)。
-
-## 存档对战
-
-1. 切换到「存档对战」，导入 FM27 的 .fm 存档，再选择执教球队或已加载的五大联赛球队。
-2. 工具优先选中存档中当前使用的存档战术，也可手动切换并载入战术板；其他球队可选择「沿用当前战术 · 读取真实阵容」。检查一线队球员属性，按需要调整首发与替补。
-3. 选择同联赛或跨联赛对手，查看其双阶段战术板，再运行主客场推演；启用两轮时分别填写首轮与复测场数。
-
-对手战术按存档中主帅的风格与阵型偏好匹配原装预设。只有主帅和战术偏好均可核实的球队才可选。对手名单按需批量读取，开赛准备可查看进度或取消。
-
-## 存档战术
-
-在「存档战术」页面选择并读取存档，然后从游戏内任意已载入联赛中选一个，查看除你以外的球队主教练偏好。每位主教练按主偏好阵型和次偏好阵型各生成一套游戏原装预设战术（第1套、第2套；次偏好缺失或与主偏好相同时只有第1套）。可以把该联赛的全部战术导出到本机文件夹，也可以一键加入对手战术组合；导入对手战术组合不去重，同一战术可重复加入。导出文件按`俱乐部-教练-第x套战术`命名。联赛与国家名称从本机 FM27 游戏数据库读取，并按界面语言显示中文或英文名称；同一联赛只列出一条（自动选择进行中或最近的赛程），读取不到时以联赛编号显示；导出文件是预设近似，不是当天实战战术。
-
-你当前执教联赛的球队还可以批量生成**真实AI战术**：读取每队现任主教练、当前阵容和你自己的主教练，用本机原版引擎做 0 tick 对局准备，从引擎回读 AI 生成的完整双阶段战术（心态、球队指令、角色职责、个人指令和阶段映射）。每个对手生成两套：第1套为对手主场战术、第2套为对手客场战术，完成后直接替换列表中的第1套、第2套（显示为`球队主场战术`/`球队客场战术`）。生成时显示进度条，已生成的结果会缓存，生成全部时只补齐缺失的球队与上下文；单队按钮会重建该队两套。缓存与生成引擎身份绑定，原版引擎或原生适配器变化后会自动失效并重新生成。可导出为`俱乐部-教练-主场战术.fmf`/`俱乐部-教练-客场战术.fmf`，或一键导入对手战术组合；导出与入池按球队/变体合并真实战术与仍可用的教练偏好预设，未生成的球队保留预设并报告为遗漏。它是原版 AI 在当前存档阵容、固定预览种子 0 和工具默认的玩家侧模板下生成的受控预览输出，不是存档中已结束比赛的录像；FM 正式比赛会由游戏内 AI 按实际名单和对局上下文自行生成，本工具不会逐场重算，导入对手战术组合的也是这份固定计划。主教练档案超出原版生成范围的球队会保留预设并显示失败原因。
-
-![批量生成真实AI战术进度](docs/screenshots/save-tactics-progress.png)
-
-## 自由推演
-
-### 1. 准备球队
-
-从内置的双方球员输入开始，设置主队、客队和首发名单。双方都可以单独编辑。
-
-在“球员属性”中，可以查看和调整实验用的球员能力、位置熟练度等输入。所有调整都保存在工具方案中，可以导出 JSON 留作下一次实验。
-
-![球员属性与全队批量编辑](docs/screenshots/players.png)
-
-### 2. 导入或编辑战术
-
-在“战术板”中分别设置主队和客队：
-
-- 点击“导入主队／客队比赛战术 FMF”，载入已有战术。
-- 分别设置“有球阶段”和“无球阶段”，两阶段共用同一套首发。
-- 拖动球衣交换球员时，角色、职责和个人指令留在原位置。拖到空位如需调整不兼容的设置，会先提示确认。
-- 调整球队心态、传球、逼抢等球队指令。
-- 在“定位球与职责”页面单独设置或导入定位球方案。
-- 对手战术组合：勾选运行比赛旁边的选项，导入 FMF 并设置每套战术的比例。每套战术按比例得到准确的场数，并均匀分布在各种子上。也可从「存档战术」页加入战术，加入不会自动启用。不勾选时使用当前选定的对手战术，组合会保留。
-
-导入后可以继续修改。主队、客队和定位球各自有明确的编辑入口。使用对手战术组合时，对手首发球员对所用战术的位置拥有最高熟练度。
-
-**球队实力与主客场**：除了使用编辑后的球队，也可以让双方使用统一属性的球员，被测球队为劣势、势均力敌或优势，可选一种或多种；每套方案可以主客场各踢一遍。**设好全部位置熟练度**可一次把一队全部球员的位置熟练度设好。
-
-### 3. 运行比赛
-
-在底部填写起始种子、每方案场数和并行数，点击“运行比赛”。并行数可手动填 1–256，并记住上次选择。推荐值为逻辑处理器数，内存不足时减少（每路按 384 MiB 计，另留 2 GiB），不限制手动输入。第一次先跑几场确认设置，再增加场数。底部的「暂停」会停止引擎并保留全部已完成的比赛，「继续」完成其余场次。
-
-| 设置 | 用途 |
+| FM27 version | Status in this fork |
 | --- | --- |
-| 起始种子 | 指定这批比赛的随机输入，方便保存和复查 |
-| 每方案场数 | 每套战术分别跑多少场 |
-| 并行数 | 同时运行多少路比赛，按本机性能选择 |
-| 快速模式 | 计算完整比赛，保存比分与球队统计，减少球员事件明细采集 |
-| 完整模式 | 同时采集并核对射手、助攻和红黄牌等球员事件 |
+| Steam 27.2.1 | Tested with real matches |
+| Steam 27.1.0, 27.1.1, 27.2.0 · Epic 27.0.1, 27.1 · Xbox PC / Game Pass 27.1.1 | Supported by the original project's adapters, included unchanged; not tested with real matches in this fork |
+| Mac, Linux | Not supported |
 
-**快速模式同样运行详细整场比赛。** 两种模式的区别在于结果明细的采集与核验范围。
+## What this fork adds to v1216
 
-### 4. 查看结果
+- **Complete English**, with the game's own names for roles, positions and instructions.
+- **Faster batches.** Engines stay open between matches, and each finished match is saved once.
+- **Match conditions.** Play as underdog, evenly matched or favourite, home and away, against several tactics with exact shares.
+- **Clearer A/B results.** xG, goals and points for both tactics, with a 95% range for the xG difference, in total, per team quality and per opponent.
+- **Labs that plan their own matches** and say which changes are proven and which are not.
+- **Find best tactic**, a search over the changes you allow, checked on fresh matches.
+- **Pause and resume**, also after the app was closed.
+- **Fixes** for role duties, sample line-ups, stuck or cancelled experiments, damaged match files and players moved to the other side.
 
-进入“实验结果”，查看批次汇总、场均数据和逐场记录。完整模式还可查看进球与球员事件，逐场结果可以导出为 CSV。
+Experiments made with v1216 open in this version. v1216 does not show experiments made with this version.
 
-有效场数和失败场次分别展示，汇总统计采用通过校验的完整比赛。
+## Compare two tactics
 
-![战术对比与原版球队统计](docs/screenshots/results.png)
+1. Choose **Free simulation**. Import your tactic with **Import Home Match tactic FMF**, or edit the board. Import an opponent for the away side, or tick **Opponent mix** to play several.
+2. Select **Save current as reference A**.
+3. Change the tactic, or import another one. This is B.
+4. Tick **Run A/B comparison**, set **Matches per scenario**, and choose **Team quality** and **Venue** if you want them.
+5. Select **Run matches**. The results are under **Experiment results**.
 
-示例：两套方案各运行 6 场，展示战术对比、xG、射门、控球与传球统计。
+Luck decides much of a single match: the xG difference varies by about 1.3 from match to match. With 1,000 matches per tactic the 95% range is about ±0.11 xG, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
 
-## 用一次对比判断改动有没有效果
+**Fast mode** plays the same complete matches but collects only scores and team statistics.
 
-例如，你想测试“提高逼抢强度”是否适合当前阵容：
+## Labs
 
-1. 载入原战术，确认球员、首发、对手和定位球，保存为对照战术。
-2. 提高逼抢强度，保留其余设置。
-3. 勾选“与已保存战术对比”，选择种子和每方案场数，开始推演。
-4. 比较两套战术的进失球、xG、射门和控球变化。
-5. 换一组种子、换一个对手，或者交换主客场，再看变化是否稳定。
+Select **Lab** on the tactics board to test player attributes, roles, team instructions, player instructions, or positions with roles.
 
-例如，每方案设置 100 场，对照战术和本次战术就各跑 100 场，共 200 场。
+![Team Instruction Lab with opponents, team quality and the expected number of matches](docs/screenshots/labs.png)
 
-对照保存的是当时的完整方案。每次围绕一个问题调整设置，更容易看清变化来自哪里。
+With **Automatic** sampling you choose the smallest effect that matters to you and the confidence. The lab tests many changes in the same matches, then plays the promising ones again on fresh matches and stops when the answer is clear. The form shows the expected number of matches before you start. **Set match counts manually** keeps fixed counts.
 
-## 怎样读结果？
+## Find best tactic
 
-| 想了解什么 | 结合哪些数据看 |
-| --- | --- |
-| 进攻是否改善 | 进球、xG、射门与射正 |
-| 防守是否改善 | 对手的进球、xG、射门与射正 |
-| 比赛风格怎样变化 | 控球率、传球次数和成功传球 |
-| 优势是否稳定 | 多组种子、不同对手和主客场下的表现 |
+Choose which players may change, and what: roles, or with **Experimental** also positions, player instructions, team instructions and mentality. A search plays 2,500, 5,000 or 10,000 matches. Its last part plays the tactic it found against your own on fresh matches and reports the gain with a 95% range. You can also rate whole tactics against each other. The result can be saved as an FMF file for the game.
 
-把指标和你的战术目标放在一起看。例如，提高控球后，继续观察是否创造了更多、更好的射门机会。
+![Find best tactic with the players who may change](docs/screenshots/best-tactic.png)
 
-### 与已保存战术的对比
+How the labs and the search work, with formulas and limits: [Statistics](docs/STATISTICS.en.md).
 
-结果页按总计、球队实力和对手列出 A、B 以及 B 减 A 的 xG、失 xG、带 95% 区间的净 xG、进失球和积分。
+## Career saves
 
-### 角色、指令与位置实验室
+**Save match mode** reads an FM27 save, so that you can play your real squad and tactic against clubs from your league or the five major leagues. The opponents use a preset that fits their head coach.
 
-战术板上的实验室可测试角色、位置、个人指令和球队指令的改动。使用「自动」方案时，选择对你有意义的最小净 xG 差异和可信度（80%、90%、95% 或 99%）。程序同时初筛多项改动，用新比赛复测留下的选项，并在每项得出结论后停止。表单会显示预期场数。「手动设定场数」保留固定场数。方法、公式与局限见[统计说明](docs/STATISTICS.md)。
+**Save tactics** lists the coaches of any loaded league with their preferred tactics, which you can export or add to the opponent mix. For opponents in your league the original engine can also generate their real AI tactics, at home and away.
 
-### 寻找最佳战术
+### Single-club seasons
 
-此模式在你允许的改动中寻找更好的战术，再用新比赛与你的原战术对比，并给出 xG 提升及其 95% 区间。也可以从多套完整战术开始。结果可以保存为 FMF 文件。方法见[统计说明](docs/STATISTICS.md)。
-
-### 实验的开赛条件
-
-双方全名单统一使用：体能和比赛状态 100%、累积疲劳 0、士气 20/20、球队磨合 80、俱乐部磨合 100。比赛开始后，状态随比赛正常变化。
-
-这样可以集中比较球员和战术设置。应用到自己的赛季时，再结合实际疲劳、士气、磨合和伤病安排使用。
-
-### 战术执行力实验
-
-打开「战术执行力实验」可分别设置双方的战术理解、教练认可和对手情报，各项为 0–100。球员能力贡献由原生代码按每名球员的 CA 和两阶段角色适配计算。此选项默认关闭，存档里的实际执行力尚未接入。
-
-对手战术组合支持与实验战术执行力同时启用，三项手动分数沿用双方设置，能力贡献按当前客队球员的 CA 和所用战术的双阶段角色由原生引擎计算。执行力模式每场独立运行，速度会比普通复用模式慢。战术组合更换战术，沿用当前对手名单，暂不能与电脑生成战术同时启用。
-
-## 保存你的实验
-
-- **完整方案 JSON**：保存双方球员和配置，下次通过“打开完整方案 JSON”继续。
-- **比赛战术 FMF**：导出选中球队的比赛战术；定位球在对应页面单独导出。
-- **逐场 CSV**：保存实验结果，方便记录、制表和比较。
-- **实验历史**：支持命名、搜索、重命名和删除。确认删除会移除该实验的本地结果与日志。
-- **本地结果目录**：数据目录在界面设置中显示，可从这里更改存放位置。
-
-## 版本与项目说明
-
-当前源码版本为 `v1114`，工具代码采用 MIT 许可证。运行平台为 Windows x64，适配参考构建为 `27.0.1+2503222`，游戏引擎与资源由本地安装提供。
-
-原版比赛代码与职业生涯的完整比赛条件是两个层面：本工具统一了开赛状态，实际结果随输入、随机状态和临场操作变化。已有工具内部重复运行及宿主执行方式的对照验证；具体证据和验证范围见[一致性说明](docs/SIMULATION_FIDELITY.md)。
-
-遇到启动、路径或版本问题，查看[故障诊断](docs/TROUBLESHOOTING.md)。参与开发可阅读[构建文档](docs/DEVELOPMENT.md)、[贡献说明](CONTRIBUTING.md)和[第三方说明](THIRD_PARTY_NOTICES.md)。
-
-界面跟随 Windows 显示语言，支持简体中文和英文，其他语言回退到英文。球员显示优先使用存档完整中文名、已核对的导出别名、本机游戏词库或用户导入的译名；无可靠匹配时保留原名，不保证所有球员都有中文。号码按当前存档读取，显示译名不改变原始战术数据或日志。
-## 单队联赛赛季模拟（Windows）
-
-已验证的 Steam FM27 27.1.1、27.2.0 和 27.2.1 构建可选「导出逐事件日志」，默认关闭。常规整场推演在运行栏开启，结果页可下载每场 JSONL。赛季窗口开启同名选项后，每场 `.events.jsonl.gz` 和 `season.html` 一起保存，报告中提供下载入口。赛季命令行对应 `--event-telemetry`。
-
-事件按比赛 ID、事件 ID 和引擎 tick 关联，包含逐射门 xG、传球、球权转换及纪律事件。未知字段保留为空。导出会额外占用磁盘，快速模式继续只采集比分与球队统计。
-
-在 EXE 所在文件夹打开 PowerShell，运行以下命令即可打开赛季窗口。
+The original project includes a season simulator for one club. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216.exe --season
+.\FM27-Tactics-Lab-v1216-fork-16.exe --season
 ```
 
-在窗口中选择联赛首轮前的 `.fm` 存档。工具会读取桌面版保存的数据目录和游戏路径。单主帅、单个完整待赛赛季可留空球队 UID 和年份。支持赛季回读的 Steam 27.1.1、27.2.0 和 27.2.1 构建可自动识别英超和西甲。27.2.1 已完成整场比赛验证，完整赛季尚待实机复测。完成后会打开 HTML 报告，逐轮结果保存在数据目录的 `seasons` 子目录。
+Choose a save from before your first league match. It follows the club through the league schedule and writes a report to the data folder. The season window is in Chinese.
 
-体能与疲劳的赛间变化来自样本模型。新增伤病默认预计缺席 14 天。主帅资料缺失时，报告列出工具采用的阵型和存档球员。已知换帅可以在规则 JSON 的 `opponent_coach_changes` 中按日期指定。
+## How it works
 
-### 用自己的生涯校准
+The app loads the match engine of your own FM27 installation, gives it the players and tactics, and lets it play each match to the end without showing the pitch. Scores, xG, shots and passes are read from the engine. Decisions, movement and match rules are the game's own.
 
-用带校准组件的 EXE 加 `--season` 启动。在赛季窗口选择自己的 `.fm`，填写一个固定的生涯分支名，勾选「从本次存档校准」，点击「开始」。赛季中途也能校准。之后每次换新存档，沿用分支名再次导入。读档重踢的路线请另取名称。做整季模拟时，使用首轮前的存档，填同一个分支名并取消校准勾选。参数按存档日期选取，模拟输出会注明所用版本。
+Both teams start with full condition and match sharpness and with the same morale and cohesion, so that tactics are compared under equal conditions. Injuries, tiredness and morale in your own season can change what works best. More in [Simulation Fidelity](docs/SIMULATION_FIDELITY.md) (Chinese).
 
-工具先读存档中保留的比赛录像和出场历史。录像较少时，可以选填**该分支原始 PKM 的目录**，目录里的文件会按日期、主客队和球员 UID 核对。不同分支可能有相同对阵，请保管好原始录像。球员分钟或相邻开球状态缺失时，相应样本跳过。每次导入会生成校准 HTML 和 JSON，数据和版本历史保存在项目资料目录的 `career_calibration` 中。
+Experiments, tactics and logs stay on your PC. The default data folder is `%LOCALAPPDATA%\FM27TacticsDesktop`; you can choose another one in the app.
 
-体能、疲劳和士气用连续开球观测验证，按整场比赛日期留出，分别报告三档赛程误差。某档至少有两个新的留出间隔且平均误差下降，候选参数才在该档启用。胜平负士气参数的基线是沿用上次开球值。伤病发生率按能对齐的球员分钟统计，黄牌按联赛范围统计；两者均保留原生场内事件。两次存档若只隔一轮可核对的联赛，工具还会对齐个人累计黄牌变化、按规则应停的场数和同日赛事停赛记录。缺少明确恢复日期时，新伤沿用默认 14 天。游戏更新后保留旧报告，并对新版本另行校准。
+## Documents
 
-「医疗 / 规则核对 JSON」可选。复制校准报告中的 `source_sha256` 和 `club`，填入自己从游戏核实的条目。下面是格式示例，数值须换成本档观测。体能使用 0–10000，士气 1–20，疲劳使用带符号原值。恢复日是医疗界面确认可出场的日期。黄牌规则每项依次为累计张数、最后适用的联赛轮次、停赛场数。
+- [Changelog](CHANGELOG.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Statistics](docs/STATISTICS.en.md)
+- [Building from source](docs/DEVELOPMENT.md)
+- [Contributing](CONTRIBUTING.md)
 
-```json
-{
-  "source_sha256": "<本次存档的 SHA256>",
-  "club": 1705,
-  "kickoffs": [{"date":"2028-09-03","competition":51,"uid":123,"values":{"morale":16},"source":"该场赛前游戏界面"}],
-  "clearances": [{"uid":123,"onset":"2028-09-03","cleared":"2028-09-12","source":"医疗中心"}],
-  "competition_rules": {"2028/51":{"thresholds":[[5,38,1],[10,38,1]],"source":"该赛季赛事规则页；示例仅列两档"}}
-}
-```
+## Credits
+
+FM Tactics Lab was created and is maintained by **[lqf0624](https://github.com/lqf0624)**. The engine connection, the tactics board, save reading, the original labs and the desktop app are the work of the original project. If the app is useful to you, please star [the original repository](https://github.com/lqf0624/fm-tactics-lab).
+
+Contributors to the original project:
+
+- [SeverusZh](https://github.com/SeverusZh): tactic pool, save tactic library and real AI tactics ([PR 2](https://github.com/lqf0624/fm-tactics-lab/pull/2), [PR 3](https://github.com/lqf0624/fm-tactics-lab/pull/3))
+- [speedfire-xp](https://github.com/speedfire-xp): Epic Games Store support ([PR 13](https://github.com/lqf0624/fm-tactics-lab/pull/13))
+- [Rankf](https://github.com/Rankf): role attribute research and single-club seasons ([PR 18](https://github.com/lqf0624/fm-tactics-lab/pull/18), [PR 27](https://github.com/lqf0624/fm-tactics-lab/pull/27))
+- [ytytujru](https://github.com/ytytujru): player identity in saves and five-league testing ([PR 19](https://github.com/lqf0624/fm-tactics-lab/pull/19))
+- [seva324](https://github.com/seva324): Xbox PC / Game Pass support ([PR 24](https://github.com/lqf0624/fm-tactics-lab/pull/24))
+- [jtstothard](https://github.com/jtstothard): Steam 27.2.0 support ([PR 30](https://github.com/lqf0624/fm-tactics-lab/pull/30))
+
+Save reading uses [fmsave](https://pypi.org/project/fmsave/). See the [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## License
+
+[MIT](LICENSE), as in the original project. The license covers the tool's code. The match engine and game data belong to their owners and come from your own installation.

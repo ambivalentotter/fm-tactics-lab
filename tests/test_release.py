@@ -125,7 +125,7 @@ class ReleaseTests(unittest.TestCase):
             selected = {p.relative_to(root).as_posix() for p in source_files(root)}
             self.assertFalse(private_files & selected)
             self.assertEqual({name for name in selected if name.endswith('.md')},
-                             {'README.md', 'README.en.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
+                             {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                               'THIRD_PARTY_NOTICES.md', 'docs/DEVELOPMENT.md',
                               'docs/SIMULATION_FIDELITY.md', 'docs/STATISTICS.md',
                               'docs/STATISTICS.en.md', 'docs/TROUBLESHOOTING.md'})
