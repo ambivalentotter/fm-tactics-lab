@@ -127,6 +127,9 @@
 .sort-header:focus-visible{outline:2px solid #8c64bb;outline-offset:3px;border-radius:3px}
 @media(max-width:560px){.tactical-lab-dialog .attribute-options{grid-template-columns:1fr}}
 .lab-estimate-line{display:block}
+.lab-verdict{font-weight:600;white-space:nowrap}
+.lab-verdict.real{color:#7ee2a8}
+.lab-verdict.out,.lab-verdict.unproven,.lab-verdict.waiting{font-weight:400;opacity:.65}
 .save-dialog fieldset{min-inline-size:0}
 .lab-opponents .save-team-controls{gap:8px;margin-bottom:8px}
 .lab-opponent-list{display:grid;gap:4px;max-height:210px;overflow:auto}

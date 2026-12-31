@@ -1,6 +1,15 @@
 'use strict';
 const tacticalLabNames={role:'角色实验室',team:'球队指令实验室',player:'个人指令实验室',position:'位置与角色实验室'};
 
+const automaticPromise=(confidence=.95)=>`在得到确认的选项中，平均至少 ${Math.round(confidence*100)}% 确有作用。`;
+function automaticEstimate(plan){
+ const count=value=>value.toLocaleString('en-US'),lines=[`${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场`];
+ lines.push(plan.mode==='pooled'?'先同时初筛全部选项，再单独复测有希望的选项':'逐项与原战术直接比较，提前得出结论时停止');
+ lines.push(`最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）`);
+ if(plan.pair_target)lines.push(`可发现 ${plan.pair_target.toFixed(2)} 或更大的两项组合效应`);
+ return lines.map(line=>`<span class="lab-estimate-line">${line}</span>`).join('');
+}
+
 // Every lab dialog has the same tabs, so each one can be reached from any other.
 function labTabs(active){
  return `<div class="segmented tactical-lab-tabs">${Object.entries({attribute:'属性实验室',...tacticalLabNames}).map(([kind,label])=>
@@ -94,7 +103,16 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <p class="tiny muted">每个所选位置都会测试全部角色。</p></fieldset>
  ${career?`<button type="button" class="button" data-lab-pick>选择存档对手</button> <span data-lab-opponent-count></span><p class="tiny muted" data-lab-opponent-names translate="no"></p>`:''}
  <div data-lab-conditions></div>
- <div><div class="attribute-options">
+ <div class="attribute-options">
+ <label>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
+ </div>
+ <div data-lab-automatic><div class="attribute-options">
+ <label>按此差异规划场数 ${select([.05,.1,.15,.2,.25,.3,.4,.5,.6].map(value=>({id:value,label:value.toFixed(2)})),.2,'data-lab-target')}</label>
+ <label>可信度 ${select([.8,.9,.95,.99].map(value=>({id:value,label:Math.round(value*100)+'%'})),.95,'data-lab-confidence')}</label>
+ <label>寻找 ${select([{id:'improve',label:'仅提升'},{id:'all',label:'提升与下降'}],'improve','data-lab-direction')}</label>
+ <label>两项组合效应 ${select([{id:'flag',label:'顺带标记（不加场次）'},{id:'size',label:'按目标差异寻找（更多场次）'}],'flag','data-lab-interactions')}</label>
+ </div><p class="tiny muted" data-lab-promise></p></div>
+ <div data-lab-manual hidden><div class="attribute-options">
  <label>探索种子数 <input type="number" data-lab-discovery min="4" max="100" value="8" required></label>
  <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required></label>
  </div>
@@ -121,9 +139,11 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    ...(career?{save_id:saveId,club_uid:clubId,opponents:selected.map(row=>row.key)}:{}),...conditions.payload(),
    seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value),
    exploration_count:Number(get('discovery').value),validation_count:Number(get('verification').value),
-   home_away:get('both').checked,validate_all:get('all').checked};
+   home_away:get('both').checked,validate_all:get('all').checked,plan:get('plan').value,
+   target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value};
  }
  function estimate(){
+  get('promise').textContent=automaticPromise(Number(get('confidence').value));
   clearTimeout(estimateTimer);
   const current=++requestNumber;
   submit.disabled=true;
@@ -136,7 +156,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
     const result=await api('/api/tactical-screen/estimate',payload());
     if(current!==requestNumber||!dialog.open)return;
     const line=text=>`<span class="lab-estimate-line">${text}</span>`;
-    get('estimate').innerHTML=line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`)
+    get('estimate').innerHTML=(result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
      +line(`${career?selected.length:conditions.opponentCount()} 个对手 × ${conditions.matchupCount()} 种对阵 × ${get('both').checked?2:1} 个场地 = ${result.contexts} 组条件`)
      +(squadNote=>squadNote?line(squadNote):'')(conditions.squadNote(experimentTeams(),get('both').checked))
      +result.left_out.map(row=>line(leftOutPosition(row))).join('');
@@ -147,6 +167,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   },160);
  }
  function redraw(){
+  get('automatic').hidden=get('plan').value!=='automatic';
+  get('manual').hidden=!get('automatic').hidden;
   const s=Number(get('side').value),team=snapshot.teams[s],p=phases()[0];
   const previous=get('slot').value||String(slot);
   const moving=kind==='position';
@@ -190,7 +212,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  }
  const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);}});
  // The conditions block reports its own changes.
- form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('both')].includes(event.target))redraw();else estimate();};
+ form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('plan'),get('both')].includes(event.target))redraw();else estimate();};
 
  function limitPhases(){
   const both=get('phase').querySelector('[value=both]');both.disabled=kind==='position';
@@ -254,7 +276,7 @@ function matchupCells(row,settings){
  return splitMatchups(settings).map(({id})=>{
   const value=row.matchups?.[id];
   const [low,high]=value?abRange(value.delta,value.error,value.df):[];
-  return value?`<td class="lab-matchup">${number(value.delta)}<small>95% 区间 ${number(low)} ～ ${number(high)}</small><small>${{exploration:'探索',validation:'复测'}[value.stage]}</small><small>${value.seeds+' 个种子'}</small></td>`:'<td class="lab-matchup">—</td>';
+  return value?`<td class="lab-matchup">${number(value.delta)}<small>95% 区间 ${number(low)} ～ ${number(high)}</small><small>${{screen:'初筛',retest:'复测',exploration:'探索',validation:'复测'}[value.stage]}</small><small>${value.seeds?value.seeds+' 个种子':value.matches.toLocaleString('en-US')+' 场'}</small></td>`:'<td class="lab-matchup">—</td>';
  }).join('');
 }
 // The position lab's options differ in both position and role.
@@ -265,10 +287,11 @@ const baselineTitle=row=>(row.baseline_position?desktopPositionNames[row.baselin
 
 // Kept outside the table so the order survives refreshes during a run.
 let tacticalSort=null;
-const tacticalColumns=[['win_rate','胜率'],['win_delta','胜率变化'],['points','场均积分'],['xg_delta','净 xG 变化']];
+const tacticalColumns=[['win_rate','胜率'],['win_delta','胜率变化'],['points','场均积分'],['xg_delta','净 xG 变化'],['xg_p','偶然概率']];
+const luckHelp='仅凭运气出现这么大变化的概率。小字：按同时测试多个选项校正。';
 function nextTacticalSort(key){
- // Numbers start with the highest value; names with A. A third click restores the default order.
- const first=key==='option'?1:-1;
+ // Numbers start with the highest value; names with A and luck with the least likely. A third click restores the default order.
+ const first=key==='option'||key==='verdict'||/\.(xg_p|p|adjusted)$/.test(key)?1:-1;
  if(tacticalSort?.key!==key)return {key,direction:first};
  return tacticalSort.direction===first?{key,direction:-first}:null;
 }
@@ -289,13 +312,72 @@ function sortHeader(key,label,attributes,sort,name){
  return `<th ${attributes} aria-sort="${direction?direction>0?'ascending':'descending':'none'}"><button type="button" class="sort-header" data-${name}="${key}">${label}<span aria-hidden="true">${direction?direction>0?'▲':'▼':'↕'}</span></button></th>`;
 }
 
-// Matches done against the total.
+const automaticHelp={
+ 'screen.delta':'其他设置也在变化时，该选项的平均作用。',
+ 'screen.p':'若该选项毫无作用，仅凭运气出现这种初筛结果的概率。未按选项数量校正。若存在真实的组合效应，其两个选项的数值会偏小。',
+ 'retest.delta':'全新比赛中，只改这一项与原战术相比的净 xG 变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。',
+ 'retest.adjusted':'仍会把该选项判为真实信号的最小误报占比。越低，证据越强。'};
+const checkLuckHelp='若该选项毫无作用，到最近一次检查为止，仅凭运气出现这么强证据的概率。';
+const automaticColumns=[['verdict','结论'],['screen.delta','净 xG 变化'],['screen.p','偶然概率（未校正）'],['retest.delta','净 xG 变化'],['retest.adjusted','允许的误报占比']];
+// Matches done against the total. An unfinished automatic experiment's total is the best
+// current guess, which moves as options stop.
 function jobProgress(job){
  const count=value=>Number(value).toLocaleString('en-US');
- return `${count(job.completed)} / ${count(job.total)}`;
+ if(!job.tactical_screen?.automatic||job.earlier_version||job.status==='complete'||job.projected==null)return `${count(job.completed)} / ${count(job.total)}`;
+ // Two figures are as much as the guess is worth.
+ const step=10**Math.max(0,Math.floor(Math.log10(Math.max(1,job.projected)))-1);
+ const projected=Math.min(job.total,Math.max(job.completed,Math.round(job.projected/step)*step));
+ return `${count(job.completed)} / 约 ${count(projected)}`;
+}
+function automaticReport(job){
+ if(job.earlier_version)return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div><div class="card-body"><p class="notice">由早期版本生成，此版本无法显示。</p></div></section>`;
+ const settings=job.tactical_screen,plan=settings.plan,state=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:{stage:'screen',options:[],pairs:[]};
+ const number=value=>(value>0?'+':'')+value.toFixed(2),count=value=>value.toLocaleString('en-US');
+ const chance=value=>value<.001?'&lt;0.1%':(value*100).toFixed(1)+'%';
+ // A plan without a screen shows nothing about screening.
+ const pooled=plan.mode==='pooled',columns=automaticColumns.filter(([key])=>pooled||!key.startsWith('screen.'));
+ const range=value=>value?.range?`<small>95% 区间 ${number(value.range[0])} ～ ${number(value.range[1])}</small>`:'';
+ const verdicts={real:['真实信号',0],running:['复测中',1],spare:['有希望，未复测',2],unproven:['未证实',3],waiting:['等待初筛',4],out:['初筛未入选',5]};
+ const judge=entry=>entry.retest?entry.retest.state:entry.spare?'spare':entry.out?'out':'waiting';
+ const cells=entry=>{
+  const s=entry.screen,r=entry.retest,verdict=judge(entry),live=r?.live;
+  const skipped={weak:'初筛结果不足以达到目标差异',limit:'超出复测上限'}[r?null:s?.skipped];
+  // Before its first check an option has no figure yet, only matches played towards that check.
+  const waiting=r?.state==='running'&&r.delta==null&&!live&&r.check_at!=null;
+  return `<td class="lab-verdict ${verdict}">${verdicts[verdict][0]}${skipped?`<small>${skipped}</small>`:''}</td>${pooled?`<td>${s?number(s.delta):'—'}<small>${s?count(s.matches)+' 场':''}</small></td><td>${s?chance(s.p):'—'}</td>`:''}
+  <td class="lab-figures${live?' lab-running':''}">${live?number(live.delta):r?.delta!=null?number(r.delta):waiting?`<small>等待第一次检查（${count(r.matches)} / ${count(r.check_at)} 场）</small>`:'—'}${live?'<small>进行中的估计，不是结论</small>':''}${range(live||r)}<small>${r?.matches&&!waiting?count(r.matches)+' 场':''}</small>${r?.spread_problem?'<small class="lab-spread-problem">波动异常：请检查这些比赛</small>':''}${r?.goals!=null?`<small>净胜球 ${number(r.goals)} · 积分 ${number(r.points)}</small>`:''}</td>
+  <td class="lab-figures">${r?.delta!=null?`${chance(r.adjusted)}<small title="${checkLuckHelp}">检查时的偶然概率 ${chance(r.p)}</small>`:'—'}</td>`;
+ };
+ const title=option=>`<small>${option.phase?'无球':'有球'}${option.position&&settings.kind!=='position'?' · '+esc(desktopPositionNames[option.position]):''}
+ ${option.player?` · <span translate="no">${esc(option.player)}</span>`:''}</small><b>${esc(optionTitle(option,settings.kind))}</b>
+ ${option.baseline_option?`<small>原方案 · ${esc(baselineTitle(option))}</small>`:''}
+ ${option.adjustments.length?`<small>恢复角色预设 · ${option.adjustments.map(esc).join('、')}</small>`:''}`;
+ let rows=settings.options.map((option,index)=>{const entry=state.options[index]||{},r=entry.retest;return {...option,...entry,entry,...(r?{retest:{...r,delta:r.live?r.live.delta:r.delta,adjusted:r.delta!=null?r.adjusted:null}}:{}),verdict:verdicts[judge(entry)][1]};});
+ rows=tacticalSort?sortTacticalRows(rows):rows.sort((a,b)=>a.verdict-b.verdict||(a.retest?.adjusted??2)-(b.retest?.adjusted??2)||(a.screen?.p??2)-(b.screen?.p??2));
+ const header=([key,label])=>tacticalHeader(key,label,automaticHelp[key]?`title="${automaticHelp[key]}"`:'');
+ const tall=column=>header(column).replace('<th','<th rowspan="2"');
+ const rounds=state.screen_rounds||[],round=rounds[rounds.length-1],progress={screen:round?`第 1 步，共 2 步 · 组合初筛 · 第 ${rounds.length} 轮（最多 ${state.rounds_limit} 轮）· 本轮 ${count(round.matches)} 场，${round.options} 个选项`:'第 1 步，共 2 步 · 组合初筛',retest:`${pooled?'第 2 步，共 2 步 · ':''}独立复测 · 第 ${state.look+1}/${state.retest_sizes?.looks??5} 次检查`,done:'分析完成'}[state.stage];
+ // The most this run can still come to, with the condition that figure rests on: the spread
+ // measured by the screen or by a check, or the assumed one until there is a measurement.
+ const measured=pooled||[...state.options,...state.pairs].some(entry=>entry.retest?.spread!=null);
+ const limit=job.status==='complete'||state.stage==='done'||job.total==null?'':state.stage==='retest'&&job.completed&&measured?`<span class="lab-estimate-line">最多 ${count(job.total)} 场（波动保持在当前值的 25% 以内时）</span>`:`<span class="lab-estimate-line">最多 ${count(job.total)} 场（波动为 ${settings.sd} 时）</span>`;
+ const pairs=state.pairs.length?`<h4>两项组合效应</h4><p class="tiny muted">两项一起使用时的额外作用。</p><div class="table-scroll"><table class="lab-pairs"><thead><tr><th>组合</th>${columns.map(([key,label])=>`<th${automaticHelp[key]?` title="${automaticHelp[key]}"`:''}>${label}</th>`).join('')}</tr></thead>
+ <tbody>${state.pairs.map(pair=>`<tr><td>${title(settings.options[pair.a])}<div>＋</div>${title(settings.options[pair.b])}</td>${cells(pair)}</tr>`).join('')}</tbody></table></div>`:
+  pooled&&state.stage!=='screen'?`<p class="tiny muted">没有发现两项组合效应。</p>`:'';
+ return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>${tacticalLabNames[settings.kind]}</h3>
+ <div class="subtitle">${progress}</div></div></div>
+ <div class="card-body"><p>目标净 xG 差异 ${settings.target.toFixed(2)} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
+ ${labConditionsSummary(settings)}${labLeftOut(settings)}
+ <div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}</tr>
+ <tr>${columns.slice(1).map(header).join('')}${matchupHeaders(settings)}</tr>`:
+ // One group needs no group header; the columns span the matchup rows when there are any.
+ matchupGroup(settings)?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${columns.map(tall).join('')}${matchupGroup(settings)}</tr><tr>${matchupHeaders(settings)}</tr>`:
+ `<tr>${tacticalHeader('option','位置与选项')}${columns.map(header).join('')}</tr>`}</thead>
+ <tbody>${rows.map(row=>`<tr><td>${title(row)}</td>${cells(row.entry)}${matchupCells(row.entry,settings)}</tr>`).join('')}</tbody></table></div>${pairs}</div></section>`;
 }
 
 function tacticalReport(job){
+ if(job.tactical_screen.automatic)return automaticReport(job);
  const format=(value,decimals=2)=>value==null?'—':value.toFixed(decimals);
  const percent=value=>value==null?'—':format(value*100,1)+'%';
  const delta=(value,scale=1)=>value==null?'—':(value>0?'+':'')+format(value*scale,scale===100?1:2);
@@ -303,18 +385,20 @@ function tacticalReport(job){
   a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
   (b.validation.pairs>0)-(a.validation.pairs>0)||
   (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1)));
+ const chance=value=>value<.001?'&lt;0.1%':percent(value);
  const cells=(row,sample)=>{
   const total=job.tactical_screen[sample+'_seeds'].length;
   const metric=row[sample];
   const uncertain=metric.win_error==null||Math.abs(metric.win_delta)<=metric.win_error;
   return `<td>${metric.pairs?percent(metric.win_rate):'—'}<small>${metric.pairs?metric.pairs+' 对 · '+metric.seeds+'/'+total+' 种子':''}</small></td>
   <td>${delta(metric.win_delta,100)}${metric.win_delta==null?'':' pp'}<small>${metric.pairs?'原方案 '+percent(metric.baseline_win_rate):''}</small><small>${metric.pairs&&uncertain?'差异未明':''}</small></td>
-  <td>${format(metric.points)}</td><td>${delta(metric.xg_delta)}</td>`;
+  <td>${format(metric.points)}</td><td>${delta(metric.xg_delta)}</td>
+  <td title="${luckHelp}">${metric.xg_p==null?'—':chance(metric.xg_p)}<small>${metric.xg_q==null?'':'校正后 '+chance(metric.xg_q)}</small></td>`;
  };
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div>
  <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}<div class="table-scroll"><table>
- <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}<th colspan="4">探索</th><th colspan="4">独立复测</th>${matchupGroup(job.tactical_screen)}</tr>
- <tr>${['exploration','validation'].map(sample=>tacticalColumns.map(([field,label])=>tacticalHeader(sample+'.'+field,label)).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
+ <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}<th colspan="5">探索</th><th colspan="5">独立复测</th>${matchupGroup(job.tactical_screen)}</tr>
+ <tr>${['exploration','validation'].map(sample=>tacticalColumns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,field==='xg_p'?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
  <tbody>${rows.map(row=>`<tr><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
  ${row.player?` · <span translate="no">${esc(row.player)}</span>`:''}</small><b>${esc(optionTitle(row,job.tactical_screen.kind))}</b>
  ${row.baseline_option?`<small>原方案 · ${esc(baselineTitle(row))}</small>`:''}

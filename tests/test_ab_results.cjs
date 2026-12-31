@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const c=vm.createContext({isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('function jobProgress'))
+vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
  +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen',c);
 const near=(got,want)=>{assert.equal(got.length,want.length);got.forEach((value,index)=>assert.ok(Math.abs(value-want[index])<.0006,`${got} v ${want}`));};

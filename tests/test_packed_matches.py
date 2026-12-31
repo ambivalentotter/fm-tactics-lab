@@ -94,6 +94,15 @@ class PackedMatches(MatchLogCase):
                     self.assertEqual(len(unpacked(reply) if query else reply['runs']), 3)
                     self.assertEqual(path.read_text('utf8'), good)
 
+    def test_a_table_is_still_worked_out_when_an_experiment_is_opened(self):
+        self.save('old', tactical_screen={'kind': 'x'})
+        self.start()
+        with patch.object(app.tactical_analysis, 'supported', return_value=True), \
+                patch.object(app, 'tactical_table', side_effect=lambda runs, _: {'matches': len(runs)}):
+            reply = self.get('/api/jobs/old?packed=1')
+        self.assertEqual(reply['tactical_report'], {'matches': 3})
+        self.assertEqual(len(unpacked(reply)), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,7 +3,7 @@ const formatDuration=s=>s==null?'估算中':s<60?`${Math.round(s)} 秒`:`${Math.
 const batchResultsView=resultsView,batchBind=bind;
 resultsView=function(){
  const html=batchResultsView(),j=selectedJob;if(!j?.batch_schema)return html;
- const resumable=['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total;
+ const resumable=['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total&&!j.earlier_version;
  const busy=['queued','running'].includes(j.status),active=[...(j.active||[])].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));
  // One row per match in play, in a box whose height depends only on the worker count, so the page does not move as matches change.
  const rows=active.map((a,index)=>`<tr><td>${index+1}</td><td>${a.seed} · ${esc(scenarioLabel(a.variant,j))}${a.attempt>1?' · 重试':''}</td>${matchTactics(j,a.variant,a.tactic_pool_entry).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('');

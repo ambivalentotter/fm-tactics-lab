@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import base64
 import bisect
+import contextlib
 import copy
 from concurrent.futures import ThreadPoolExecutor,CancelledError
 from datetime import datetime
@@ -26,7 +27,7 @@ from fm27_simulator import inspect_log
 from fm27_batch import BatchRunner, automatic_workers, worker_limits, own_child_processes
 import desktop_experiment_context as experiment_context
 from desktop_warm_batch import DesktopWarmRunner
-from desktop_resume import check_finished_runs, BackgroundCheck
+from desktop_resume import check_finished_runs, restart_after_crash, BackgroundCheck
 from fm27_event_telemetry import SUPPORTED_DLLS as TELEMETRY_DLLS
 import fm27_setpieces as setpieces
 import fm27_phase_inputs as phase_inputs
@@ -37,6 +38,7 @@ import fm27_player_state as player_state
 import fm27_match_events
 import desktop_generation_protocol
 import desktop_attribute_analysis as attribute_analysis
+import desktop_sampling_plan as sampling_plan
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
@@ -997,6 +999,17 @@ def prepare_attribute_screen(data,scenario,seeds):
     stored=copy.deepcopy(scenario);stored.pop('away_tactic_pool',None)
     return variants,details,stored
 
+def attribute_seeds(data, details, scenario, seeds):
+    """The Attribute Lab's own seeds when the user gives a starting seed; see experiment_seed_key."""
+    if data.get('seed_mode') != 'fixed':
+        return seeds
+    count = len(details['exploration_seeds'])
+    start = int(experiment_seed_key(seeds[0], details, [(None, None, [scenario, data.get('opponents')])])[:8], 16)
+    seeds = [(start + index * SEED_STEP) % (1 << 32) for index in range(len(seeds))]
+    details.update(exploration_seeds=seeds[:count], validation_seeds=seeds[count:])
+    return seeds
+
+
 def tactical_screen_plan(data, scenario):
     kind = data.get('kind')
     if kind not in tactical_analysis.LABELS or 'native_generation' in scenario:
@@ -1052,6 +1065,10 @@ def tactical_screen_plan(data, scenario):
     else:
         count = len(tactics)
     contexts = count * len(experiment_matchups(data)) * (2 if home_away else 1)
+    if data.get('plan', 'manual') == 'automatic':
+        changes, details, estimate = automatic_screen_plan(data, scenario, kind, side, home_away, changes, contexts)
+        details['left_out'] = estimate['left_out'] = left_out
+        return changes, details, estimate
     require_prepared_inputs((len(changes) + 1) * contexts)
     bundles = {}
     for edit in changes:
@@ -1088,8 +1105,153 @@ def position_changes(data, scenario, side, phases, slots):
     return changes, left_out
 
 
+def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contexts):
+    """Size a pooled screen and an early-stopping retest for the chosen target."""
+    target = data.get('target')
+    if type(target) not in (int, float) or target not in sampling_plan.TARGETS:
+        raise ValueError('目标净 xG 差异无效')
+    confidence = data.get('confidence', sampling_plan.CONFIDENCE)
+    if type(confidence) is not float or confidence not in sampling_plan.CONFIDENCES:
+        raise ValueError('可信度无效')
+    direction, interactions = data.get('direction', 'improve'), data.get('interactions', 'flag')
+    if direction not in ('improve', 'all') or interactions not in ('flag', 'size'):
+        raise ValueError('抽样方案选项无效')
+    options, forbidden = tactical_analysis.automatic_options(sys.modules[__name__], scenario, side, changes)
+    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, target=target,
+                   confidence=confidence, direction=direction, interactions=interactions, sd=sampling_plan.SD, options=options,
+                   forbidden=forbidden, contexts=[None] * contexts)
+    plan = sampling_plan.make_plan(details)
+    if plan['typical'] > MAX_ATTRIBUTE_MATCHES:
+        raise ValueError(f'此目标约需 {plan["typical"]} 场，超过十万场；请选择更大的差异，或减少位置与指令')
+    return changes, details, dict(plan, candidates=len(options), contexts=contexts, rounds=sampling_plan.MAX_ROUNDS, spread=details['sd'])
+
+
+SEED_STEP = 2654435769  # odd, so every seed of an experiment is different
+
+
+def experiment_seed_key(first, details, opponents):
+    """What a lab experiment's seeds follow from when the user gives a starting seed.
+
+    Every lab experiment must play matches of its own. With the same seeds each time, an
+    option confirmed by one experiment and then adopted would meet, as the next one's
+    baseline, the very matches that helped confirm it. So the key covers everything that
+    defines the experiment: the user's seed, the changes, settings, opponents, conditions
+    and both teams as played. The seeds are saved with the experiment for a resume.
+    """
+    text = json.dumps([first, {key: value for key, value in details.items() if not key.startswith('_')},
+                       [base for _, _, base in opponents]], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode('utf8')).hexdigest()
+
+
+def prepare_automatic_screen(data, scenario, details):
+    opponents = experiment_opponents(data, scenario, details['side'], details['home_away'])
+    for _, _, context in opponents:
+        for team in context['teams']:
+            team.pop('squad', None)
+    details.update(lab_details(data, opponents))
+    mode, first = match_seeds(data, 1)
+    details['contexts'] = [dict(base=index, reverse=reverse, side=details['side'] ^ reverse, opponent=name,
+                                    **({'matchup': matchup} if matchup else {}))
+                           for index, (name, matchup, _) in enumerate(opponents)
+                           for reverse in range(2 if details['home_away'] else 1)]
+    if mode == 'random':
+        details.update(seed_start=first[0], seed_step=SEED_STEP, design_key=secrets.token_hex(8))
+    else:
+        key = experiment_seed_key(first[0], details, opponents)
+        details.update(seed_start=int(key[:8], 16), seed_step=SEED_STEP, design_key=f'fixed-{key[8:24]}')
+    # The saved plan must read back identically, or a resume would refuse it.
+    details = json.loads(json.dumps(details))
+    details['design_sha256'] = tactical_analysis.design_digest(details)
+    planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], details, [base for _, _, base in opponents])
+    variants = []
+    for context in range(len(details['contexts'])):
+        label = sampling_plan.cell_label((), context)
+        variants.append((label, planned.scenario(label)))
+    details['_planned'] = planned
+    stored = copy.deepcopy(scenario)
+    stored.pop('away_tactic_pool', None)
+    return variants, details, stored, mode, [], details['plan']['typical']
+
+
+def run_automatic_plan(job, runner, settings, result, progress):
+    """Alternate between playing the matches a look needs and deciding on them.
+
+    The engines stay between the rounds: starting them again took longer than many a decision.
+    """
+    with getattr(runner, 'hold_engines', contextlib.nullcontext)():
+        play_automatic_plan(job, runner, settings, result, progress)
+
+
+def play_automatic_plan(job, runner, settings, result, progress):
+    planned = job['_planned']
+    directory = job['_dir']
+    while True:
+        with LOCK:
+            runs = list(job['runs'])
+        table = tactical_analysis.automatic_table(runs, settings)
+        needs = table.pop('needs')
+        with LOCK:
+            job['tactical_report'] = table
+            if not needs:
+                job['total'] = job['projected'] = job['completed']
+                return
+            job['stage'], most, projected = tactical_analysis.progress(settings, table)
+            # The table counts the matches it could use; the job counts every finished match.
+            job['total'] = job['completed'] + most - table['matches']
+            job['projected'] = job['completed'] + projected - table['matches']
+            persist(job)
+        if runner.stop.is_set() or job['failures']:
+            return
+        tasks = []
+        with LOCK:
+            stage, job['stage'] = job['stage'], '正在准备组合战术'
+        def prepare(task):
+            # Several engines may ask at once, also for the same tactic.
+            with planned.lock:
+                label, config = task['variant'], task['config']
+                task['scenario'] = planned.scenario(label)
+                if label not in planned.written:
+                    encoded = encode_scenario(task['scenario'])
+                    if config.exists() and config.read_bytes() != encoded:
+                        raise ValueError('保存的战术输入已改变')
+                    config.write_bytes(encoded)
+                    planned.written.add(label)
+        # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
+        later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
+        for label, seed in needs:
+            tasks.append({'key':f'{label}:{seed}', 'variant':label, 'seed':seed,
+                          'position_names':{p['mask']:p['id'] for p in POSITIONS.values()},
+                          'episode':None, 'event_details':job.get('event_details', True),
+                          'event_telemetry':job.get('event_telemetry', False),
+                          'path':directory/f'{label}_seed_{seed}.jsonl', 'config':directory/f'{label}.bin'})
+            if later:
+                tasks[-1]['prepare'] = prepare
+            else:
+                prepare(tasks[-1])
+            if runner.stop.is_set():
+                return
+        with LOCK:
+            job['stage'] = stage
+            # For the match list: a screening match's label does not say how many options it mixes or where it is played.
+            mixes = job.setdefault('screen_matches', {})
+            for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
+                active, context = sampling_plan.parse_label(settings, label)
+                mixes[label] = [len(active), context]
+        runner.run(tasks, result, progress)
+
+
+def tactical_table(runs, settings):
+    if not tactical_analysis.planned(settings):
+        return tactical_analysis.report(runs, settings)
+    table = tactical_analysis.automatic_table(runs, settings)
+    table.pop('needs')
+    return table
+
+
 def prepare_tactical_screen(data, scenario):
     changes, details, estimate = tactical_screen_plan(data, scenario)
+    if tactical_analysis.planned(details):
+        return prepare_automatic_screen(data, scenario, details)
     discovery, confirmation = details['discovery_count'], details['validation_count']
     mode, seeds = match_seeds(data, discovery + confirmation)
     opponents = experiment_opponents(data, scenario, details['side'], details['home_away'])
@@ -1097,6 +1259,9 @@ def prepare_tactical_screen(data, scenario):
         for team in context['teams']:
             team.pop('squad', None)
     details.update(lab_details(data, opponents))
+    if mode == 'fixed':
+        start = int(experiment_seed_key(seeds[0], {**details, 'changes': changes}, opponents)[:8], 16)
+        seeds = [(start + index * SEED_STEP) % (1 << 32) for index in range(len(seeds))]
     variants, cases = tactical_analysis.variants(sys.modules[__name__], opponents, details['side'],
                                                   changes, details['home_away'])
     details.update(cases=cases, exploration_seeds=seeds[:discovery], validation_seeds=seeds[discovery:])
@@ -1285,9 +1450,12 @@ def complete_table(job):
     with LOCK:
         if (not job.get('tactical_screen') or job.get('_table_current') or job.get('preparing')
                 or job['status'] in ('queued','running')):return
-    load_page_runs(job)
-    with LOCK:runs=list(held_runs(job))
-    try:rows=tactical_analysis.report(runs,job['tactical_screen'])
+    # An experiment from another plan version keeps its saved table and is not recalculated.
+    runs=None
+    if tactical_analysis.supported(job['tactical_screen']):
+        load_page_runs(job)
+        with LOCK:runs=list(held_runs(job))
+    try:rows=tactical_table(runs,job['tactical_screen']) if runs is not None else None
     except (KeyError,TypeError,ValueError):rows=None
     with LOCK:
         if job['status'] in ('queued','running'):return
@@ -1313,7 +1481,7 @@ def execute(job,scenarios,seeds):
         nonlocal next_table
         if not job.get('tactical_screen') or time.perf_counter()<next_table:return
         with LOCK:runs=list(job['runs'])
-        rows=tactical_analysis.report(runs,job['tactical_screen'])
+        rows=tactical_table(runs,job['tactical_screen'])
         with LOCK:job['tactical_report']=rows
         next_table=time.perf_counter()+TABLE_REFRESH_SECONDS
     try:
@@ -1391,7 +1559,7 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 elapsed=time.perf_counter()-began;n=job['completed']-initial
                 if getattr(runner,'start_retries',0):job['start_retries']=retried_before+runner.start_retries
-                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(n*60/elapsed,2)if elapsed else 0,eta_seconds=round((job['total']-job['completed'])*elapsed/n)if n else None)
+                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(n*60/elapsed,2)if elapsed else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*elapsed/n)if n else None)
                 if time.perf_counter()>=next_save:checkpoint()
         if job.get('attribute_screen'):
             details=job['attribute_screen']
@@ -1415,6 +1583,18 @@ def execute(job,scenarios,seeds):
                 runner.run(tasks,result,progress)
             with LOCK:
                 job['attribute_report']=attribute_analysis.research_report(job['runs'],details)
+        elif tactical_analysis.planned(job.get('tactical_screen', {})):
+            crashes={}
+            while True:
+                stopped=None
+                try:run_automatic_plan(job, runner, job['tactical_screen'], result, progress)
+                except RuntimeError as error:stopped=error
+                with LOCK:
+                    if not restart_after_crash(job,crashes):
+                        if stopped:raise stopped
+                        break
+                    runner=DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
+                    job['_runner']=runner;persist(job)
         elif job.get('tactical_screen'):
             settings = job['tactical_screen']
             discovery = set(settings['exploration_seeds'])
@@ -1466,11 +1646,34 @@ def execute(job,scenarios,seeds):
                     if job['status']!='error':job['status']='error';job['error']=str(error)
             released(job)
             job.pop('_runner',None);job['finished']=time.time();job['current']=None;job['active']=[];job['elapsed_seconds']=round(previous+time.perf_counter()-began,3)
-            job.pop('_pool_variants',None);job.pop('_pool_draws',None)
+            job.pop('_pool_variants',None);job.pop('_pool_draws',None);job.pop('_planned',None)
             if job['status']=='complete':job['eta_seconds']=0
             persist(job);job.pop('_run_json',None)
 
+def resume_automatic_plan(job, provenance, scenarios):
+    settings = job['tactical_screen']
+    if not tactical_analysis.supported(settings):
+        raise ValueError('由早期版本生成，此版本无法继续')
+    if settings['design_sha256'] and tactical_analysis.design_digest(settings) != settings['design_sha256']:
+        raise ValueError('组合设计无法重现，请新建实验')
+    bases = []
+    for name, digest in provenance['sampling_bases']:
+        content = (job['_dir']/name).read_bytes()
+        if hashlib.sha256(content).hexdigest() != digest:
+            raise ValueError('保存的战术输入已改变')
+        bases.append(json.loads(content))
+    planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], settings, bases)
+    for label, scenario in scenarios:
+        if encode_scenario(planned.scenario(label)) != encode_scenario(scenario):
+            raise ValueError('方案与已保存的比赛输入不一致')
+    if not tactical_analysis.automatic_table(job['runs'], settings)['needs']:
+        raise ValueError('该实验已经完成')
+    job['_planned'] = planned
+    return planned
+
+
 def resume_job(job,workers):
+    if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
     if job.get('initial_state_policy',{}).get('id')!='controlled-start-v3':raise ValueError('旧实验的开赛状态规则不同，请新建实验，避免混合结果')
     if job.get('batch_schema')!=1:raise ValueError('旧任务缺少批量校验记录，请新建实验')
     provenance=json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))
@@ -1519,10 +1722,13 @@ def resume_job(job,workers):
             job['tactic_pool']={'profile':str(pool.get('profile')or fm27_tactic_pool.PROFILE),'enabled':True,'salt':str(pool['salt']),
                 'entries':copy.deepcopy(entries),
                 'draws':{'total':len(draws),'counts':{str(index):0 for index in range(len(entries))}}}
-    if job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    planned=None
+    if tactical_analysis.planned(job.get('tactical_screen') or {}):
+        planned=resume_automatic_plan(job,provenance,scenarios)
+    if not planned and job['completed']>=job['total']:raise ValueError('该实验已经完成')
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
     job.update(status='queued',workers=workers,failures=[],error=None,_cancel=False);waiting_stage(job)
-    persist(job);POOL.submit(resume_checked,job,scenarios,provenance['seeds'],None)
+    persist(job);POOL.submit(resume_checked,job,scenarios,provenance['seeds'],planned)
 
 
 def resume_checked(job,scenarios,seeds,planned):
@@ -1665,6 +1871,7 @@ class TacticsApi:
                     response={k:v for k,v in job.items()if not k.startswith('_')and k not in ('runs','session_diagnostics')};response['runs_unchanged']=unchanged
                     if packed:response['runs_packed']=packed
                     elif not(unchanged or delta):response['runs']=[page_run(r) for r in job['runs']] if 'runs' in job else job['_page_runs']
+                    if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):response['earlier_version']=True
                     if delta and not unchanged:response['runs_delta']=[page_run(r) for r in held_runs(job)if r['sequence']>int(progress[0])]
                     if 'tactic_snapshots' not in response and not (job.get('attribute_screen') or job.get('tactical_screen')):
                         if '_old_tactics' not in job:job['_old_tactics']=experiment_context.old_tactics(job)
@@ -1893,6 +2100,7 @@ class TacticsApi:
                 if path=='/api/run-attribute-screen':
                     with IMPORT_LOCK:
                         variants,screen_details,scenario=prepare_attribute_screen(data,scenario,seeds)
+                    seeds=attribute_seeds(data,screen_details,scenario,seeds)
                     reference=None
                     total=attribute_analysis.planned_matches(screen_details,len(variants))
                     require_space(RUNS,additional_bytes=total*256*1024)
@@ -1944,6 +2152,13 @@ class TacticsApi:
                     provenance['event_details']=event_details
                     provenance['event_telemetry']=event_telemetry
                     provenance['seed_mode']=seed_mode
+                    planned=tactical_details.pop('_planned',None) if tactical_details is not None else None
+                    if planned:
+                        provenance['sampling_bases']=[]
+                        for index,base in enumerate(planned.bases):
+                            content=json.dumps(base,ensure_ascii=False).encode('utf8');name=f'base{index:03d}.json'
+                            (directory/name).write_bytes(content)
+                            provenance['sampling_bases'].append([name,hashlib.sha256(content).hexdigest()])
                     if tactical_details is not None:
                         provenance['tactical_screen']=tactical_details
                     if screen_details is not None:
@@ -1984,6 +2199,7 @@ class TacticsApi:
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
                         job.update(experiment_type='tactical_screen', tactical_screen=tactical_details,total=total)
+                        if planned:job['_planned']=planned
                     if screen_details is not None:
                         job.update(experiment_type='attribute_screen',attribute_screen=copy.deepcopy(screen_details),total=total)
                     if retest_fixture:

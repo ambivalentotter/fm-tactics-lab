@@ -14,6 +14,22 @@ def crash(seed=1, text='原生会话退出 1，已完成 5/64'):
     return {'variant': 'A', 'seed': seed, 'failure_phase': 'native_session', 'errors': [text]}
 
 
+class RestartTests(unittest.TestCase):
+    def test_a_crash_is_replayed_once_and_kept_in_the_history(self):
+        job, crashes = {'failures': [crash()]}, {}
+        self.assertTrue(app.restart_after_crash(job, crashes))
+        self.assertEqual((job['failures'], len(job['failure_history'])), ([], 1))
+        job['failures'] = [crash()]
+        self.assertFalse(app.restart_after_crash(job, crashes))
+        self.assertEqual(len(job['failures']), 1)
+
+    def test_other_failures_and_cancellation_stop_the_run(self):
+        validation = {**crash(), 'failure_phase': 'postprocessing'}
+        for job in ({'failures': [validation]}, {'failures': [crash(text='比赛引擎未连接到 Steam。')]},
+                    {'failures': [crash()], '_cancel': True}, {'failures': []}):
+            self.assertFalse(app.restart_after_crash(job, {}))
+
+
 class FinishedRunTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

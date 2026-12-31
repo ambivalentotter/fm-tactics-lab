@@ -1,10 +1,13 @@
-"""Lab conditions: team quality, familiarity, opponents, and positions."""
+"""Lab conditions: team quality, familiarity, opponents, positions and the sampling plan."""
 import copy
+import random
 import unittest
 from unittest.mock import patch
 
 from server_inputs import app
 import desktop_lab_conditions as lab
+import desktop_sampling_plan as plan
+import desktop_tactical_analysis as tactical
 import fm27_profiles as profiles
 import fm27_tactic_pool as pools
 
@@ -14,7 +17,7 @@ KEEPER = [20] + [1] * 14
 
 
 def request(**changes):
-    value = dict(kind='role', side=0, phases=[0], slots=[5], discovery_count=2, validation_count=2,
+    value = dict(kind='role', side=0, phases=[0], slots=[5], plan='automatic', target=.6, confidence=.95,
                  opponents=['current'], seed_mode='fixed', first_seed=7, home_away=True)
     return {**value, **changes}
 
@@ -32,17 +35,10 @@ def with_pool(count):
     return scenario
 
 
-def current(variants, details):
-    """The matches of the current tactic, with the conditions of each."""
-    chosen, entries = dict(variants), details['cases'][0]['entries']
-    return ([(entry['baseline'], chosen[entry['baseline']]) for entry in entries],
-            {**details, 'contexts': [{**entry, 'reverse': int(entry['baseline'][-2])} for entry in entries]})
-
-
 def prepare(scenario, **changes):
     data = request(**changes)
     variants, details, _, _, _, _ = app.prepare_tactical_screen(data, app.validate_scenario(scenario))
-    return current(variants, details)
+    return variants, details
 
 
 class TeamTests(unittest.TestCase):
@@ -270,7 +266,7 @@ class SaveTests(unittest.TestCase):
         return variants, details
 
     def test_real_squads_by_default_with_perfect_familiarity(self):
-        variants, details = current(*self.plan())
+        variants, details = self.plan()
         self.assertEqual((details['players'], details['opponent_names'], len(variants)), ('edited', ['Club'], 2))
         for _, item in variants:
             for team in item['teams']:
@@ -280,14 +276,20 @@ class SaveTests(unittest.TestCase):
 
     def test_candidates_and_baseline_have_the_same_marking_targets(self):
         for size, target, players, expected in ((18, 20, 'automatic', 255), (18, 14, 'automatic', 14), (23, 20, 'edited', 20)):
-            variants, _ = self.plan(size, 20 if target == 20 else 14, players=players, phases=[1], home_away=False)
-            self.assertGreater(len(variants), 1)
-            cells = [item['teams'][0]['phases'][1][5] for _, item in variants]
-            kept = [cell for cell in cells if cell['instructions']['14'] == 34 or expected == 255]
-            self.assertEqual({cell['target_player'] for cell in kept}, {expected})
+            for plan_mode in ('manual', 'automatic'):
+                variants, details = self.plan(size, 20 if target == 20 else 14, players=players, plan=plan_mode,
+                                              phases=[1], home_away=False)
+                scenarios = [item for _, item in variants]
+                if plan_mode == 'automatic':
+                    planned = details['_planned']
+                    scenarios += [planned.scenario(plan.cell_label((index,), 0)) for index in range(len(details['options']))]
+                self.assertGreater(len(scenarios), 1)
+                cells = [item['teams'][0]['phases'][1][5] for item in scenarios]
+                kept = [cell for cell in cells if cell['instructions']['14'] == 34 or expected == 255]
+                self.assertEqual({cell['target_player'] for cell in kept}, {expected})
 
     def test_automatic_setup_replaces_the_real_squads(self):
-        variants, details = current(*self.plan(players='automatic', matchups=['underdog']))
+        variants, details = self.plan(players='automatic', matchups=['underdog'])
         self.assertEqual(details['players'], 'automatic')
         for (_, item), context in zip(variants, details['contexts']):
             for side, team in enumerate(item['teams']):
@@ -313,18 +315,16 @@ class PositionTests(unittest.TestCase):
             roles = {app.ROLES[r]['label'] for r in app.role_options(moved, 0, position)
                      if (position, r) != (cells[5]['position'], cells[5]['role'])}
             self.assertEqual(found[position], roles)
-        self.assertEqual(estimate['left_out'], [])
+        self.assertEqual((details['plan']['mode'], estimate['left_out']), ('direct', []))
 
     def test_every_candidate_is_a_valid_input(self):
-        data = request(kind='position', positions=['DMC', 'WBR', 'STR'], slots=[5], matchups=['underdog'])
-        variants, details, *_ = app.prepare_tactical_screen(data, app.validate_scenario(app.DEFAULT))
-        variants = dict(variants)
-        self.assertGreater(len(details['cases']), 3)
-        for case in details['cases']:
-            for entry in case['entries']:
-                changed = variants[entry['variant']]
-                self.assertEqual(changed['teams'][entry['side']]['phases'][0][5]['position'], case['position'])
-                app.encode_scenario(changed)
+        variants, details = prepare(app.DEFAULT, kind='position', positions=['DMC', 'WBR', 'STR'], slots=[5], matchups=['underdog'])
+        planned = details['_planned']
+        for index, option in enumerate(details['options']):
+            for context, where in enumerate(details['contexts']):
+                scenario = planned.scenario(plan.cell_label((index,), context))
+                self.assertEqual(scenario['teams'][where['side']]['phases'][0][5]['position'], option['position'])
+                app.encode_scenario(scenario)
 
     def test_a_position_that_breaks_a_teammates_role_is_left_out(self):
         scenario = copy.deepcopy(app.DEFAULT)
@@ -369,6 +369,74 @@ class PositionTests(unittest.TestCase):
                         self.assertIn(group['label'], change['adjustments'])
                         return
         self.fail('no instruction needed a reset')
+
+
+class SamplingTests(unittest.TestCase):
+    def settings(self, contexts, matchups=(), target=.6, confidence=.8, options=1):
+        value = dict(options=[{'factor': 0}] * options, direction='improve', interactions='flag', target=target, sd=1.11,
+                     confidence=confidence, design_key='k', seed_start=5, seed_step=2654435769, forbidden=[],
+                     contexts=[dict(side=0, **({'matchup': matchups[i % len(matchups)]} if matchups else {}))
+                               for i in range(contexts)])
+        if matchups:
+            value['matchups'] = lab.matchup_details(matchups)
+        plan.make_plan(value)
+        return value
+
+    def play(self, value, effect):
+        rng, runs = random.Random(3), []
+        while True:
+            table = tactical.automatic_table(runs, value)
+            if not table['needs']:
+                return table, runs
+            for label, seed in table['needs']:
+                active, context = plan.parse_label(value, label)
+                xg = 5 + effect(active, value['contexts'][context]) + rng.gauss(0, 1.1)
+                runs.append({'variant': label, 'seed': seed, 'verified': True, 'result': {'score': [0, 0]},
+                             'statistics': {'teams': [{'xg': xg}, {'xg': 5}]}})
+
+    def test_many_contexts_can_be_judged(self):
+        """The first check needs two matches per context in every cell, or it has no spread to judge by."""
+        for contexts in (24, 48, 192):
+            value = self.settings(contexts)
+            first = plan.retest_sizes(value, 1, 0, screened=False)['first']
+            self.assertGreaterEqual(min(first.values()), 2 * contexts)
+            table, _ = self.play(value, lambda active, context: 1.5 * len(active))
+            self.assertEqual(table['options'][0]['retest']['state'], 'real')
+
+    def test_effects_are_split_by_matchup(self):
+        value = self.settings(6, ('underdog', 'even', 'favourite'), target=.3, options=2)
+        effect = lambda active, context: 1.0 if active == (0,) and context['matchup'] == 'underdog' else 0
+        table, _ = self.play(value, effect)
+        split = table['options'][0]['matchups']
+        self.assertEqual({row['stage'] for row in split.values()}, {'retest'})
+        # Each matchup shows its own effect: 1 for the underdog, 0 for the others, and so a gap of 1 between them.
+        # Every bound is four of the split's own standard errors, so it holds whatever matches the plan happens to play.
+        self.assertAlmostEqual(split['underdog']['delta'], 1, delta=4 * split['underdog']['error'])
+        for name in ('even', 'favourite'):
+            self.assertAlmostEqual(split[name]['delta'], 0, delta=4 * split[name]['error'])
+            both = (split['underdog']['error'] ** 2 + split[name]['error'] ** 2) ** .5
+            self.assertAlmostEqual(split['underdog']['delta'] - split[name]['delta'], 1, delta=4 * both)
+        # The errors are small enough for the split to mean something.
+        self.assertLess(max(row['error'] for row in split.values()), .5)
+        # The spread is measured within each of two contexts, for the option and the original tactic.
+        for row in split.values():
+            self.assertGreaterEqual(row['df'], row['matches'] - 2)
+
+    def test_screened_out_options_show_the_screen_split(self):
+        value = self.settings(3, ('underdog', 'even', 'favourite'), target=.5)
+        value['options'] = [{'factor': i // 2} for i in range(30)]
+        plan.make_plan(value)
+        self.assertEqual(value['plan']['mode'], 'pooled')
+        table, _ = self.play(value, lambda active, context: .9 * (0 in active))
+        out = [row for row in table['options'] if 'retest' not in row]
+        self.assertTrue(out)
+        self.assertTrue(all(row['matchups']['even']['stage'] == 'screen' for row in out))
+        self.assertTrue(all(row['matchups']['even']['df'] > 0 for row in out))
+
+    def test_older_settings_have_no_split(self):
+        value = self.settings(6)
+        table, _ = self.play(value, lambda active, context: 0)
+        self.assertNotIn('matchups', table['options'][0])
 
 
 if __name__ == '__main__':

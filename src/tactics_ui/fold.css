@@ -31,6 +31,12 @@ details.save-mode-panel { margin: 0 0 20px; }
 
 /* Reset sits apart from Cancel and Start. */
 .dialog-actions :is([data-lab-reset],[data-screen-reset]){margin-right:auto}
-/* The option keeps room for its name. */
+/* Between checks the figures are not a result. */
+.lab-running{opacity:.6}
+.tactical-lab-results td small.lab-spread-problem{color:#ffb86b}
+/* Figures and their small lines stay whole; the wide columns give way instead. */
+.tactical-lab-results td.lab-figures small{white-space:nowrap}
+/* A reason under the verdict may wrap; the option keeps room for its name. */
+.lab-verdict small{white-space:normal;min-width:11em}
 .tactical-lab-results td:first-child{min-width:13em}
 .tactical-lab-results th{min-width:11em}
