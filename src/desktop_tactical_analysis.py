@@ -1,6 +1,7 @@
 """Generate and compare one-change tactical variants on paired match inputs."""
 import copy
 from collections import defaultdict
+import pickle
 from statistics import mean, stdev
 
 import desktop_role_duty as role_duty
@@ -113,6 +114,11 @@ def variants(app, opponents, side, changes, home_away):
                 case['entries'].append({'baseline': baseline, 'variant': label,
                                         'side': tested_side, 'opponent': opponent})
     return variants, cases
+
+
+def copied(value):
+    """copy.deepcopy for match inputs, which hold plain data only: the same result, many times faster."""
+    return pickle.loads(pickle.dumps(value, pickle.HIGHEST_PROTOCOL))
 
 
 def values(run, side):

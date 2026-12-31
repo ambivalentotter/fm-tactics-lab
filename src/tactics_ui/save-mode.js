@@ -573,13 +573,7 @@ async function deleteExperiment(button){
  if(polledJob?.id===id)polledJob=null;
  if(selectedJob?.id===id){
   selectedJob=null;
-  const next=history[0];
-  if(next){
-   try{
-    const job=await api('/api/jobs/'+next.id);
-    if(!selectedJob)selectedJob=job;
-   }catch(e){toast(e.message)}
-  }
+  if(history.length)openJob(history[0].id);
  }
  render();
  toast('实验已删除');

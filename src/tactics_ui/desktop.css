@@ -53,3 +53,6 @@ html[lang="en"] .instruction-tile select {
   html[lang="en"] .pitch-slot .slot-role { font-size: 0; }
   html[lang="en"] .pitch-slot .slot-role::after { content: attr(data-code); font-size: 9px; }
 }
+/* The dot beside the run's state: green unless the last run failed or was stopped. */
+.runbar[data-state="error"] .status-dot { background: #e07a6c; }
+.runbar:is([data-state="cancelled"], [data-state="interrupted"]) .status-dot { background: #d9b45b; }
