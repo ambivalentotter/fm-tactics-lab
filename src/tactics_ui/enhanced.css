@@ -28,7 +28,20 @@
 .constraint-badge.ok{background:rgba(39,174,96,.18);color:#27ae60}
 .constraint-badge.bad{background:rgba(231,76,60,.18);color:#e74c3c}
 .season-dialog{max-width:960px;width:94vw}
-.season-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0}
+.season-dialog fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--border,rgba(128,128,128,.25));border-radius:8px}
+.season-dialog [hidden]{display:none!important}
+.season-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0;align-items:end}
+.season-dialog .season-grid label{display:grid;justify-content:stretch;gap:4px;margin:0}
+.season-dialog .season-grid :is(select,input[type=number]){width:100%;max-width:none;min-width:0}
+.season-dialog .tactical-lab-toggles label{display:inline-flex;justify-content:flex-start;gap:6px}
+.season-last{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.season-total{font-weight:600}
+.season-settings{margin:8px 0;padding-inline-start:20px}
+.season-summary h4{margin:16px 0 6px}
+.season-rounds td small{display:block;opacity:.7}
+:is(.season-summary,.season-seasons,.season-rounds){margin-bottom:16px}
+:is(.season-split,.season-seasons,.season-rounds) td{white-space:nowrap}
+.season-rounds .season-absent{min-width:12em;white-space:normal}
 .season-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
 .season-kpi{padding:10px;border-radius:8px;border:1px solid var(--border,rgba(128,128,128,.22));text-align:center}
 .season-kpi small{display:block;opacity:.75;font-size:11px}

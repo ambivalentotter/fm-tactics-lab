@@ -434,7 +434,14 @@ def play(job, runner, settings, result, progress):
                 if runner.stop.is_set():
                     return
                 tasks.append(seasons.prepare(lane, directory))
-            runner.run(tasks, take, progress)
+            with app.LOCK:
+                # A match in play is named on the page by these; a finished one has them itself.
+                job['season_now'] = {label: match['notes'] for label, match in seasons.playing.items()}
+            try:
+                runner.run(tasks, take, progress)
+            finally:
+                with app.LOCK:
+                    del job['season_now']
             with app.LOCK:
                 job['season_report'] = report(job['season'], job['runs'])
             if problems:

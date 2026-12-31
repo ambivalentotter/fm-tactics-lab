@@ -73,7 +73,7 @@
  const inflight=new Set();
 
  async function ensureAnalytics(job){
-  if(!job||!job.id||job.tactical_screen||job.attribute_screen||job.experiment_type==='setpiece_episode')return null;
+  if(!job||!job.id||job.tactical_screen||job.attribute_screen||['setpiece_episode','season'].includes(job.experiment_type))return null;
   const key=`${job.id}:${job.completed||0}:${job.status}`;
   if(cache.has(key))return cache.get(key);
   if(inflight.has(key))return null;
@@ -139,7 +139,7 @@
  }
 
  function renderEnhancedAnalytics(job){
-  if(!job||!job.id||job.tactical_screen||job.attribute_screen||job.experiment_type==='setpiece_episode'||!job.completed)return '';
+  if(!job||!job.id||job.tactical_screen||job.attribute_screen||['setpiece_episode','season'].includes(job.experiment_type)||!job.completed)return '';
   if(job.status==='running'||job.status==='queued'){
    return `<section class="card enhanced-panel"><div class="card-head"><h3>多维深度分析（自定义指标 · 强弱队分层 · 15分钟时段）</h3></div><div class="card-body"><p class="muted">等待比赛结束后自动计算多维分层与球员统计…</p></div></section>`;
   }

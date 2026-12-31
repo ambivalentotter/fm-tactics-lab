@@ -45,12 +45,6 @@ function loadContext() {
   clone: o => structuredClone(o),
   toast: () => {},
   api: async url => {
-   if (url === '/api/season/latest') {
-    return { job: null };
-   }
-   if (url === '/api/season/rules') {
-    return { rules: [{ id: 'auto', label: '自动匹配当前联赛规则' }] };
-   }
    if (url.endsWith('/analytics')) {
     return {
      job_id: 'j1',
@@ -84,6 +78,10 @@ function loadContext() {
   render() { ctx.renderCalls += 1; },
   resultsView: () => '<div class="base-results">BASE</div>',
   bind: () => {},
+  variantLabel: () => '',
+  scenarioLabel: () => '',
+  matchTactics: () => [],
+  experimentOverview: () => '',
  };
  vm.createContext(ctx);
  for (const f of ['tactical-analysis.js', 'enhanced-analytics.js', 'season-panel.js']) {
