@@ -95,7 +95,7 @@ The search looks for a better tactic among all allowed changes of role, position
 
 The search makes no claim. Its predicted gain is shown reduced to 60%, because the best of many candidates looks better than it is.
 
-If the user starts from 2 to 20 whole tactics, they are rated instead. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
+The code can also rate 2 to 20 whole tactics; the interface does not offer this. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
 
 ### 2. Proof
 

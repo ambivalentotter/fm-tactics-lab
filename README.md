@@ -61,7 +61,7 @@ With **Automatic** sampling you choose the smallest effect that matters to you a
 
 ## Find best tactic
 
-Choose which players may change, and what: roles, or with **Experimental** also positions, player instructions, team instructions and mentality. A search plays 2,500, 5,000 or 10,000 matches. Its last part plays the tactic it found against your own on fresh matches and reports the gain with a 95% range. You can also rate whole tactics against each other. The result can be saved as an FMF file for the game.
+Choose which players may change, and what: roles, or with **Experimental** also positions, player instructions, team instructions and mentality. A search plays 2,500, 5,000 or 10,000 matches. Its last part plays the tactic it found against your own on fresh matches and reports the gain with a 95% range. The result can be saved as an FMF file for the game.
 
 ![Find best tactic with the players who may change](docs/screenshots/best-tactic.png)
 
