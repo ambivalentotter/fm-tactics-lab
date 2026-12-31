@@ -39,6 +39,7 @@ import desktop_generation_protocol
 import desktop_attribute_analysis as attribute_analysis
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
+import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_generation_catalog
 import desktop_source_plans
@@ -86,6 +87,7 @@ CATALOG = json.loads((WEB/'catalog.json').read_text(encoding='utf8'))
 phase_inputs.annotate(CATALOG)
 CATALOG['setpieces']=setpieces.CATALOG
 CATALOG['role_duties']=role_duty.DUTIES
+CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
 ROLE_MASK = 0xfffffffbf91fffff
@@ -168,6 +170,9 @@ def defaults():
     return {'schema':3,'rules':'game','fixture':'bundled_match_pkm','teams':familiar_starters(teams)}
 
 DEFAULT = defaults()
+# The most players a matchday squad can have at either venue.
+VENUE_SQUAD = min(len(team['players']) for team in DEFAULT['teams'])
+CATALOG['lab_venue_squad'] = VENUE_SQUAD
 def cell_policy(side,phase,index,cell):
     native=OOP_MAP[side][index] if phase else index
     raw=bytes.fromhex(SNAPSHOT['teams'][side]['tactical_slots'][phase][native])
@@ -481,11 +486,21 @@ def repair_saved_scenario(data):
                         c['instructions'][str(g['id'])]=0;changes.append('已恢复角色固定／不适用的个人指令')
     return {'scenario':validate_scenario(n),'changes':sorted(set(changes))}
 
+def win_interval(p,n):
+    z=1.959963984540054;den=1+z*z/n;center=(p+z*z/(2*n))/den;half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
+    return [max(0,center-half),min(1,center+half)]
+
+def equal_weight(parts):
+    """Combined result of several team qualities. Each counts the same, however many of its matches are finished."""
+    value={key:sum(part[key]for part in parts)for key in ('n','wins','draws','losses')}
+    value.update({key:sum(part[key]for part in parts)/len(parts)for key in parts[0]if key not in value and key!='win_interval'})
+    return {**value,'win_interval':win_interval(value['win_rate'],len(parts)**2/sum(1/part['n']for part in parts))}
+
 def metrics(runs):
     if not runs:return None
     scores=[r['result']['score']for r in runs];n=len(scores);w=sum(a>b for a,b in scores);draw=sum(a==b for a,b in scores)
-    p=w/n;z=1.959963984540054;den=1+z*z/n;center=(p+z*z/(2*n))/den;half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
-    return {'n':n,'wins':w,'draws':draw,'losses':n-w-draw,'win_rate':p,'win_interval':[max(0,center-half),min(1,center+half)],'goals_for':sum(a for a,b in scores)/n,'goals_against':sum(b for a,b in scores)/n,'points':(3*w+draw)/n}
+    p=w/n
+    return {'n':n,'wins':w,'draws':draw,'losses':n-w-draw,'win_rate':p,'win_interval':win_interval(p,n),'goals_for':sum(a for a,b in scores)/n,'goals_against':sum(b for a,b in scores)/n,'points':(3*w+draw)/n}
 
 LOCK=threading.RLock();JOBS={};POOL=ThreadPoolExecutor(max_workers=1)
 # The one worker thread plays one job at a time. A queued job waits for it and for nothing else.
@@ -550,6 +565,10 @@ def experiment_workers(data, default=None):
 
 MAX_SAVE_OPPONENTS = 120
 MAX_ATTRIBUTE_MATCHES = 100000
+# Match inputs held in memory at once, about 0.2 MB and 10 ms each. This allows
+# a broad attribute screen against 19 opponents, home and away.
+MAX_PREPARED_INPUTS = 15000
+CATALOG['lab_input_limit'] = MAX_PREPARED_INPUTS
 
 
 def experiment_conditions(scenario, reference):
@@ -566,7 +585,7 @@ def create_save_job(data):
     if SAVE_LIBRARY.active: raise ValueError('请等待存档／对手解析完成')
     scenario=validate_scenario(data['scenario'])
     reference=validate_scenario(data['reference']) if data.get('reference') else None
-    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('随机客队战术池仅支持自由推演，存档对战不可用')
+    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('对手战术组合仅支持自由推演，存档对战不可用')
     own=integer(data.get('club_uid'),0,0xffffffff,'己方球队')
     selected=data.get('opponents')
     if not isinstance(selected,list) or not 1<=len(selected)<=MAX_SAVE_OPPONENTS or len({v['key'] for v in selected})!=len(selected):
@@ -801,7 +820,40 @@ def export_setpiece(data):
     name=''.join(c for c in routine['name']if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'定位球'
     return {'filename':name+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':{'native_roundtrip_verified':True,'notice':'定位球 FMF 已通过原版回读核验。'}}
 
-def experiment_opponents(data,scenario,side):
+def experiment_matchups(data):
+    """The chosen matchups, or [None] when the teams are used as edited."""
+    players=data.get('players','automatic' if data.get('save_id') is None else 'edited')
+    if players=='edited':return [None]
+    chosen=data.get('matchups',['even'])
+    if (players!='automatic' or not isinstance(chosen,list) or not chosen
+            or any(name not in lab_conditions.MATCHUPS for name in chosen) or len(set(chosen))!=len(chosen)):
+        raise ValueError('请至少选择一种实力对阵')
+    return [name for name in lab_conditions.MATCHUPS if name in chosen]
+
+
+def chosen_tactics(data,scenario,side):
+    """The opponent tactics ticked in the lab, applied to the opposing team."""
+    keys=data.get('opponents','current');entries=scenario.get('away_tactic_pool',{}).get('entries',[])
+    if keys=='current':keys=['current']
+    if keys=='pool':keys=list(range(len(entries)))
+    if (not isinstance(keys,list) or not keys or len(keys)!=len(set(map(str,keys)))
+            or any(key!='current' and (type(key) is not int or not 0<=key<len(entries)) for key in keys)):
+        raise ValueError('请选择至少一套对手战术')
+    base=copy.deepcopy(scenario);base.pop('away_tactic_pool',None)
+    opponents=[];names={}
+    for key in keys:
+        fixed=copy.deepcopy(base);team=fixed['teams'][1-side]
+        name=team.get('tactic_name') or '当前对手'
+        if key!='current':
+            name=entries[key]['name'];fm27_tactic_pool.apply(team,entries[key])
+        signature=json.dumps({part:team[part] for part in ('mentality','instructions','native_extra_team_bits','phases')},sort_keys=True)
+        if signature in names:raise ValueError(f'“{names[signature]}”与“{name}”战术相同，请只选其中一套')
+        names[signature]=name;opponents.append((name,fixed))
+    return opponents
+
+
+def experiment_opponents(data,scenario,side,home_away):
+    """(opponent, matchup, scenario) for every combination the lab plays."""
     opponents=[]
     save_id=data.get('save_id')
     if save_id is not None:
@@ -826,20 +878,63 @@ def experiment_opponents(data,scenario,side):
             opponent=SAVE_LIBRARY.opponent_team(save_id,row.get('fixture_key',row['key']),row['side'],fixed['teams'][0])
             match_opposition(fixed['teams'][0],fixed['teams'][1],opponent,save_id)
             fixed['teams'][1]=opponent
-            opponents.append((row['name'],validate_scenario(fixed)))
-    elif data.get('opponents')=='pool':
-        pool=scenario.get('away_tactic_pool',{});entries=pool.get('entries',[])
-        if side!=0 or not 2<=len(entries)<=8:raise ValueError('多对手分析需选择主队，并准备2–8套客队战术')
-        if not pool.get('uniform',{}).get('enabled'):raise ValueError('请开启战术池的统一客队属性，以控制对手实力')
-        signatures=set()
-        for index,entry in enumerate(entries):
-            tactic={key:value for key,value in entry['tactic'].items()if key!='tactic_name'};signature=json.dumps(tactic,sort_keys=True)
-            if signature in signatures:raise ValueError('战术池包含重复对手战术，请删除重复项再分析')
-            signatures.add(signature);opponents.append((entry['name'],validate_scenario(fm27_tactic_pool.expand(scenario,index))))
+            opponents.append((row['name'],fixed))
     else:
-        fixed=copy.deepcopy(scenario);fixed.pop('away_tactic_pool',None)
-        opponents.append((fixed['teams'][1-side].get('tactic_name')or'当前对手',fixed))
-    return opponents
+        opponents=chosen_tactics(data,scenario,side)
+    return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,execution_available(),
+                                                               VENUE_SQUAD if home_away else None)))
+            for name,fixed in opponents for matchup in experiment_matchups(data)]
+
+
+def lab_details(data,opponents):
+    """What the results page says about the opponents and teams."""
+    matchups=[name for name in experiment_matchups(data) if name]
+    return {'players':'automatic' if matchups else 'edited','matchups':lab_conditions.matchup_details(matchups),
+            'opponent_names':[opponents[index][0] for index in range(0,len(opponents),len(matchups) or 1)]}
+
+
+def run_conditions(data):
+    """Team quality and venues of a whole-match run; None leaves the run as edited."""
+    chosen=data.get('matchups');home_away=data.get('home_away',False)
+    if chosen is None:chosen=[]if data.get('matchup')is None else [data['matchup']]
+    if (not isinstance(chosen,list)or any(not isinstance(name,str)or name not in lab_conditions.MATCHUPS for name in chosen)
+            or len(set(chosen))!=len(chosen)):raise ValueError('球队实力选项无效')
+    if type(home_away)is not bool:raise ValueError('主客场开关必须为布尔值')
+    if not chosen and not home_away:return None
+    details=lab_conditions.matchup_details([name for name in lab_conditions.MATCHUPS if name in chosen])
+    # One quality is saved as it always was; several add their list.
+    return {'matchup':details[0] if len(details)==1 else None,**({'matchups':details}if len(details)>1 else {}),'home_away':home_away}
+
+
+def require_fixed_tactics(*scenarios):
+    if any('native_generation' in scenario for scenario in scenarios):
+        raise ValueError('电脑生成战术不能与球队实力或主客场选项同时使用')
+
+
+def condition_variants(group,scenario,conditions):
+    """(label, scenario) for each team quality and venue. Unlike the labs, importance and execution stay as set."""
+    if not conditions:return [(group,scenario)]
+    if conditions.get('matchups'):
+        rows=[]
+        for index,matchup in enumerate(conditions['matchups']):
+            for label,item in condition_variants(group,scenario,{**conditions,'matchups':None,'matchup':matchup}):
+                rows.append((f"{group}_{index}_{label[-1] if conditions['home_away'] else 'H'}",item))
+        return rows
+    require_fixed_tactics(scenario)
+    home=copy.deepcopy(scenario);matchup=conditions['matchup']
+    kept={key:home[key] for key in ('match_importance','experimental_execution') if key in home}
+    lab_conditions.apply(home,0,DEFAULT['teams'],matchup and matchup['id'],
+                         limit=VENUE_SQUAD if conditions['home_away'] else None,familiarity=False)
+    if conditions.get('opponent_ca'):lab_conditions.automatic_opponent(home,DEFAULT['teams'])
+    home=validate_scenario({**home,**kept})
+    if not conditions['home_away']:return [(group,home)]
+    away=copy.deepcopy(home);away.pop('away_tactic_pool',None)
+    return [(f'{group}_0_H',home),(f'{group}_0_A',tactical_analysis.orient(sys.modules[__name__],away,True))]
+
+
+def require_prepared_inputs(count):
+    if count > MAX_PREPARED_INPUTS:
+        raise ValueError(f'需要准备 {count} 套比赛输入，超过上限 {MAX_PREPARED_INPUTS}；请减少对手、对阵、位置或选项')
 
 
 def prepare_attribute_screen(data,scenario,seeds):
@@ -867,7 +962,9 @@ def prepare_attribute_screen(data,scenario,seeds):
         raw_levels=data.get('standard_levels',[8,12,16])
         if not isinstance(raw_levels,list)or not 1<=len(raw_levels)<=3:raise ValueError('标准属性档位需要1–3个数值')
         standard_levels=sorted(set(integer(value,1,19,'标准属性档位')for value in raw_levels))
-    opponents=experiment_opponents(data,scenario,side)
+    home_away=data.get('home_away',False)
+    if type(home_away)is not bool:raise ValueError('请选择有效的主客场设置')
+    opponents=experiment_opponents(data,scenario,side,home_away)
     attributes={item['name']:item['id']for item in CATALOG['attributes']}
     attribute_increase=integer(data.get('attribute_increase',3),1,19,'属性提升点数')
     scope=data.get('attribute_scope','broad')
@@ -876,15 +973,19 @@ def prepare_attribute_screen(data,scenario,seeds):
     max_attributes=sum((len(attribute_analysis.FIELD_ATTRIBUTES) +
         (len(attribute_analysis.KEEPER_ATTRIBUTES) if scenario['teams'][side]['phases'][0][slot]['position']=='GK' else 0))
         if broad else 4 for slot in slots)
-    if standard_levels and 2*max_attributes*len(standard_levels)*len(opponents)*len(seeds)>MAX_ATTRIBUTE_MATCHES:
+    if standard_levels and 2*max_attributes*len(standard_levels)*len(opponents)*(1+home_away)*len(seeds)>MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
-    variants,cases=attribute_analysis.research_variants(opponents,side,slots,attributes,broad,attribute_increase,standard_levels)
+    require_prepared_inputs((2*max_attributes*len(standard_levels) if standard_levels else 1+max_attributes)*len(opponents)*(1+home_away))
+    contexts=[(name,tactical_analysis.orient(sys.modules[__name__],copy.deepcopy(fixed),reverse),
+               {'side':side^reverse,'reverse':reverse,**({'matchup':matchup} if matchup else {})})
+              for name,matchup,fixed in opponents for reverse in range(1+home_away)]
+    variants,cases=attribute_analysis.research_variants(contexts,side,slots,attributes,broad,attribute_increase,standard_levels)
     if not cases:raise ValueError('所选位置的测试属性均已达到20，请降低分析范围或选择其他球员')
     included_slots={case['slot'] for case in cases}
     slots=[slot for slot in slots if slot in included_slots]
     details={'schema':2,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
         'exploration_seeds':seeds[:discovery_count],'validation_seeds':seeds[discovery_count:],
-        'attribute_scope':'broad'if broad else'roles','opponent_names':[name for name,_ in opponents],
+        'attribute_scope':'broad'if broad else'roles',**lab_details(data,opponents),'home_away':home_away,
         'opponent_weighting':'equal','attribute_count':len({(case['slot'],case['attribute'])for case in cases}),
         'expected_attribute_counts':{str(slot):len({case['attribute']for case in cases if case['slot']==slot})for slot in slots},
         'attribute_increase':attribute_increase,'candidate_threshold':candidate_threshold,'strong_threshold':strong_threshold,
@@ -901,6 +1002,15 @@ def tactical_screen_plan(data, scenario):
     if kind not in tactical_analysis.LABELS or 'native_generation' in scenario:
         raise ValueError('请选择实验类型并载入固定双方战术')
     side = integer(data.get('side', 0), 0, 1, '测试球队')
+    home_away = data.get('home_away', True)
+    validate_all = data.get('validate_all', False)
+    if type(home_away) is not bool or type(validate_all) is not bool:
+        raise ValueError('请选择有效的主客场与复测方式')
+    if data.get('save_id') is None:
+        # The same squads as in the matches, so that every candidate fits them.
+        tactics = chosen_tactics(data, scenario, side)
+        scenario = lab_conditions.apply(copy.deepcopy(scenario), side, DEFAULT['teams'], experiment_matchups(data)[0],
+                                        limit=VENUE_SQUAD if home_away else None)
     phases = data.get('phases')
     slots = data.get('slots', [0])
     groups = data.get('groups', [])
@@ -918,36 +1028,31 @@ def tactical_screen_plan(data, scenario):
         raise ValueError('指定盯防位置不存在')
     mark_player = data.get('mark_player')
     if mark_player is not None:
-        if data.get('save_id') is not None or data.get('opponents') == 'pool':
+        if data.get('save_id') is not None or data.get('opponents', 'current') not in ('current', ['current']):
             raise ValueError('指定球员只支持当前固定对手')
         opponent = scenario['teams'][1-side]
         mark_player = integer(mark_player, 0, opponent.get('roster_size', len(opponent['players'])) - 1, '盯防球员')
     discovery = integer(data.get('exploration_count', 8), 4, 100, '探索种子数')
     confirmation = integer(data.get('validation_count', 32), 2, 200, '复测种子数')
-    home_away = data.get('home_away', data.get('save_id') is not None)
-    validate_all = data.get('validate_all', False)
-    if type(home_away) is not bool or type(validate_all) is not bool:
-        raise ValueError('请选择有效的主客场与复测方式')
-    changes = list(tactical_analysis.candidates(sys.modules[__name__], scenario, side, kind,
-                                                phases, slots, groups, mark_position, mark_player))
+    left_out = []
+    if kind == 'position':
+        changes, left_out = position_changes(data, scenario, side, phases, slots)
+    else:
+        changes = list(tactical_analysis.candidates(sys.modules[__name__], scenario, side, kind,
+                                                    phases, slots, groups, mark_position, mark_player))
     if not changes:
         raise ValueError('当前战术没有符合条件的候选项')
+    for change in changes:
+        change['edit'] = tactical_analysis.smallest_edit(scenario['teams'][side], change)
     keys = data.get('opponents')
     if data.get('save_id') is not None:
         if not isinstance(keys, list) or not 1 <= len(keys) <= MAX_SAVE_OPPONENTS:
             raise ValueError('请选择存档对手')
         count = len(keys)
-    elif keys == 'pool':
-        count = len(scenario.get('away_tactic_pool', {}).get('entries', []))
-        if not count:
-            raise ValueError('请选择战术池对手')
     else:
-        count = 1
-    if home_away and data.get('save_id') is None:
-        capacity = min(len(team['players']) for team in DEFAULT['teams'])
-        if any(team.get('roster_size', len(team['players'])) > capacity for team in scenario['teams']):
-            raise ValueError(f'主客互换要求每队比赛名单最多 {capacity} 人，请缩减替补或关闭主客场各测')
-    contexts = count * (2 if home_away else 1)
+        count = len(tactics)
+    contexts = count * len(experiment_matchups(data)) * (2 if home_away else 1)
+    require_prepared_inputs((len(changes) + 1) * contexts)
     bundles = {}
     for edit in changes:
         key = (edit['phase'], edit['slot'], edit['group'])
@@ -958,19 +1063,40 @@ def tactical_screen_plan(data, scenario):
     if exploration + validation > MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
     details = dict(kind=kind, side=side, home_away=home_away, validate_all=validate_all,
-                   discovery_count=discovery, validation_count=confirmation)
-    estimate = dict(candidates=len(changes), exploration=exploration, validation=validation)
+                   discovery_count=discovery, validation_count=confirmation, left_out=left_out)
+    estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
+                    contexts=contexts, left_out=left_out)
     return changes, details, estimate
+
+
+def position_changes(data, scenario, side, phases, slots):
+    """Candidates for one player in every chosen position and role."""
+    positions = data.get('positions')
+    if len(slots) != 1 or slots[0] == 0 or len(phases) != 1:
+        raise ValueError('请选择一名非门将首发球员和一个阶段')
+    if (not isinstance(positions, list) or not positions or len(set(map(str, positions))) != len(positions)
+            or any(position not in POSITIONS or position == 'GK' for position in positions)):
+        raise ValueError('请在球场上选择至少一个位置')
+    cells = scenario['teams'][side]['phases'][phases[0]]
+    if any(cell['position'] in positions for index, cell in enumerate(cells) if index != slots[0]):
+        raise ValueError('所选位置已由队友占用')
+    ordered = [position for position in POSITIONS if position in positions]
+    changes, left_out = tactical_analysis.position_candidates(sys.modules[__name__], scenario, side,
+                                                              phases[0], slots[0], ordered)
+    if not changes and left_out:
+        raise ValueError('所选位置都会使队友的角色不可用，请选择其他位置')
+    return changes, left_out
 
 
 def prepare_tactical_screen(data, scenario):
     changes, details, estimate = tactical_screen_plan(data, scenario)
     discovery, confirmation = details['discovery_count'], details['validation_count']
     mode, seeds = match_seeds(data, discovery + confirmation)
-    opponents = experiment_opponents(data, scenario, details['side'])
-    for _, context in opponents:
+    opponents = experiment_opponents(data, scenario, details['side'], details['home_away'])
+    for _, _, context in opponents:
         for team in context['teams']:
             team.pop('squad', None)
+    details.update(lab_details(data, opponents))
     variants, cases = tactical_analysis.variants(sys.modules[__name__], opponents, details['side'],
                                                   changes, details['home_away'])
     details.update(cases=cases, exploration_seeds=seeds[:discovery], validation_seeds=seeds[discovery:])
@@ -1083,12 +1209,20 @@ def update_metrics(job,scenarios):
         counts=fm27_tactic_pool.completed_draw_counts(job['runs'],len(entries))
         total=len(job['_pool_draws']) if '_pool_draws' in job else job['tactic_pool'].get('draws',{}).get('total',sum(counts.values()))
         job['tactic_pool']['draws']={'total':total,'counts':counts}
-    if job.get('experiment_type')=='save_opponents':
+        if 'matches' in job['tactic_pool']:
+            played=[0]*len(entries)
+            for run in job['runs']:played[run['tactic_pool_entry']['index']]+=1
+            job['tactic_pool']['matches']['played']=played
+    if job.get('schedule'):
         def oriented(run):
-            result=copy.deepcopy(run)
-            if job['schedule'][run['variant']]['tested_side']==1: result['result']['score'].reverse()
-            return result
+            if job['schedule'][run['variant']]['tested_side']!=1:return run
+            return {**run,'result':{**run['result'],'score':run['result']['score'][::-1]}}
+        def quality(run):return job['schedule'][run['variant']].get('matchup')
+        def by_quality(runs):
+            return [[r for r in runs if quality(r)==name]for name in dict.fromkeys(map(quality,runs))]
         def save_metrics(runs):
+            parts=by_quality(runs)
+            if len(parts)>1:return equal_weight([save_metrics(part)for part in parts])
             value=metrics([oriented(r)for r in runs])
             if value:
                 stats=[(r['statistics']['teams'][job['schedule'][r['variant']]['tested_side']],r['statistics']['teams'][1-job['schedule'][r['variant']]['tested_side']])for r in runs]
@@ -1114,7 +1248,8 @@ def update_metrics(job,scenarios):
             latest=by_round['2'] if by_round['2']['completed'] else by_round['1']
             job['metrics']=latest['metrics']
 
-        job['opponent_metrics']={key:{g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g and job['schedule'][r['variant']]['opponent_key']==key])for g in groups}for key in {v['opponent_key']for v in job['schedule'].values()}}
+        if job.get('experiment_type')=='save_opponents':
+            job['opponent_metrics']={key:{g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g and job['schedule'][r['variant']]['opponent_key']==key])for g in groups}for key in {v['opponent_key']for v in job['schedule'].values()}}
         pairs={}
         paired_runs=job['runs']
         if job.get('test_rounds'):
@@ -1123,9 +1258,13 @@ def update_metrics(job,scenarios):
             paired_runs=[r for r in paired_runs if r['seed'] in active_seeds]
         for run in paired_runs:
             spec=job['schedule'][run['variant']]
-            pairs.setdefault((spec['opponent_key'],spec['venue'],run['seed']),{})[spec['group']]=oriented(run)
-        complete=[v for v in pairs.values()if 'A'in v and 'B'in v]
-        job['paired']={'n':len(complete),'goal_difference_delta':sum((v['B']['result']['score'][0]-v['B']['result']['score'][1])-(v['A']['result']['score'][0]-v['A']['result']['score'][1])for v in complete)/len(complete)if complete else None}
+            pairs.setdefault((spec['opponent_key'],spec['venue'],run['seed'],quality(run)),{})[spec['group']]=oriented(run)
+        deltas={}
+        for key,v in pairs.items():
+            if 'A'in v and 'B'in v:deltas.setdefault(key[3],[]).append((v['B']['result']['score'][0]-v['B']['result']['score'][1])-(v['A']['result']['score'][0]-v['A']['result']['score'][1]))
+        job['paired']={'n':sum(map(len,deltas.values())),'goal_difference_delta':sum(sum(part)/len(part)for part in deltas.values())/len(deltas)if deltas else None}
+        if job.get('experiment_type')!='save_opponents':
+            job['distributions']={v:fm27_match_events.distribution([r for r in job['runs']if r['variant']==v])for v,s in scenarios}
         return
     if job.get('experiment_type')=='setpiece_episode':
         job['metrics']={v:episode_metrics([r for r in job['runs']if r['variant']==v],job['episode_settings']['tested_side'])for v,s in scenarios}
@@ -1358,7 +1497,7 @@ def resume_job(job,workers):
         if not isinstance(configs,list)or not configs:raise ValueError('该实验缺少客队战术池展开方案，无法续跑')
         entries=pool.get('entries')
         if not isinstance(entries,list)or not entries:raise ValueError('该实验的客队战术池条目记录不完整')
-        if str(pool.get('salt'))!=str(job['id']):raise ValueError('客队战术池随机抽取来源与任务不符')
+        if str(pool.get('salt'))!=str(job['id']):raise ValueError('客队战术池的安排与任务不符')
         groups={}
         for item in configs:
             config=job['_dir']/item['config_file'];document=job['_dir']/item['scenario_file']
@@ -1372,13 +1511,13 @@ def resume_job(job,workers):
             if sorted(items)!=list(range(len(entries))):raise ValueError('客队战术池展开方案序号不连续')
             groups[label]=[items[index]for index in range(len(entries))]
         draws=pool.get('draws')
-        if not isinstance(draws,dict)or set(draws)!={str(seed)for seed in provenance['seeds']}:raise ValueError('客队战术池随机抽取记录不完整')
+        if not isinstance(draws,dict)or set(draws)!={str(seed)for seed in provenance['seeds']}:raise ValueError('客队战术池的安排记录不完整')
         for index in draws.values():
-            if type(index)is not int or not 0<=index<len(entries):raise ValueError('客队战术池随机抽取记录越界')
+            if type(index)is not int or not 0<=index<len(entries):raise ValueError('客队战术池的安排记录越界')
         job['_pool_variants']=groups;job['_pool_draws']={seed:index for seed,index in draws.items()}
         if not isinstance(job.get('tactic_pool'),dict):
             job['tactic_pool']={'profile':str(pool.get('profile')or fm27_tactic_pool.PROFILE),'enabled':True,'salt':str(pool['salt']),
-                'uniform':copy.deepcopy(pool.get('uniform',fm27_tactic_pool.defaults()['uniform'])),'entries':copy.deepcopy(entries),
+                'entries':copy.deepcopy(entries),
                 'draws':{'total':len(draws),'counts':{str(index):0 for index in range(len(entries))}}}
     if job['completed']>=job['total']:raise ValueError('该实验已经完成')
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
@@ -1722,7 +1861,7 @@ class TacticsApi:
                 if path=='/api/run-episodes'and not event_details:raise ValueError('定位球片段需要事件明细；快速模式仅适用于整场比赛')
                 scenario=validate_scenario(data['scenario']);reference=validate_scenario(data['reference']) if data.get('reference')else None
                 if path=='/api/run-episodes'and(enabled_pool(scenario)or enabled_pool(reference)):
-                    raise ValueError('随机客队战术池不支持定位球片段')
+                    raise ValueError('对手战术组合不支持定位球片段')
                 episode=None
                 if path=='/api/run-episodes':
                     if any('experimental_execution' in item for item in (scenario, reference) if item is not None):
@@ -1748,6 +1887,8 @@ class TacticsApi:
                 workers=experiment_workers(data)
                 if tactical_details is None:
                     variants=[('A',reference),('B',scenario)]if reference else[('B',scenario)]
+                groups=list(variants)
+                conditions=run_conditions(data) if path=='/api/run' and {'matchup','matchups','home_away'}&set(data) else None
                 screen_details=None
                 if path=='/api/run-attribute-screen':
                     with IMPORT_LOCK:
@@ -1758,11 +1899,29 @@ class TacticsApi:
                 pool=scenario.get('away_tactic_pool')if isinstance(scenario.get('away_tactic_pool'),dict)else None
                 if pool is None and reference:pool=reference.get('away_tactic_pool')if isinstance(reference.get('away_tactic_pool'),dict)else None
                 if not(pool and pool.get('enabled')):pool=None
+                quality_set=bool(conditions and (conditions['matchup'] or conditions.get('matchups')))
+                if pool and not quality_set:
+                    # Mixed opponents always get the automatic players; the tested team stays as edited.
+                    conditions={**(conditions or {'matchup':None,'home_away':False}),
+                                'opponent_ca':lab_conditions.LEVELS[lab_conditions.TESTED]['ca']}
+                if reference and quality_set:
+                    # Team quality compares two tactics: same players, opponent and settings for both.
+                    require_fixed_tactics(scenario,reference)
+                    if scenario['rules']!=reference['rules']:scenario={**scenario,'rules':'lab'}
+                    reference=validate_scenario(lab_conditions.with_tactic(scenario,reference))
+                    groups=[('A',reference),('B',scenario)]
                 expanded={}
                 if pool:
                     if any('native_generation' in item for _,item in variants):
-                        raise ValueError('随机客队战术池不能与电脑生成战术同时使用')
-                    expanded={label:[validate_scenario(fm27_tactic_pool.expand({**item,'away_tactic_pool':pool},index))for index in range(len(pool['entries']))]for label,item in variants}
+                        raise ValueError('对手战术组合不能与电脑生成战术同时使用')
+                    expanded={}
+                    for group,item in groups:
+                        for index in range(len(pool['entries'])):
+                            entry=validate_scenario(fm27_tactic_pool.expand({**item,'away_tactic_pool':pool},index))
+                            for label,fixed in condition_variants(group,entry,conditions):expanded.setdefault(label,[]).append(fixed)
+                if conditions:
+                    variants=[row for group,item in groups for row in condition_variants(group,item,conditions)]
+                    scenario=next(item for label,item in variants if label[0]=='B')
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
                     if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中，请等待或取消'},409)
@@ -1772,7 +1931,7 @@ class TacticsApi:
                         (directory/f'{label}.phases.json').write_text(json.dumps(phase_inputs.pack(item,CATALOG),ensure_ascii=False,indent=2),encoding='utf8')
                     pool_summary=pool_draws=None;configs=[]
                     if pool:
-                        pool_summary=fm27_tactic_pool.summary(pool,key);pool_draws=fm27_tactic_pool.draws(pool,seeds,key)
+                        pool_summary=fm27_tactic_pool.summary(pool,key);pool_draws=fm27_tactic_pool.assign(pool,seeds)
                         for label,items in expanded.items():
                             for entry_index,item in enumerate(items):
                                 document=json.dumps(item,ensure_ascii=False,indent=2).encode('utf8');payload=encode_scenario(item)
@@ -1794,7 +1953,7 @@ class TacticsApi:
                             source=SAVE_LIBRARY.status(data['save_id'])
                             provenance['save_source']={k:source[k]for k in ('id','source','source_sha256','date','build')}
                     if pool:
-                        provenance['pool']={'profile':pool_summary['profile'],'enabled':True,'salt':key,'uniform':copy.deepcopy(pool_summary['uniform']),
+                        provenance['pool']={'profile':pool_summary['profile'],'enabled':True,'salt':key,
                             'entries':copy.deepcopy(pool_summary['entries']),'draws':{str(seed):index for seed,index in pool_draws.items()}}
                         provenance['configs']=copy.deepcopy(configs)
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
@@ -1806,11 +1965,20 @@ class TacticsApi:
                     job.update(new_experiment_name(data, name_base))
                     job['event_details']=event_details
                     job['event_telemetry']=event_telemetry
-                    job['match_conditions']=experiment_conditions(scenario,reference)
+                    # A lab can set the match conditions itself, equally in every variant.
+                    lab=tactical_details is not None or screen_details is not None
+                    job['match_conditions']=experiment_conditions(variants[0][1] if lab else scenario,reference)
                     job['engine_compatibility']=copy.deepcopy(ENGINE_COMPATIBILITY)
                     job['runtime_mode']='isolated_native_episode'if episode else'reused_native_worker'
                     job['jobs_per_native_session']=1 if episode else 64
                     job['initial_state_policy']=initial_state_policy(variants)
+                    if conditions:
+                        job['run_conditions']=conditions
+                        qualities=conditions.get('matchups')
+                        if conditions['home_away'] or qualities:
+                            job['schedule']={label:{'group':label[0],'venue':label[-1],'tested_side':int(label[-1]=='A'),
+                                                    'opponent':None,'opponent_key':'opponent',
+                                                    **({'matchup':qualities[int(label.split('_')[1])]['id']}if qualities else {})} for label,_ in variants}
                     job['mode']='comparison'if reference else'single';job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
                     job['team_names']={label:[t['name']for t in item['teams']]for label,item in variants}
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
@@ -1824,15 +1992,18 @@ class TacticsApi:
                     if episode:job.update(experiment_type='setpiece_episode',episode_settings=episode)
                     elif pool:
                         job['tactic_pool']={**pool_summary,'draws':{'total':len(pool_draws),'counts':{str(index):0 for index in range(len(pool['entries']))}}}
+                        planned=[0]*len(pool['entries'])
+                        for index in pool_draws.values():planned[index]+=len(variants)
+                        job['tactic_pool']['matches']={'planned':planned,'played':[0]*len(planned)}
                         job['_pool_variants']=expanded;job['_pool_draws']={str(seed):index for seed,index in pool_draws.items()}
                     if tactical_details is None and screen_details is None:
                         job['tactic_snapshots']={label:experiment_context.tactic_description(
                             item, tested_side, include_opponent=retest_fixture is None and not pool)
-                            for label,item in variants}
+                            for label,item in groups}
                         if not episode and not retest_fixture:
                             job['comparison_context']=experiment_context.comparison_context(
                                 scenario, ENGINE_COMPATIBILITY, seeds, pool_draws=pool_draws,
-                                fixture=provenance['fixture_sha256'])
+                                fixture=provenance['fixture_sha256'], conditions=conditions)
                     JOBS[key]=job;waiting_stage(job);persist(job);POOL.submit(execute,job,variants,seeds)
                     return self.send({'id':key},202)
             if path=='/api/resume':
@@ -1869,7 +2040,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js',
+        'experiment-results.js', 'fold.js', 'fold.css',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):

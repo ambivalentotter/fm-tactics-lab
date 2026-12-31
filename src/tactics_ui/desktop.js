@@ -95,48 +95,17 @@ function desktopStatBlock(runs,title,names){
  const definitions=[['possession','控球率',true],['xg','预期进球 xG'],['shots','射门'],['shots_on_target','射正'],['passes','传球次数'],['completed_passes','成功传球']];
  return `<section class="card match-statistics"><div class="card-head"><h3>${esc(title)} · 场均比赛数据</h3><span class="tag">${available.length} 场有原生统计</span></div><div class="card-body"><div class="stat-sides"><b>${esc(names?.[0]??'主队')}</b><b>${esc(names?.[1]??'客队')}</b></div>${definitions.map(([key,label,percent])=>{const values=[0,1].map(s=>available.reduce((n,r)=>n+(r.statistics.teams[s][key]??0),0)/available.length);return `<div class="stat-comparison"><strong>${percent?pct(values[0]):fmt(values[0])}</strong><span>${label}</span><strong>${percent?pct(values[1]):fmt(values[1])}</strong></div>`;}).join('')}<p class="tiny muted">来自原版球队统计对象；控球率由原版控球计数计算。仅对已采集统计的完整比赛取平均。</p></div></section>`;
 }
-function pairedMatchTable(job){
- if(!isComparison(job)||job.experiment_type==='setpiece_episode')return '';
- const rounds=job.test_rounds||[];
- const stage=[...rounds].reverse().find(r=>job.runs.some(run=>r.seeds.includes(run.seed)))||rounds[0];
- const runs=stage?job.runs.filter(run=>stage.seeds.includes(run.seed)):job.runs;
- const fixtures=new Map();
- for(const run of runs){
-  const game=job.schedule?.[run.variant];
-  const group=game?.group??run.variant;
-  if(group!=='A'&&group!=='B')continue;
-  const key=JSON.stringify([run.seed,game?.opponent_key,game?.venue]);
-  if(!fixtures.has(key))fixtures.set(key,{});
-  const side=game?.tested_side??0;
-  const score=run.result?.score, stats=run.statistics?.teams;
-  fixtures.get(key)[group]=[score?.[side],score?.[1-side],stats?.[side]?.xg,stats?.[1-side]?.xg];
- }
- const pairs=[...fixtures.values()].filter(p=>p.A&&p.B);
- if(!pairs.length)return '<p class="notice">等待同种子配对完成</p>';
- const labels=['场均进球','场均失球','场均预期进球','场均预期失球'];
- const rows=labels.map((label,i)=>{
-  const valid=pairs.filter(p=>Number.isFinite(p.A[i])&&Number.isFinite(p.B[i]));
-  const means=['A','B'].map(group=>valid.reduce((sum,p)=>sum+p[group][i],0)/valid.length);
-  const delta=means[1]-means[0];
-  const change=valid.length?(delta>0?'+':'')+fmt(delta):'—';
-  return '<tr><td>'+label+'</td>'+means.map(n=>'<td>'+(valid.length?fmt(n):'—')+'</td>').join('')+
-   '<td>'+change+'</td><td>'+valid.length+'</td></tr>';
- }).join('');
- const perspective=job.experiment_type==='save_opponents'?'己方视角':'主队视角';
- return '<section class="card"><div class="card-head"><h3>同种子战术对比'+(stage?' · '+esc(stage.name):'')+'</h3><span class="tag">'+perspective+'</span></div>'+
- '<div class="table-scroll"><table><thead><tr><th>指标</th><th>对照战术</th><th>本次战术</th><th>本次减对照</th><th>有效配对</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
-}
-const desktopResultsPrevious=resultsView;resultsView=function(){let html=desktopResultsPrevious();const j=selectedJob;if(!j)return html;html=pairedMatchTable(j)+html;const blocks=['A','B'].filter(v=>j.runs.some(r=>r.variant===v)).map(v=>desktopStatBlock(j.runs.filter(r=>r.variant===v),variantLabel(v,j),j.team_names?.[v])).join('');const failures=(j.failures||[]).length?`<section class="card failure-details"><div class="card-head"><h3>未计入结果的场次</h3></div><div class="card-body">${j.failures.map(f=>`<p>种子 ${f.seed} · ${esc(variantLabel(f.variant,j))}：${f.failure_phase==='host_exit_after_match'?'比赛已自然结束，但宿主退出异常，需要同种子复核':'宿主异常或校验未通过'}<br><small>${esc((f.errors||[]).join('；'))}</small></p>`).join('')}</div></section>`:'';html=html.replace('<div class="result-layout">',blocks+failures+'<div class="result-layout">');return html;};
+const desktopResultsPrevious=resultsView;resultsView=function(){let html=desktopResultsPrevious();const j=selectedJob;if(!j)return html;const summarised=j.metrics?.B&&!j.attribute_screen&&!j.tactical_screen&&j.experiment_type!=='setpiece_episode';const blocks=(isComparison(j)||summarised?[]:j.schedule&&j.experiment_type!=='save_opponents'?Object.keys(j.schedule):['A','B']).filter(v=>j.runs.some(r=>r.variant===v)).map(v=>desktopStatBlock(j.runs.filter(r=>r.variant===v),variantLabel(v,j),j.team_names?.[v])).join('');const failures=(j.failures||[]).length?`<section class="card failure-details"><div class="card-head"><h3>未计入结果的场次</h3></div><div class="card-body">${j.failures.map(f=>`<p>种子 ${f.seed} · ${esc(variantLabel(f.variant,j))}：${f.failure_phase==='host_exit_after_match'?'比赛已自然结束，但宿主退出异常，需要同种子复核':'宿主异常或校验未通过'}<br><small>${esc((f.errors||[]).join('；'))}</small></p>`).join('')}</div></section>`:'';html=html.replace('<div class="result-layout">',blocks+failures+'<div class="result-layout">');return html;};
 const desktopEventsPrevious=eventsView;eventsView=function(run){return desktopEventsPrevious(run)+(run?.statistics?desktopStatBlock([run],'种子 '+run.seed,selectedJob?.team_names?.[run.variant]).replace('场均比赛数据','本场比赛数据'):'');};
 const desktopFeatureBindPrevious=bind;bind=function(){desktopFeatureBindPrevious();desktopPlayerControls();if(view==='results'&&$('#batch-csv'))$('#batch-csv').onclick=async()=>{
  const job=selectedJob;loadResultNames(job);await resultNameCache.get(job.id)?.request;if(selectedJob?.id!==job.id)return;
  const header=['轮次','方案','种子','主队进球','客队进球','主队控球率','客队控球率','主队xG','客队xG','主队射门','客队射门','主队射正','客队射正','主队传球','客队传球','主队成功传球','客队成功传球','进球者（有球／无球位置）','助攻配对','红黄牌','耗时秒','日志'];
- const career=selectedJob.experiment_type==='save_opponents';
+ const career=!!selectedJob.schedule;
  if(career)header.push('对手','场地','己方进球','己方失球','己方 xG','对手 xG');
  const rows=selectedJob.runs.map(r=>{const teams=r.statistics?.teams;const row=[job.test_rounds?.find(stage=>stage.seeds.includes(r.seed))?.name||'—',variantLabel(r.variant),r.seed,...r.result.score,...['possession','xg','shots','shots_on_target','passes','completed_passes'].flatMap(k=>teams?[teams[0][k],teams[1][k]]:['','']),(r.events?.goals||[]).map(g=>(g.own_goal?'乌龙：':'')+(g.scorer?resultPlayerName(g.scorer,r.variant)+'（'+eventPosition(g.scorer.ip_position)+'／'+eventPosition(g.scorer.oop_position)+'）':'身份未确认')).join('；'),(r.events?.goals||[]).map(g=>(resultPlayerName(g.scorer,r.variant)||'未知')+' ← '+(resultPlayerName(g.assist,r.variant)||'无助攻')).join('；'),(r.events?.cards||[]).map(c=>resultPlayerName(c.player,r.variant)+' '+({yellow:'黄牌',red:'红牌',second_yellow:'两黄变红'}[c.card])).join('；'),r.elapsed_seconds??'',r.log];
   if(career){
    const m=careerMatch(selectedJob,r);
-   row.push(m.fixture.opponent,m.fixture.venue==='H'?'主场':'客场',m.gf,m.ga,m.xg??'',m.xga??'');
+   row.push(m.fixture.opponent||'',m.fixture.venue==='H'?'主场':'客场',m.gf,m.ga,m.xg??'',m.xga??'');
   }
   return row;
  });const csv='\ufeff'+[header,...rows].map(row=>row.map(v=>'"'+FM27I18n.translate(String(v)).replaceAll('"','""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`FM27-${selectedJob.id}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

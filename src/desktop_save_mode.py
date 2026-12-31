@@ -883,8 +883,7 @@ class SaveLibrary:
         value=scenario.get('away_tactic_pool')
         if value and value.get('entries'):pool_summary=fm27_tactic_pool.summary(value)
         else:
-            default=fm27_tactic_pool.defaults()
-            pool_summary={'profile':fm27_tactic_pool.PROFILE,'enabled':False,'uniform':default['uniform'],'entries':[]}
+            pool_summary={'profile':fm27_tactic_pool.PROFILE,'enabled':False,'entries':[]}
         real_count=sum(1 for row in imported if row['source']=='real_ai');preset_count=len(imported)-real_count
         source='mixed' if real_count and preset_count else 'real_ai' if real_count else 'coach_preset'
         return {'status':'complete','scenario':scenario,'imported':imported,'skipped':skipped,

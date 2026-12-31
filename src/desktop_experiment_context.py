@@ -57,7 +57,7 @@ def _digest(value):
 
 
 def comparison_context(scenario, engine, seeds, *, save=None, opponents=None,
-                       rounds=None, pool_draws=None, fixture=None):
+                       rounds=None, pool_draws=None, fixture=None, conditions=None):
     """Compare the B result while allowing changes to the tested team and its tactic."""
     own = scenario['teams'][0]
     compatibility = {
@@ -76,6 +76,8 @@ def comparison_context(scenario, engine, seeds, *, save=None, opponents=None,
     else:
         compatibility.update(save=save, opponents=sorted(opponents),
                              team=own.get('roster_source', {}).get('club_uid'), two_rounds=bool(rounds))
+    if conditions:
+        compatibility['conditions'] = conditions
     report_seeds = sorted(rounds[-1]['seeds'] if rounds else seeds)
     sample = {'seeds': report_seeds}
     if pool_draws is not None:

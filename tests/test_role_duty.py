@@ -35,10 +35,14 @@ class RoleDuty(unittest.TestCase):
                 for cell in cells(side=team)[phase]:
                     self.assertEqual(cell['duty'], role_duty.of(cell['role']))
 
-    def test_role_lab(self):
+    def test_role_lab_and_position_lab(self):
         found = list(tactical.candidates(app, SCENARIO, 0, 'role', (0, 1), range(11), (), None, None))
         self.assertGreater(len(found), 20)
         for option in found:
+            self.assert_own(option['cell'])
+        moved, _ = tactical.position_candidates(app, SCENARIO, 0, 0, 5, ['DMR', 'MCR', 'AMR'])
+        self.assertTrue(moved)
+        for option in moved:
             self.assert_own(option['cell'])
 
     def test_validate_and_repair(self):

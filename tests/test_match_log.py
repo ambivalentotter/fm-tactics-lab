@@ -230,6 +230,93 @@ class MatchLogTests(MatchLogCase):
         self.assertTrue((folder / log.LOG).read_bytes().startswith(before))
         self.assertEqual(self.saved(folder), without_private(job))
 
+    def test_several_qualities_through_a_crash_a_failure_and_added_matches(self):
+        """The real run loop with a stand-in engine, in the new format, with the service restarted at every stop."""
+        value = scenario()
+        value['away_tactic_pool'] = pools.normalize({'enabled': True, 'entries': [
+            pools.entry_from_team(scenario()['teams'][1], name) for name in ('Mix 1', 'Mix 2')]})
+        reply = self.post('/api/run', {'scenario': value, 'reference': scenario('Other', 2), 'matchups': ['underdog', 'favourite'],
+                                       'home_away': True, 'workers': 1, 'seed_mode': 'fixed', 'first_seed': 3, 'count': 2,
+                                       'event_details': False}, 202)
+        name, played, stop = reply['id'], [], {}
+        test = self
+
+        class Runner:
+            counted_sessions = True
+
+            def __init__(self, *args, **kwargs):
+                self.stop = app.threading.Event()
+
+            def cancel(self):
+                self.stop.set()
+
+            def run(self, tasks, result, progress):
+                for number, task in enumerate(tasks):
+                    if number == stop.get('at'):
+                        if stop['how'] == 'crash':
+                            app.persist = lambda job: None  # a killed service saves nothing more
+                            raise Crash
+                        return result({'variant': task['variant'], 'seed': task['seed'], 'failed': True, 'errors': ['x']})
+                    test.assertEqual(task['config'].read_bytes(), app.encode_scenario(task['scenario']))
+                    played.append((task['variant'], task['seed']))
+                    run = match(task['seed'], 0, variant=task['variant'])
+                    task['path'].write_text(f"log {task['seed']}", encoding='utf8')
+                    teams = [{'xg': 1, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2
+                    result({**run, 'log': task['path'].name, 'statistics': {'teams': teams}})
+
+        def play(at=None, how=None):
+            stop.update(at=at, how=how)
+            function, *values = self.submitted.pop()
+            try:
+                function(*values)
+            except Crash:
+                pass
+            self.assertFalse(self.submitted)
+
+        def restart(status, failures=0):
+            self.start()
+            opened = self.get('/api/jobs/' + name)
+            self.assertEqual((opened['status'], len(opened['failures']), opened['total']), (status, failures, 16))
+            self.assertEqual([row['id'] for row in opened['run_conditions']['matchups']], ['underdog', 'favourite'])
+            self.assertNotIn('runs', app.JOBS[name])
+            return app.JOBS[name]
+
+        with patch.object(app, 'DesktopWarmRunner', Runner), patch.object(desktop_resume, 'validate_saved_run'):
+            # A crash of the whole service: only what the last save counted is there; the rest is played again.
+            with patch.object(app, 'persist', app.persist):
+                play(5, 'crash')
+            saved = restart('interrupted')['completed']
+            self.assertIn(saved, range(1, 6))  # on a slow computer every match has its own save
+            self.post('/api/resume', {'id': name, 'workers': 1}, 202)
+            play(4, 'fail')
+            job = restart('error', 1)
+            self.assertEqual(job['completed'], saved + 4)
+            failed = (job['failures'][0]['variant'], job['failures'][0]['seed'])
+            self.assertNotIn(failed, played)
+            # The retry plays the failed match and every other missing one, to the end.
+            self.post('/api/resume', {'id': name, 'workers': 1}, 202)
+            play()
+            job = restart('complete')
+            self.assertIn(failed, played)
+            self.assertEqual((job['completed'], len(job['failure_history'])), (16, 1))
+        self.assertEqual((len(played), len(set(played))), (16 + 5 - saved, 16))
+        folder = job['_dir']
+        self.assertFalse(list(folder.glob('summary*')))
+        self.assertEqual((job['metrics']['A']['n'], job['metrics']['B']['n'], job['paired']['n']), (8, 8, 8))
+        package = self.get(f'/api/jobs/{name}/export')
+        self.assertEqual(sorted((r['variant'], r['seed']) for r in package['summary']['runs']), sorted(set(played)))
+        self.assertEqual(sorted(r['sequence'] for r in package['summary']['runs']), list(range(1, 17)))
+        self.assertEqual(len(package['scenarios']), 8)
+        # Matches added later go on the same log.
+        before = (folder / log.LOG).read_bytes()
+        app.load_runs(job)
+        job.update(total=17)
+        accept(job, match(99, 0, folder, variant=job['runs'][0]['variant']))
+        app.persist(job)
+        self.assertTrue((folder / log.LOG).read_bytes().startswith(before))
+        self.start()
+        self.assertEqual(len(self.get('/api/jobs/' + name)['runs']), 17)
+
     def test_resuming_checks_the_same_evidence(self):
         reply = self.post('/api/run', {'scenario': scenario(), 'workers': 1, 'seed_mode': 'fixed', 'first_seed': 3, 'count': 3}, 202)
         job = app.JOBS[reply['id']]

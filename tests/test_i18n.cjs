@@ -131,6 +131,11 @@ async function environment(system,browser){
  const report=en.context;
  Object.assign(report,{FM27I18n:report.window.FM27I18n,catalog:{attributes:[{label:'Passing'}],lab_matchups:[]},roles:()=>({Forward:{label:'Forward'}}),
   resultsView:()=>'',tacticsView:()=>'',bind:()=>{},poll:async()=>{},esc:String,$:()=>null});
+ const pool=fs.readFileSync(path.join(ui,'tactic-pool.js'),'utf8');
+ vm.runInContext(pool.slice(pool.indexOf('const labMatchupNames'),pool.indexOf('function labConditions(')),report);
+ vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRandomPosition')),report);
+ const results=fs.readFileSync(path.join(ui,'experiment-results.js'),'utf8');
+ vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),report);
  vm.runInContext(fs.readFileSync(path.join(ui,'attribute-analysis.js'),'utf8'),report);
  const metric={delta:.1,standard_error:.01};
  const row={slot:0,attribute:0,player:'Player',before:60,after:75,phases:[{position:'ST',role:'Forward'},{position:'ST',role:'Forward'}],

@@ -28,7 +28,7 @@ function eventDistribution(j){
  if(!j.distributions)return '';
  return Object.entries(j.distributions).map(([variant,data])=>{if(!data.matches_with_events)return '';
   const table=(items,position)=>`<div class="table-scroll"><table><thead><tr><th>${position?'有球／无球位置':'球员'}</th><th>进球</th><th>助攻</th><th>乌龙</th><th>黄牌</th><th>红牌</th></tr></thead><tbody>${items.map(p=>`<tr><td>${position?esc(eventPosition(p.ip_position)+'／'+eventPosition(p.oop_position)):esc(resultPlayerName(p,variant,j))} <small class="muted">${esc(j.team_names?.[variant]?.[p.side]||['主队','客队'][p.side])}</small></td><td>${p.goals}</td><td>${p.assists}</td><td>${p.own_goals}</td><td>${p.yellow_cards}</td><td>${p.red_cards}</td></tr>`).join('')}</tbody></table></div>`;
-  return `<section class="card event-distribution"><div class="card-head"><h3>${esc(variantLabel(variant,j))} · 球员与位置分布</h3><span class="tag">${data.matches_with_events} 场有事件记录</span></div><div class="card-body"><details open><summary>按球员统计</summary>${table(data.players,false)}</details><details><summary>按位置统计</summary>${table(data.positions,true)}</details><p class="tiny muted">${data.unverified_goal_matches||data.unverified_card_matches?'未通过核对的进球／牌明细已排除。':''}两黄变红计两张黄牌及一次红牌；取消的进球不计入。位置按事件发生时记录。</p></div></section>`;
+  return `<section class="card event-distribution"><div class="card-head"><h3>${esc(variantLabel(variant,j))} · 球员与位置分布</h3><span class="tag">${data.matches_with_events} 场有事件记录</span></div><div class="card-body"><details ${isComparison(j)?'':'open'}><summary>按球员统计</summary>${table(data.players,false)}</details><details><summary>按位置统计</summary>${table(data.positions,true)}</details><p class="tiny muted">${data.unverified_goal_matches||data.unverified_card_matches?'未通过核对的进球／牌明细已排除。':''}两黄变红计两张黄牌及一次红牌；取消的进球不计入。位置按事件发生时记录。</p></div></section>`;
  }).join('');
 }
 const saveLeaderboardCache=new Map();
@@ -74,6 +74,7 @@ function episodeResultsView(j){
 const eventResultsPrevious=resultsView;resultsView=function(){const j=selectedJob;if(j?.experiment_type==='setpiece_episode')return episodeResultsView(j);return (j?.initial_state_policy?`<p class="notice">本实验：双方全名单开赛体能／比赛状态 100%，累积疲劳 0；${j.initial_state_policy.cohesion_verified?'球队磨合 80、俱乐部磨合 100':'磨合未统一'}；${j.initial_state_policy.morale_verified?'士气 20/20':'原始士气未统一'}。</p>`:'')+eventResultsPrevious()+(j?eventDistribution(j):'');};
 async function runSetpieceEpisode(){
  const button=$('#sp-test');try{
+  if(!await confirmKeeperFamiliarity())return;
   const data={scenario:clone(state),side,type:spType,variant:spVariant,window_seconds:+$('#sp-window').value,...seedRequest(),workers:+$('#workers').value};
   if($('#compare').checked){if(!reference)throw Error('请先保存对照战术');data.reference=clone(reference);}
   button.disabled=true;const j=await api('/api/run-episodes',data);activeJob=j.id;polledJob=null;selectedJob=null;view='results';await poll();

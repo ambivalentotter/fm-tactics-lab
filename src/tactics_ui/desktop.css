@@ -53,6 +53,14 @@ html[lang="en"] .instruction-tile select {
   html[lang="en"] .pitch-slot .slot-role { font-size: 0; }
   html[lang="en"] .pitch-slot .slot-role::after { content: attr(data-code); font-size: 9px; }
 }
+
+/* Dark theme for what the light base sheet still coloured: scroll bars, table rules, links and field labels. */
+:root { color-scheme: dark; --line: #3b3d46; }
+td, .notice { border-color: var(--line); }
+td a { color: #c9a2ff; white-space: nowrap; }
+.run-inputs > label, .field > span, .field > label { color: var(--muted); }
+/* A score is one figure; it never breaks over two lines. */
+td.score { white-space: nowrap; }
 /* The dot beside the run's state: green unless the last run failed or was stopped. */
 .runbar[data-state="error"] .status-dot { background: #e07a6c; }
 .runbar:is([data-state="cancelled"], [data-state="interrupted"]) .status-dot { background: #d9b45b; }
