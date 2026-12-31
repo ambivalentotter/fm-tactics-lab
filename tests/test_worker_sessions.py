@@ -255,6 +255,8 @@ class WorkerResourceTests(unittest.TestCase):
   self.assertEqual(result['maximum'],256)
   self.assertEqual(result['resource_suggested_maximum'],24)
   self.assertEqual(result['recommended'],24)
+  self.assertEqual(result['logical_processors'],24)
+  self.assertEqual(resource_limits(24,1024**3)['logical_processors'],24)
  def test_cpu_and_current_free_memory_both_limit_parallelism(self):
   from fm27_batch import resource_limits
   # About 345 MiB per worker after a 2 GiB reserve.

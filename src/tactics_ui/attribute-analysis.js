@@ -223,7 +223,7 @@ function attributeResearchReport(job) {
  const attributeIncrease = settings.attribute_increase ?? 3;
  const validationMode = settings.validation_mode ?? 'full';
  const dual = settings.selection_policy === 'dual_v1';
- const statusNotice=job.status==='complete'?'':`<div class="results-error">本任务${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':'尚未完成'}，当前内容不是最终推荐。已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>`;
+ const statusNotice=job.status==='complete'?'':`<div class="results-error">本任务${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':job.status==='paused'?'已暂停':'尚未完成'}，当前内容不是最终推荐。已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>`;
  const testedRange = row => settings.profile_mode==='standard'
   ? settings.standard_levels.map(level=>`${level} → ${Math.min(20,level+attributeIncrease)}`).join('；')
   : `${row.before/5} → ${row.after/5}（实际 +${row.actual_increase ?? Math.abs(row.after-row.before)/5}）`;
@@ -290,7 +290,7 @@ function attributeScreenReport(job) {
  if (!job.attribute_screen) return '';
  if (!Array.isArray(job.attribute_report)) return `<section class="card match-statistics" id="attribute-recommendations">
   <div class="card-head"><h3>关键属性报告尚未生成</h3></div><div class="card-body">
-  <div class="results-error">实验 ${esc(job.id)} ${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':'仍在运行'}：已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>${['queued','running'].includes(job.status)?'':'\n  <p>继续未完成场次即可生成报告。</p>'}</div></section>`;
+  <div class="results-error">实验 ${esc(job.id)} ${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':job.status==='paused'?'已暂停':'仍在运行'}：已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>${['queued','running'].includes(job.status)?'':'\n  <p>继续未完成场次即可生成报告。</p>'}</div></section>`;
  return attributeResearchReport(job);
 }
 

@@ -19,7 +19,7 @@ def resource_limits(logical_cpus,available_bytes):
     # to one worker per logical CPU. Keep 2 GiB for the editor and other work.
     slots=max(1,(available_bytes-2*1024**3)//(WORKER_MIB*1024**2))
     maximum=max(1,min(logical_cpus,slots))
-    return {'maximum':256,'recommended':maximum,'resource_suggested_maximum':maximum,
+    return {'maximum':256,'logical_processors':logical_cpus,'recommended':maximum,'resource_suggested_maximum':maximum,
             'memory_budget_per_worker_mib':WORKER_MIB,'memory_reserve_mib':2048}
 
 

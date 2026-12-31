@@ -527,6 +527,9 @@ def cancel_waiting(job):
     job['_stale']=job.get('_stale',0)+1
     job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job)
     return True
+def stopped_status(job):
+    """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
+    return 'paused'if job.get('_cancel')=='pause'else'cancelled'
 IMPORT_LOCK=threading.RLock()
 import desktop_save_mode
 import desktop_test_rounds
@@ -1537,7 +1540,7 @@ def execute(job,scenarios,seeds):
             job.update(jobs_per_native_session=None,session_scope='remaining_batch_lane')
         with LOCK:
             job['_run_json']={}
-            job['_runner']=runner;job['status']='running';job['started']=time.time()
+            job['_runner']=runner;job['status']='running';job['started']=time.time();job['pausable']=not resume_refusal(job)
             if job.get('_cancel'):runner.cancel()
     except Exception as error:
         # Nothing has started. Without this the worker thread would drop the error and the job would stay queued for ever.
@@ -1661,13 +1664,15 @@ def execute(job,scenarios,seeds):
         else:
             runner.run(tasks,result,progress)
         # Nothing is final until every finished match from before the resume has had its full validation.
-        check=job.pop('_background_check',None);unsound=None
+        check=job.pop('_background_check',None);unsound=None;owed=False
         if check:
             with LOCK:
                 if not runner.stop.is_set() and not job['failures']:job['stage']='正在核对已完成比赛'
-            unsound=check.finish(cancelled=runner.stop.is_set() and check.error is None)
+            unsound=check.finish(cancelled=runner.stop.is_set() and check.error is None);owed=check.done<len(check.later)
         with LOCK:
-            job['status']='error'if job['failures']or unsound else('cancelled'if runner.stop.is_set()else'complete')
+            # A stop that comes after the last match changes nothing, unless finished matches still have to be checked.
+            finished=not runner.stop.is_set()or job['completed']>=job['total']and not owed
+            job['status']='error'if job['failures']or unsound else'complete'if finished else stopped_status(job)
             if job['failures']:job['error']=f"{len(job['failures'])}项原生比赛或数据校验失败；现场与原种子保留"
             if unsound:job['error']=unsound
     except Exception as e:
@@ -1709,17 +1714,23 @@ def resume_automatic_plan(job, provenance, scenarios):
         report = job.get('tactical_report') or {}
         if job['status'] == 'complete' and isinstance(report, dict) and report.get('stage') == 'done' and not job.pop('_more_added', False):
             raise ValueError('该实验已经完成')
-    elif not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
+    elif job['status'] != 'paused' and not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
         raise ValueError('该实验已经完成')
     job['_planned'] = planned
     return planned
 
 
+def resume_refusal(job):
+    """Why an experiment of this kind cannot be resumed, or None. Pause is offered only where it can."""
+    if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):return '由早期版本生成，此版本无法继续'
+    if 'best' in (job.get('tactical_screen') or {}) and role_duty.missing(job['tactical_screen']):return '此实验改变的角色在比赛中没有职责值，无法继续；请新建实验'
+    if job.get('initial_state_policy',{}).get('id')!='controlled-start-v3':return '旧实验的开赛状态规则不同，请新建实验，避免混合结果'
+    if job.get('batch_schema')!=1:return '旧任务缺少批量校验记录，请新建实验'
+
+
 def resume_job(job,workers):
-    if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
-    if 'best' in (job.get('tactical_screen') or {}) and role_duty.missing(job['tactical_screen']):raise ValueError('此实验改变的角色在比赛中没有职责值，无法继续；请新建实验')
-    if job.get('initial_state_policy',{}).get('id')!='controlled-start-v3':raise ValueError('旧实验的开赛状态规则不同，请新建实验，避免混合结果')
-    if job.get('batch_schema')!=1:raise ValueError('旧任务缺少批量校验记录，请新建实验')
+    refusal=resume_refusal(job)
+    if refusal:raise ValueError(refusal)
     provenance=json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))
     if job.get('tactical_screen') != provenance.get('tactical_screen'):
         raise ValueError('战术实验方案已改变，无法续跑')
@@ -1769,15 +1780,17 @@ def resume_job(job,workers):
     planned=None
     if tactical_analysis.planned(job.get('tactical_screen') or {}):
         planned=resume_automatic_plan(job,provenance,scenarios)
-    if not planned and job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    # Paused with every match played: finished ones still have to be checked.
+    if not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
-    job.update(status='queued',workers=workers,failures=[],error=None,_cancel=False);waiting_stage(job)
+    job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
     persist(job);POOL.submit(resume_checked,job,scenarios,provenance['seeds'],planned)
 
 
 def resume_checked(job,scenarios,seeds,planned):
     """Check the finished matches off the request thread, then continue."""
     if not picked_up(job):return
+    job['pausable']=True
     try:
         def progress(done,total):
             with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}'
@@ -1788,7 +1801,7 @@ def resume_checked(job,scenarios,seeds,planned):
         return
     if checked is False:
         with LOCK:
-            job.update(status='cancelled',stage=None);released(job);persist(job)
+            job.update(status=stopped_status(job),stage=None);released(job);persist(job)
         return
     if checked:
         def stop_run():
@@ -1797,6 +1810,7 @@ def resume_checked(job,scenarios,seeds,planned):
         job['_background_check']=BackgroundCheck(job,dict(scenarios),planned,checked,LOCK,stop_run).start()
     else:
         with LOCK:job['validated_runs']=len(job['runs'])
+    with LOCK:job['stage']=None  # the matches go on; a check that still runs beside them has its own figures
     execute(job,scenarios,seeds)
 
 
@@ -2314,7 +2328,7 @@ class TacticsApi:
                 load_runs(JOBS.get(data['id']))
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
+                    if any(j['status']in ('queued','running')or '_runner' in j for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data['id'])
                     if not job:raise ValueError('任务不存在')
                     resume_job(job,workers)
@@ -2322,10 +2336,20 @@ class TacticsApi:
             if path=='/api/cancel':
                 with LOCK:
                     j=JOBS.get(data['id']);runner=None
-                    if j and j['status']in ('queued','running') and not cancel_waiting(j):
+                    if j and j['status']=='paused':
+                        j['status']='cancelled';persist(j)
+                    elif j and j['status']in ('queued','running') and not cancel_waiting(j):
                         j['_cancel']=True;runner=j.get('_runner')
                 if runner:runner.cancel()
                 return self.send({'accepted':bool(j)})
+            if path=='/api/pause':
+                with LOCK:
+                    j=JOBS.get(data['id']);runner=None
+                    accepted=bool(j and j['status']in ('queued','running') and j.get('pausable'))
+                    if accepted and not j.get('_cancel'):
+                        j['_cancel']='pause';runner=j.get('_runner')
+                if runner:runner.cancel()
+                return self.send({'accepted':accepted})
             return self.send({'error':'不存在'},404)
         except (KeyError,TypeError,ValueError,OverflowError) as e:return self.send({'error':str(e)},400)
         except Exception as e:return self.send({'error':str(e)},500)

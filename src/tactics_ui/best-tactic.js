@@ -251,7 +251,7 @@ function bestReport(job){
  // Nothing found: no figures, only the offer to search further.
  if(none)verdict=`<p class="best-verdict unclear">这次搜索没有找到更好的战术。这并不说明原战术已经最好。</p>
  <p>已进行 ${bestCount(table.matches)} 场比赛；有 ${bestCount(Math.max(0,settings.plan.total-table.matches))} 场没有使用（计划 ${bestCount(settings.plan.total)} 场）。</p>${more?`<div class="best-actions">${more}</div>`:''}`;
- else if(again&&!second)verdict=`<p class="best-verdict unclear">${running?'追加的验证正在进行，还没有结果。':'追加的验证在得出结果前停止。'}</p>${firstLine}`;
+ else if(again&&!second)verdict=`<p class="best-verdict unclear">${running?'追加的验证正在进行，还没有结果。':job.status==='paused'?'追加的验证已暂停，还没有结果。':'追加的验证在得出结果前停止。'}</p>${firstLine}`;
  else if(measured){
   const matches=bestCount(proof.matches.own+proof.matches.new);
   // Only a proven gain is a recommendation. Until the proof ends, the measured difference is a progress figure.
@@ -260,8 +260,8 @@ function bestReport(job){
    :`<p class="best-verdict ${proof.verdict}">没有得到证实的提升：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`)
    +`<p class="tiny muted">原战术净 xG ${bestSigned(proof.own)} · 新战术净 xG ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`
    +(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
-   +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':'<p class="tiny muted">已提前停止。</p>');
- }else if(!running&&!done)verdict='<p class="notice">已在得出结果前停止。</p>';
+   +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
+ }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在得出结果前停止。'}</p>`;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
  // The search's own figure is rough: shown smaller than the proof's line, and never as a 95% range.
  const rough=value=>{const text=Math.abs(value).toFixed(1);return (text==='0.0'?'':value>0?'+':'-')+text;};

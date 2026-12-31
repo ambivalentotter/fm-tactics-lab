@@ -140,7 +140,7 @@ function matchImportanceLabel(){
 function updateMatchSettingsSummary(){
  const execution=$('#execution-enabled').checked?'执行力手动':'执行力自动';
  const rounds=saveMode==='save'&&careerTwoRounds?' · 两轮测试':'';
- $('#match-settings-summary').textContent=matchImportanceLabel()+' · '+execution+rounds;
+ const summary=$('#match-settings-summary');summary.textContent=matchImportanceLabel()+' · '+execution+rounds;summary.title=summary.textContent;
 }
 function updateMatchImportanceAvailability(available){
  const preset=$('#match-importance');
@@ -664,6 +664,7 @@ async function deleteExperiment(button){
  }
  history=history.filter(job=>job.id!==id);
  if(polledJob?.id===id)polledJob=null;
+ if(barJob?.id===id)showRunbar();
  if(selectedJob?.id===id){
   selectedJob=null;
   if(history.length)openJob(history[0].id);
@@ -675,7 +676,7 @@ const saveBindPrevious=bind;
 bind=function(){saveBindPrevious();updateRunContext();
  if($('#lineup-player'))[...$('#lineup-player').options].forEach(o=>o.disabled=Number(o.value)>=team().roster_size);
  if($('#sp-strategy')&&view==='setpieces'){const select=$('#sp-strategy'),value=spCurrent().strategy;if(![...select.options].some(o=>+o.value===value)){select.add(new Option('原版存储策略（代码 '+value+'）',value));select.value=value;}}
- if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;render();}catch(e){toast(e.message)}};
+ if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;if(!activeJob&&barJob?.id===r.id)showRunbar(h);render();}catch(e){toast(e.message)}};
  if($('#delete-experiment'))$('#delete-experiment').onclick=e=>deleteExperiment(e.currentTarget);
  if($('[data-retry-save-leaderboards]'))$('[data-retry-save-leaderboards]').onclick=()=>{
   saveLeaderboardCache.delete(selectedJob.id+':'+selectedJob.completed);render();

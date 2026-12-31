@@ -409,19 +409,31 @@ document.addEventListener('toggle',event=>{
  if(key)detailsShown.set(key,event.target.open);
 },true);
 
-// Bottom bar: seeds and workers apply to every kind of run and stay in view.
+// Bottom bar. Its last row is the run itself: state, Pause, Cancel, Run. The settings above are
+// grouped by what they decide. Seeds and workers apply to every kind of run and stay in view.
 // The rest is read only by runs started from this bar (some also by set-piece
 // tests or attribute research) and can be folded away. Runs last, after every
 // script has added its controls.
 {
  const inputs=$('.run-inputs'),toggle=document.createElement('button');
- const shared=['seed-mode','seed','worker-mode','workers','worker-budget'].map(id=>$('#'+id).closest('label'));
- const fixed=[...shared,$('#cancel'),$('#run-match-count'),$('#run')];
- const folded=[...inputs.children].filter(element=>!fixed.includes(element));
- toggle.type='button';toggle.id='run-options-toggle';toggle.className='button small';
+ const label=id=>$('#'+id).closest('label'),make=(tag,name)=>{const element=document.createElement(tag);element.className=name;return element;};
+ const shared=['seed-mode','seed','worker-mode','workers','worker-budget'].map(label);
+ const closing=[$('#pause'),$('#cancel'),$('#run-match-count'),$('#run')];
+ const groups=[
+  ['实验',[label('experiment-name'),label('count'),label('seed-mode'),label('seed'),label('compare')]],
+  ['比赛条件',[label('random-mode'),$('#random-manage'),conditionInputs,runSettings]],
+  ['速度与记录',[label('worker-mode'),label('workers'),label('worker-budget'),label('quick-score-mode'),label('event-telemetry')]],
+ ];
+ const rows=make('div','run-groups'),actions=make('div','run-actions');
+ groups.forEach(([name,controls],index)=>{
+  const row=make('div','run-group'),title=make('span','run-group-name'),body=make('div','run-group-body');
+  title.id='run-group-'+index;title.textContent=name;row.setAttribute('role','group');row.setAttribute('aria-labelledby',title.id);
+  controls.filter(control=>!shared.includes(control)).forEach(control=>control.classList.add('run-option'));
+  body.append(...controls);row.append(title,body);rows.append(row);
+ });
+ toggle.type='button';toggle.id='run-options-toggle';toggle.className='button';
  toggle.innerHTML='<span>比赛运行选项</span><i aria-hidden="true"></i>';
- folded.forEach(element=>element.classList.add('run-option'));
- inputs.append(...shared,toggle,...folded,$('#cancel'),$('#run-match-count'),$('#run'));
+ actions.append(toggle,...closing);inputs.append(rows,actions);
  const show=open=>{
   inputs.classList.toggle('run-options-folded',!open);
   toggle.setAttribute('aria-expanded',String(open));

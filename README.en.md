@@ -137,7 +137,7 @@ Imported tactics remain editable. With an opponent mix, the opposing starters ge
 
 ### 3. Run matches
 
-At the bottom, set the starting seed, matches per variant and worker count, then select **运行比赛** (Run Matches). The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup.
+At the bottom, set the starting seed, matches per variant and worker count, then select **运行比赛** (Run Matches). The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup. **Pause** in the bottom bar stops the engines and keeps every finished match; **Resume** plays the rest.
 
 | Setting | Purpose |
 | --- | --- |

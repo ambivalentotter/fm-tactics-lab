@@ -63,4 +63,38 @@ td a { color: #c9a2ff; white-space: nowrap; }
 td.score { white-space: nowrap; }
 /* The dot beside the run's state: green unless the last run failed or was stopped. */
 .runbar[data-state="error"] .status-dot { background: #e07a6c; }
-.runbar:is([data-state="cancelled"], [data-state="interrupted"]) .status-dot { background: #d9b45b; }
+.runbar:is([data-state="cancelled"], [data-state="interrupted"], [data-state="paused"]) .status-dot { background: #d9b45b; }
+#pause { min-inline-size: 84px; }
+
+/* Bottom bar: one row for each group of settings, all starting at the same edge, and the run itself below them. */
+footer.runbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; padding: 14px 24px 16px; }
+.runbar .run-inputs { display: contents; }
+.run-groups { grid-column: 1 / -1; order: -1; display: grid; gap: 8px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
+.run-group { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: start; }
+.run-group-name { font-size: 12px; font-weight: 600; line-height: 32px; }
+.run-group-body { display: flex; min-block-size: 32px; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-inline-size: 0; }
+.run-groups label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.run-groups label[hidden] { display: none; }
+.run-groups :is(select, button, input:not([type="checkbox"])) { block-size: 32px; padding-block: 0; font-size: 12px; }
+.runbar .run-groups label input[type="checkbox"] { inline-size: auto; margin: 0; }
+.run-groups .run-settings { gap: 8px 18px; }
+.run-groups .run-settings:has(#match-settings-open), .run-groups label:has(#compare) { gap: 8px; flex: 1 1 15rem; flex-wrap: nowrap; min-inline-size: 0; }
+/* What the next run will be: on one line, shortened when there is no room; the full text is its tooltip. */
+.runbar .run-groups :is(#match-settings-summary, #run-comparison-summary) { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
+.run-actions .button { block-size: 38px; padding-block: 0; }
+.run-actions .button[hidden] { display: none; }
+#run-options-toggle { margin-inline-end: 14px; }
+.runbar .run-description { min-inline-size: 0; }
+.runbar #run-detail { max-inline-size: 60ch; }
+.runbar[data-state="paused"] #run-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-options-folded .run-groups { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.run-options-folded :is(.run-group, .run-group-body) { display: contents; }
+.run-options-folded :is(.run-group-name, .run-option) { display: none; }
+@media (max-width: 1000px) {
+  .run-group { grid-template-columns: minmax(0, 1fr); }
+  .run-group-name { line-height: 20px; }
+}
+@media (max-width: 700px) {
+  footer.runbar { grid-template-columns: minmax(0, 1fr); }
+}
