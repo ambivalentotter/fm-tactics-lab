@@ -7,7 +7,29 @@ const team=()=>state.teams[side], current=()=>team().phases[phase][slot];
 const positions=()=>Object.fromEntries(catalog.positions.map(p=>[p.id,p]));
 const roles=()=>Object.fromEntries(catalog.roles.map(r=>[r.id,r]));
 function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('visible'),4400)}
-async function api(url,data){return editorRequest(url,data)}
+async function api(url,data){const result=await editorRequest(url,data);if(result?.duty_correction)showDutyCorrection(result.duty_correction);return result}
+// Older versions wrote duty 0 on every changed role; the backend corrects it wherever a tactic is loaded.
+// The same tactic can be stored more than once, so places are counted, not corrections.
+const correctedDuties={roles:new Set(),instructions:new Set()};
+function showDutyCorrection(change){
+ for(const kind of ['roles','instructions'])change[kind].forEach(place=>correctedDuties[kind].add(place));
+ const {roles,instructions}=correctedDuties;
+ $('#duty-notice-text').innerHTML=`<span>已修正旧版本保存的 ${roles.size} 个角色的职责。</span>`+(instructions.size?` <span>这些角色不允许的 ${instructions.size} 条个人指令已恢复为角色预设。</span>`:'');
+ $('#duty-notice').hidden=false;
+}
+$('#dismiss-duty-notice').onclick=()=>{$('#duty-notice').hidden=true;correctedDuties.roles.clear();correctedDuties.instructions.clear()};
+function hasOldDuties(scenario){
+ const tactics=[...scenario?.teams||[],...(scenario?.away_tactic_pool?.entries||[]).map(entry=>entry.tactic)];
+ return tactics.some(tactic=>tactic?.phases?.some(cells=>cells.some(cell=>String(cell.duty)==='0')));
+}
+// A stored scenario; corrected duties are written back, so they are reported once.
+async function storedScenario(key){
+ const saved=JSON.parse(localStorage.getItem(key));
+ if(!hasOldDuties(saved))return saved;
+ const corrected=await restoreScenario(saved);
+ localStorage.setItem(key,JSON.stringify(corrected));
+ return corrected;
+}
 async function restoreScenario(data){try{return(await api('/api/validate',data)).scenario}catch(e){const repaired=await api('/api/repair',data);toast('已保留旧方案数据，并修正不适用的角色／指令');return repaired.scenario}}
 function save(){localStorage.setItem('fm27-lab-state-v1',JSON.stringify(state));$('#save-status').textContent='已保存 · '+new Date().toLocaleTimeString(window.FM27I18n.language,{hour:'2-digit',minute:'2-digit'});}
 function select(options,value,attrs=''){return `<select ${attrs}>${options.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(value)?'selected':''}>${esc(o.label||o.id)}</option>`).join('')}</select>`}
@@ -62,6 +84,9 @@ const PRESETS={
  '3-5-2':['GK','DCR','DC','DCL','WBR','MCR','MC','MCL','WBL','STR','STL'],
  '5-2-3':['GK','DCR','DC','DCL','WBR','WBL','MCR','MCL','AMR','AML','ST'],
  '5-4-1':['GK','DR','DCR','DC','DCL','DL','MR','MCR','MCL','ML','ST']};
+// A changed role gets its own duty, as the game writes it; a role that stays keeps its stored duty (desktop_role_duty.py does the same).
+function giveRole(cell,role){if(role!==cell.role){cell.role=role;cell.duty=catalog.role_duties[role]||'0'}}
+const unknownDuty=roles=>roles.length?`<p class="notice">${roles.map(role=>`<span class="lab-estimate-line">${esc(catalog.roles.find(r=>r.id===role)?.label||role)}：职责值未知，按应用一贯的方式测试</span>`).join('')}</p>`:'';
 function fallbackRole(pos,op){if(pos==='GK')return op?'OPGoalkeeper':'Goalkeeper';if(pos.startsWith('DC'))return op?'OPCentreBack':'CentreBack';if(['DL','DR'].includes(pos))return op?'OPFullBack':'FullBack';if(pos.startsWith('WB'))return op?'OPWingBack':'WingBack';if(pos.startsWith('DM'))return op?'OPDefensiveMidfielder':'DefensiveMidfielder';if(['MR','ML'].includes(pos))return op?'OPWideMidfielder':'WideMidfielder';if(['AMR','AML'].includes(pos))return op?'OPWinger':'Winger';if(pos.startsWith('MC'))return op?'OPCentralMidfielder':'CentralMidfielder';if(pos.startsWith('AMC'))return op?'OPAttackingMidfielder':'AttackingMidfielder';return op?'OPCentreForward':'CentreForward'}
 const POS_ATTR={GK:0,DL:2,DR:4,DCR:3,DC:3,DCL:3,WBL:13,WBR:14,DMC:5,DMR:5,DML:5,ML:6,MCL:7,MC:7,MCR:7,MR:8,AML:9,AMC:10,AMCR:10,AMCL:10,AMR:11,ST:12,STR:12,STL:12};
 function autoLineup(){const used=new Set();const order=team().phases[0].map((c,i)=>({c,i})).sort((a,b)=>a.i===0?-1:b.i===0?1:0);for(const {c,i}of order){let best=-1,score=-Infinity;team().players.forEach((p,j)=>{if(used.has(j)||j>=(team().roster_size??team().players.length))return;const value=p.attributes[POS_ATTR[c.position]];if(value>score){best=j;score=value}});team().lineup[i]=best;used.add(best)}save();render();toast('已按位置熟练度选择首发；同熟练度时保留名单顺序')}
@@ -83,11 +108,11 @@ function bind(){
  on('#player-name',e=>{team().players[player].name=e.target.value.slice(0,48);save();render()},'onchange');
  on('#mentality',e=>{team().mentality=+e.target.value;save()},'onchange');
  on('#slot-position',e=>{const other=team().phases[phase].findIndex((c,i)=>i!==slot&&c.position===e.target.value);if((slot===0&&e.target.value!=='GK')||(slot!==0&&e.target.value==='GK')){toast('0 号位置保留给门将');render();return}if(other>=0)team().phases[phase][other].position=current().position;current().position=e.target.value;save();render()},'onchange');
- on('#slot-role',e=>{current().role=e.target.value;save()},'onchange');
+ on('#slot-role',e=>{giveRole(current(),e.target.value);save()},'onchange');
  on('#lineup-player',e=>{const p=+e.target.value,other=team().lineup.indexOf(p);if(other>=0)team().lineup[other]=team().lineup[slot];team().lineup[slot]=p;save();render()},'onchange');
  on('#edit-player',()=>{player=team().lineup[slot];view='players';render();window.scrollTo(0,0)});
  on('#raw',e=>{raw=e.target.checked;render()},'onchange');
- on('#formation',e=>{if(!PRESETS[e.target.value])return;const cells=team().phases[phase];PRESETS[e.target.value].forEach((pos,i)=>{cells[i].position=pos;cells[i].role=fallbackRole(pos,phase)});save();render();toast('已应用编辑器阵型模板；另一阶段保持当前配置')},'onchange');
+ on('#formation',e=>{if(!PRESETS[e.target.value])return;const cells=team().phases[phase];PRESETS[e.target.value].forEach((pos,i)=>{cells[i].position=pos;giveRole(cells[i],fallbackRole(pos,phase))});save();render();toast('已应用编辑器阵型模板；另一阶段保持当前配置')},'onchange');
  on('#auto-lineup',autoLineup);
  on('#bulk-apply',()=>{const id=+$('#bulk-attribute').value,v=Number($('#bulk-value').value);if(!Number.isFinite(v)||v<1||v>20){toast('属性显示值必须在1–20之间');return}const scope=$('#bulk-scope').value,targets=scope==='player'?[player]:scope==='starters'?team().lineup:team().players.map((_,i)=>i);targets.forEach(i=>team().players[i].attributes[id]=Math.round(v*5));save();render();toast(`已修改 ${targets.length} 名球员`)});
  on('#player-reset',()=>{team().players[player].attributes=clone(defaults.teams[side].players[player].attributes);save();render();toast('已恢复当前球员全部属性')});
@@ -184,9 +209,9 @@ async function run(options={}){
  }
 }
 async function poll(){clearTimeout(pollTimer);if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;const selected=!selectedJob||selectedJob.id===j.id,changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);$('#run').disabled=busy;$('#cancel').hidden=!busy;$('#run-label').textContent=busy?(j.preparing?'正在准备对手':`正在模拟 ${j.completed} / ${j.total}`):j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消';$('#run-detail').textContent=j.stage|| (j.current?`${variantLabel(j.current.variant,j)} · 种子 ${j.current.seed}`:'配置与日志已保存在本机');$('#run-progress').style.width=((j.total?100*j.completed/j.total:0))+'%';if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':'全部比赛已自然结束，实验结果已保存')}}catch(e){$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
-async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const saved=JSON.parse(localStorage.getItem('fm27-lab-state-v1'));if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();if(history.length)selectedJob=await api('/api/jobs/'+history[0].id);const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
+async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();if(history.length)selectedJob=await api('/api/jobs/'+history[0].id);const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});
-$('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{if(activeJob){await api('/api/cancel',{id:activeJob});toast('已请求停止当前任务')}};
+$('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{if(!activeJob)return;const button=$('#cancel');button.disabled=true;try{await api('/api/cancel',{id:activeJob});toast('已请求停止当前任务')}catch(e){toast(e.message)}finally{button.disabled=false}};
 $('#export').onclick=async()=>{try{download('fm27-tactics.json',(await api('/api/phase-plan',state)).scenario)}catch(e){toast(e.message)}};$('#import').onclick=()=>$('#import-file').click();$('#import-file').onchange=async e=>{
  const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在主队／客队卡片导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');state=(await api('/api/validate',JSON.parse(await file.text()))).scenario;save();render();toast('已打开完整方案，包含主客队配置');
  }catch(err){showActionError('完整方案打开失败',err.message)}finally{e.target.value='';button.disabled=false;button.textContent='打开完整方案 JSON';}

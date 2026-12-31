@@ -47,6 +47,7 @@ async function environment(system,browser){
  assert.equal(translate('立即反抢'),'Counter-Press');
  assert.equal(translate('为每个对手生成主场和客场两套战术。首次运行较慢。'),
   'Creates a home and an away tactic for each opponent. The first run is slower.');
+ assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
  en.status.data='正在模拟 2 / 6';en.mutate(en.status);

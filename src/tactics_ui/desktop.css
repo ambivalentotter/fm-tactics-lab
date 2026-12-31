@@ -18,8 +18,8 @@
 .run-inputs{flex-wrap:wrap;justify-content:flex-end}#random-manage{white-space:nowrap}
 @media(max-width:850px){.random-options{right:12px;width:calc(100vw - 94px)}}
 
-.action-error:not([hidden]) { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin: 12px 24px; }
-.action-error p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+.action-error:not([hidden]), .duty-notice:not([hidden]) { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin: 12px 24px; }
+.action-error p, .duty-notice p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
 
 .desktop-pitch, .preview-pitch { container-type: inline-size; }
 .desktop-pitch .pitch-slot .slot-name, .preview-pitch .preview-player .slot-name {

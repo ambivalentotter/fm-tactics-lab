@@ -117,18 +117,27 @@ function liveComparisonSummary(){
 function storeComparisonReference(){
  localStorage.setItem('fm27-mode-reference-'+saveMode,JSON.stringify(reference));
 }
+// The team as it was imported from the save, its duties corrected like any stored scenario's.
+async function careerOriginal(){
+ const team=JSON.parse(localStorage.getItem('fm27-career-original'));
+ if(!hasOldDuties({teams:[team]}))return team;
+ const snapshot=clone(state);snapshot.teams[0]=team;
+ const corrected=(await restoreScenario(snapshot)).teams[0];
+ localStorage.setItem('fm27-career-original',JSON.stringify(corrected));
+ return corrected;
+}
 async function restoreComparisonReference(){
- const stored=localStorage.getItem('fm27-mode-reference-'+saveMode);
- if(stored!==null){
-  const saved=JSON.parse(stored);
+ const original=await careerOriginal().catch(()=>null);
+ const stored='fm27-mode-reference-'+saveMode;
+ if(localStorage.getItem(stored)!==null){
+  const saved=await storedScenario(stored);
   return saved?await restoreScenario(saved):null;
  }
- const legacy=JSON.parse(localStorage.getItem('fm27-lab-reference-v1'));
+ const legacy=await storedScenario('fm27-lab-reference-v1');
  if(saveMode==='free')return legacy?await restoreScenario(legacy):null;
  const source=legacy?.teams?.[0]?.roster_source;
  if(source&&source.id===saveLoaded?.save_id&&source.club_uid===saveLoaded?.club_uid)
   return restoreScenario(legacy);
- const original=JSON.parse(localStorage.getItem('fm27-career-original'));
  const binding=original?.roster_source;
  if(binding&&binding.id===saveLoaded?.save_id&&binding.club_uid===saveLoaded?.club_uid){
   const snapshot=clone(state);snapshot.teams[0]=original;
@@ -153,13 +162,18 @@ function rememberCareerContext(){
    league:careerLeague,two_rounds:careerTwoRounds,retest_count:careerRetest}));
  }catch(_){}
 }
-function setSaveMode(value){
+async function setSaveMode(value){
  if(activeJob){toast('请先等待当前实验结束或取消');return;}
  clearTimeout(saveTimer);
- saveModeDraft();storeComparisonReference();saveMode=value;
+ saveModeDraft();storeComparisonReference();
+ let draft=null,compared=null;
+ try{draft=await storedScenario('fm27-mode-draft-'+value);}catch(e){toast('模式草稿读取失败');}
+ try{compared=await storedScenario('fm27-mode-reference-'+value);}catch(e){}
+ if(activeJob)return;
+ saveMode=value;
  localStorage.setItem('fm27-mode-value',value);
- try{const draft=JSON.parse(localStorage.getItem('fm27-mode-draft-'+value));if(draft)state=draft;}catch(e){toast('模式草稿读取失败');}
- try{reference=JSON.parse(localStorage.getItem('fm27-mode-reference-'+value))||null;}catch(e){reference=null;}
+ if(draft)state=draft;
+ reference=compared||null;
  side=slot=player=0;save();render();drawSaveMode();
  if(value==='save')pollSave();
  if(value==='free')initializeBoardRoster().then(render);
@@ -224,7 +238,7 @@ function drawSaveMode(){
  if($('#career-lineup-open'))$('#career-lineup-open').onclick=showSaveLineup;
  if($('#career-opponents'))$('#career-opponents').onclick=()=>discoverSaveOpponents();
  if(saveMode==='save'&&saveLoaded&&state){const t=state.teams[0];const note=document.createElement('span');note.textContent=' · '+t.lineup.length+' 名首发 + '+((t.roster_size??t.players.length)-t.lineup.length)+' 名替补';$('#career-restore')?.before(note);}
- if($('#career-restore'))$('#career-restore').onclick=()=>{const saved=localStorage.getItem('fm27-career-original');if(saved&&confirm('恢复导入时的己方阵容与战术？当前修改会被替换。')){state.teams[0]=JSON.parse(saved);save();render();drawSaveMode();}};
+ if($('#career-restore'))$('#career-restore').onclick=async()=>{if(!localStorage.getItem('fm27-career-original')||!confirm('恢复导入时的己方阵容与战术？当前修改会被替换。'))return;try{state.teams[0]=await careerOriginal();save();render();drawSaveMode();}catch(e){toast(e.message);}};
  const countLabel=$('#count').closest('label');countLabel.firstChild.textContent=saveMode==='save'?'首轮每队场数':'每方案场数';
  careerRoundOptions.hidden=saveMode!=='save';
  careerRoundOptions.innerHTML=saveMode==='save'?careerRoundControls():'';
