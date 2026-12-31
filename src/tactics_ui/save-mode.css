@@ -193,6 +193,20 @@
 .ab-more .ab-table tbody :is(th,td){padding-block:5px}
 .ab-table .stat-group th{color:var(--muted);font-weight:600;background:rgba(255,255,255,.03)}
 .ab-note{padding:0 16px}
+.result-tabs{display:flex;gap:4px;margin-block-end:12px;border-block-end:1px solid var(--border)}
+.result-tabs button{padding:8px 16px;border:0;border-block-end:2px solid transparent;background:none;color:var(--muted);font:inherit;cursor:pointer}
+.result-tabs button[aria-selected="true"]{color:inherit;border-block-end-color:#8c64bb}
+.combined-view>.card{margin-block-end:12px}
+.combined-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block-end:8px}
+.combined-result .combined-tools,.combined-left{padding:0 16px}
+.combined-list{max-height:260px;overflow:auto;margin-block-end:10px;border:1px solid var(--border);border-radius:6px}
+.combined-list label{display:flex;gap:10px;align-items:center;margin:0;padding:5px 10px}
+.combined-list label[hidden]{display:none}
+.combined-list span{flex:1;min-width:0;overflow-wrap:anywhere}
+.combined-list input,.combined-screening input{width:auto;margin:0}
+.combined-screening{display:flex;gap:8px;align-items:center}
+.tactic-note{display:block;padding-inline-start:14px;font-weight:400}
+.ab-table .tactic-heading th{font-weight:600}
 .ab-toggle{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .ab-toggle i{display:inline-block;width:14px;font-style:normal}
 .ab-toggle:focus-visible,.ab-more>summary:focus-visible{outline:2px solid #8c64bb;outline-offset:3px;border-radius:3px}
