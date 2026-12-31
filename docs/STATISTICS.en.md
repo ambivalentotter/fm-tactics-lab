@@ -9,6 +9,7 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 | Whole-match comparison (A/B) | `src/tactics_ui/experiment-results.js` |
 | Labs, manual match counts | `src/desktop_tactical_analysis.py` |
 | Labs, automatic plan | `src/desktop_sampling_plan.py` |
+| Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py` |
 
 ## Whole-match comparison
 
@@ -86,6 +87,24 @@ Six settings with two options each, two contexts, a target of 0.2 xG, improvemen
 - Interactions of three or more options are not modelled.
 - The limit of 100,000 matches applies to the expected total. The maximum can be higher.
 
+## Find best tactic
+
+### 1. Search
+
+The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
+
+The search makes no claim. Its predicted gain is shown reduced to 60%, because the best of many candidates looks better than it is.
+
+If the user starts from 2 to 20 whole tactics, they are rated instead. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
+
+### 2. Proof
+
+A fifth of the matches, at least about 384, or about 960 after a rating, is kept for the proof. They are played after the search, on new seeds, half with the tactic found and half with the user's own.
+
+There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the user may stop after any look.
+
+If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. With two proofs, a tactic that gains nothing is called better in about 3.2% of cases, against 2.5% with one.
+
 ## Seeds
 
 A lab experiment derives its seeds from the starting seed and everything that defines the experiment. Two different experiments therefore do not share matches, and a repeated one plays the same matches. In the automatic plan, tactics that share a seed count as independent: their results have a correlation of .003 over 9,500 recorded matches.
@@ -97,3 +116,4 @@ A lab experiment derives its seeds from the starting seed and everything that de
 3. Hwang IK, Shih WJ, DeCani JS. Group sequential designs using a family of type I error probability spending functions. *Statistics in Medicine* 1990;9:1439–1445.
 4. Armitage P, McPherson CK, Rowe BC. Repeated significance tests on accumulating data. *JRSS A* 1969;132:235–244.
 5. Emerson SS, Fleming TR. Parameter estimation following group sequential hypothesis testing. *Biometrika* 1990;77:875–892.
+6. Jennison C, Turnbull BW. Interim analyses: the repeated confidence interval approach. *JRSS B* 1989;51:305–334.

@@ -39,6 +39,7 @@ import fm27_match_events
 import desktop_generation_protocol
 import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
+import desktop_best_mode as best_mode
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
@@ -1012,6 +1013,9 @@ def attribute_seeds(data, details, scenario, seeds):
 
 def tactical_screen_plan(data, scenario):
     kind = data.get('kind')
+    best = data.get('plan') == 'best'
+    if best:
+        kind = 'best'
     if kind not in tactical_analysis.LABELS or 'native_generation' in scenario:
         raise ValueError('请选择实验类型并载入固定双方战术')
     side = integer(data.get('side', 0), 0, 1, '测试球队')
@@ -1024,6 +1028,8 @@ def tactical_screen_plan(data, scenario):
         tactics = chosen_tactics(data, scenario, side)
         scenario = lab_conditions.apply(copy.deepcopy(scenario), side, DEFAULT['teams'], experiment_matchups(data)[0],
                                         limit=VENUE_SQUAD if home_away else None)
+    if best:
+        return best_tactic_plan(data, scenario, side, home_away, tactics if data.get('save_id') is None else None)
     phases = data.get('phases')
     slots = data.get('slots', [0])
     groups = data.get('groups', [])
@@ -1086,6 +1092,20 @@ def tactical_screen_plan(data, scenario):
     return changes, details, estimate
 
 
+def best_tactic_plan(data, scenario, side, home_away, tactics):
+    """Find best tactic: the changes the search may make and the size of the experiment."""
+    keys = data.get('opponents')
+    if tactics is None and (not isinstance(keys, list) or not 1 <= len(keys) <= MAX_SAVE_OPPONENTS):
+        raise ValueError('请选择存档对手')
+    count = len(keys) if tactics is None else len(tactics)
+    contexts = count * len(experiment_matchups(data)) * (2 if home_away else 1)
+    details, estimate = best_mode.plan(sys.modules[__name__], data, scenario, side, contexts)
+    details.update(home_away=home_away)
+    data['_problem'] = estimate.get('problem')
+    estimate['left_out'] = details['left_out'] = []
+    return details['options'], details, estimate
+
+
 def position_changes(data, scenario, side, phases, slots):
     """Candidates for one player in every chosen position and role."""
     positions = data.get('positions')
@@ -1144,6 +1164,9 @@ def experiment_seed_key(first, details, opponents):
 
 
 def prepare_automatic_screen(data, scenario, details):
+    if 'best' in details:
+        if 'plan' not in details:
+            raise ValueError(data['_problem'])
     opponents = experiment_opponents(data, scenario, details['side'], details['home_away'])
     for _, _, context in opponents:
         for team in context['teams']:
@@ -1159,18 +1182,23 @@ def prepare_automatic_screen(data, scenario, details):
     else:
         key = experiment_seed_key(first[0], details, opponents)
         details.update(seed_start=int(key[:8], 16), seed_step=SEED_STEP, design_key=f'fixed-{key[8:24]}')
+    if 'best' in details:
+        details.update(best_mode.seeds(details, [base for _, _, base in opponents],
+                                       first[0] if mode == 'fixed' else secrets.token_hex(16)))
     # The saved plan must read back identically, or a resume would refuse it.
     details = json.loads(json.dumps(details))
-    details['design_sha256'] = tactical_analysis.design_digest(details)
+    if 'best' in details:
+        best_mode.replan(sys.modules[__name__], details)
+    details['design_sha256'] = tactical_analysis.design_digest(sys.modules[__name__], details)
     planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], details, [base for _, _, base in opponents])
     variants = []
     for context in range(len(details['contexts'])):
-        label = sampling_plan.cell_label((), context)
+        label = tactical_analysis.own_label(details, context)
         variants.append((label, planned.scenario(label)))
     details['_planned'] = planned
     stored = copy.deepcopy(scenario)
     stored.pop('away_tactic_pool', None)
-    return variants, details, stored, mode, [], details['plan']['typical']
+    return variants, details, stored, mode, [], details['plan']['total' if 'best' in details else 'typical']
 
 
 def run_automatic_plan(job, runner, settings, result, progress):
@@ -1188,7 +1216,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
     while True:
         with LOCK:
             runs = list(job['runs'])
-        table = tactical_analysis.automatic_table(runs, settings)
+        table = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
         needs = table.pop('needs')
         with LOCK:
             job['tactical_report'] = table
@@ -1205,6 +1233,10 @@ def play_automatic_plan(job, runner, settings, result, progress):
         tasks = []
         with LOCK:
             stage, job['stage'] = job['stage'], '正在准备组合战术'
+        # Find best tactic names files by a short code of the label and keeps an index of them.
+        stem = best_mode.file_stem if 'best' in settings else str
+        if 'best' in settings:
+            best_mode.index_files(directory, {label for label, _ in needs})
         def prepare(task):
             # Several engines may ask at once, also for the same tactic.
             with planned.lock:
@@ -1223,7 +1255,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                           'position_names':{p['mask']:p['id'] for p in POSITIONS.values()},
                           'episode':None, 'event_details':job.get('event_details', True),
                           'event_telemetry':job.get('event_telemetry', False),
-                          'path':directory/f'{label}_seed_{seed}.jsonl', 'config':directory/f'{label}.bin'})
+                          'path':directory/f'{stem(label)}_seed_{seed}.jsonl', 'config':directory/f'{stem(label)}.bin'})
             if later:
                 tasks[-1]['prepare'] = prepare
             else:
@@ -1232,18 +1264,19 @@ def play_automatic_plan(job, runner, settings, result, progress):
                 return
         with LOCK:
             job['stage'] = stage
-            # For the match list: a screening match's label does not say how many options it mixes or where it is played.
-            mixes = job.setdefault('screen_matches', {})
-            for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
-                active, context = sampling_plan.parse_label(settings, label)
-                mixes[label] = [len(active), context]
+            if 'best' not in settings:
+                # For the match list: a screening match's label does not say how many options it mixes or where it is played.
+                mixes = job.setdefault('screen_matches', {})
+                for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
+                    active, context = sampling_plan.parse_label(settings, label)
+                    mixes[label] = [len(active), context]
         runner.run(tasks, result, progress)
 
 
 def tactical_table(runs, settings):
     if not tactical_analysis.planned(settings):
         return tactical_analysis.report(runs, settings)
-    table = tactical_analysis.automatic_table(runs, settings)
+    table = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
     table.pop('needs')
     return table
 
@@ -1451,8 +1484,10 @@ def complete_table(job):
         if (not job.get('tactical_screen') or job.get('_table_current') or job.get('preparing')
                 or job['status'] in ('queued','running')):return
     # An experiment from another plan version keeps its saved table and is not recalculated.
+    # Find best tactic keeps its saved table too: working it out again can take minutes.
+    kept='best' in job['tactical_screen'] and job.get('tactical_report')
     runs=None
-    if tactical_analysis.supported(job['tactical_screen']):
+    if tactical_analysis.supported(job['tactical_screen']) and not kept:
         load_page_runs(job)
         with LOCK:runs=list(held_runs(job))
     try:rows=tactical_table(runs,job['tactical_screen']) if runs is not None else None
@@ -1480,6 +1515,8 @@ def execute(job,scenarios,seeds):
         # outside the lock so the interface stays responsive as well.
         nonlocal next_table
         if not job.get('tactical_screen') or time.perf_counter()<next_table:return
+        # Find best tactic decides nothing between its steps, and its table is slow to work out.
+        if 'best' in job['tactical_screen']:return
         with LOCK:runs=list(job['runs'])
         rows=tactical_table(runs,job['tactical_screen'])
         with LOCK:job['tactical_report']=rows
@@ -1654,7 +1691,7 @@ def resume_automatic_plan(job, provenance, scenarios):
     settings = job['tactical_screen']
     if not tactical_analysis.supported(settings):
         raise ValueError('由早期版本生成，此版本无法继续')
-    if settings['design_sha256'] and tactical_analysis.design_digest(settings) != settings['design_sha256']:
+    if settings['design_sha256'] and tactical_analysis.design_digest(sys.modules[__name__], settings) != settings['design_sha256']:
         raise ValueError('组合设计无法重现，请新建实验')
     bases = []
     for name, digest in provenance['sampling_bases']:
@@ -1666,7 +1703,13 @@ def resume_automatic_plan(job, provenance, scenarios):
     for label, scenario in scenarios:
         if encode_scenario(planned.scenario(label)) != encode_scenario(scenario):
             raise ValueError('方案与已保存的比赛输入不一致')
-    if not tactical_analysis.automatic_table(job['runs'], settings)['needs']:
+    if 'best' in settings:
+        # Its table replays the whole search, which can take a minute or more: never on a request, which
+        # holds up every other answer. The saved table says whether it is finished; the run itself works out the rest.
+        report = job.get('tactical_report') or {}
+        if job['status'] == 'complete' and isinstance(report, dict) and report.get('stage') == 'done' and not job.pop('_more_added', False):
+            raise ValueError('该实验已经完成')
+    elif not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
         raise ValueError('该实验已经完成')
     job['_planned'] = planned
     return planned
@@ -1674,6 +1717,7 @@ def resume_automatic_plan(job, provenance, scenarios):
 
 def resume_job(job,workers):
     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
+    if 'best' in (job.get('tactical_screen') or {}) and role_duty.missing(job['tactical_screen']):raise ValueError('此实验改变的角色在比赛中没有职责值，无法继续；请新建实验')
     if job.get('initial_state_policy',{}).get('id')!='controlled-start-v3':raise ValueError('旧实验的开赛状态规则不同，请新建实验，避免混合结果')
     if job.get('batch_schema')!=1:raise ValueError('旧任务缺少批量校验记录，请新建实验')
     provenance=json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))
@@ -1872,6 +1916,7 @@ class TacticsApi:
                     if packed:response['runs_packed']=packed
                     elif not(unchanged or delta):response['runs']=[page_run(r) for r in job['runs']] if 'runs' in job else job['_page_runs']
                     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):response['earlier_version']=True
+                    if job.get('tactical_screen') and role_duty.missing(job['tactical_screen']):response['duty_missing']=True
                     if delta and not unchanged:response['runs_delta']=[page_run(r) for r in held_runs(job)if r['sequence']>int(progress[0])]
                     if 'tactic_snapshots' not in response and not (job.get('attribute_screen') or job.get('tactical_screen')):
                         if '_old_tactics' not in job:job['_old_tactics']=experiment_context.old_tactics(job)
@@ -1948,6 +1993,18 @@ class TacticsApi:
                     if not job: raise ValueError('实验不存在')
                     job['name']=experiment_name(data.get('name'),desktop_locale.localize('未命名实验'));persist(job)
                     return self.send({'id':job['id'],'name':job['name']})
+            if path=='/api/jobs/best-tactic':
+                with LOCK:
+                    job=JOBS.get(data.get('id'))
+                    if not job:return self.send({'error':'实验不存在'},404)
+                    settings=job.get('tactical_screen') or {};table=job.get('tactical_report') or {}
+                    chosen=(table.get('best') or {}).get('options')
+                    if 'best' not in settings or not chosen:raise ValueError('该实验还没有找到新战术')
+                    if job.get('resume_check'):raise ValueError('正在核对已完成的比赛，完成后才能保存战术')
+                    directory=job['_dir'];name=job.get('name')
+                # The found tactic on the user's side of the first saved match input, written by the game itself.
+                found=best_mode.found_scenario(sys.modules[__name__],settings,json.loads((directory/'base000.json').read_text(encoding='utf8')),chosen)
+                return self.send(export_fmf({'side':settings['side'],'scenario':found,'name':data.get('name') or name}))
             if path=='/api/jobs/delete':
                 with LOCK:
                     job=JOBS.get(data.get('id'))
@@ -2222,6 +2279,36 @@ class TacticsApi:
                                 fixture=provenance['fixture_sha256'], conditions=conditions)
                     JOBS[key]=job;waiting_stage(job);persist(job);POOL.submit(execute,job,variants,seeds)
                     return self.send({'id':key},202)
+            if path=='/api/jobs/best-more':
+                # "Search further" or "Prove further": more matches for a finished experiment, as its result offers.
+                workers=experiment_workers(data)
+                load_runs(JOBS.get(data.get('id')))
+                with LOCK:
+                    desktop_engine.require_available(ENGINE_COMPATIBILITY)
+                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
+                    job=JOBS.get(data.get('id'))
+                    if not job:return self.send({'error':'实验不存在'},404)
+                    if 'best' not in (job.get('tactical_screen') or {}) or job['status']!='complete' or data.get('kind') not in ('search','proof'):
+                        raise ValueError('此实验不能追加比赛')
+                    if not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
+                    from desktop_storage import write_text_atomic
+                    before=copy.deepcopy(job['tactical_screen']);record=job['_dir']/'provenance.json'
+                    def save_plan(settings):
+                        # The saved record of the plan changes with it, so that a resume accepts the added part.
+                        provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
+                        write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
+                    try:
+                        best_mode.more(sys.modules[__name__],job,data['kind'])
+                        save_plan(job['tactical_screen'])
+                        job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
+                        job['_more_added']=True
+                        resume_job(job,workers)
+                    except Exception:
+                        job.pop('_more_added',None)
+                        if job['status']=='complete':
+                            job['tactical_screen']=before;job['total']=job['completed'];save_plan(before)
+                        raise
+                return self.send({'id':job['id']},202)
             if path=='/api/resume':
                 workers=experiment_workers(data)
                 load_runs(JOBS.get(data['id']))
@@ -2256,7 +2343,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'fold.js', 'fold.css',
+        'experiment-results.js', 'fold.js', 'fold.css', 'best-tactic.js',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):

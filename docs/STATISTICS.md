@@ -9,6 +9,7 @@
 | 整场对比（A/B） | `src/tactics_ui/experiment-results.js` |
 | 实验室，手动设定场数 | `src/desktop_tactical_analysis.py` |
 | 实验室，自动抽样方案 | `src/desktop_sampling_plan.py` |
+| 寻找最佳战术 | `src/desktop_best_tactic.py`、`src/desktop_best_search.py`、`src/desktop_best_rating.py` |
 
 ## 整场对比
 
@@ -86,6 +87,24 @@
 - 不考虑三个及以上选项的组合效应。
 - 100,000 场的上限针对预期总场数，最多场数可能超过它。
 
+## 寻找最佳战术
+
+### 1. 搜索
+
+搜索在所有允许的改动中寻找更好的战术，包括角色、位置、个人指令、球队指令和比赛心态。每场比赛使用一套含多项改动的战术。回归会共享信息：同一角色或指令在任何位置有一个共同效果，每个选项另有自己的一部分。后面的轮次使用目前看来最好的战术。推荐的战术具有最好的谨慎估计，即预计提升减去 0.5 个标准误（搜索范围不止角色时为 1 个）。
+
+搜索不下结论。预计提升按 60% 显示，因为许多候选中最好的一个看起来总比实际更好。
+
+如果用户从 2 至 20 套完整战术开始，则改为评分。所有战术在三轮中面对相同对手和相同场地。明显差于领先者的战术被淘汰，最后一轮只留最好的五套。以 95% 的可信度，选出的战术最多比参评战术中最好的一套差所显示的数值。
+
+### 2. 验证
+
+五分之一的比赛（至少约 384 场，评分之后约 960 场）留给验证。它们在搜索之后用新种子进行，新战术和用户原战术各一半。
+
+共查看四次。第 `k` 次查看后的区间为估计值 ± `2.024 × √(4/k)` 个标准误，并做 t 分布修正（O'Brien-Fleming 重复置信区间 [6]）。以 95% 的可信度，四个区间都包含真实提升，因此用户可以在任何一次查看后停止。
+
+如果验证结果不明确但偏向新战术，用户可以追加一次验证。它只按自己的比赛判断。做两次验证时，毫无提升的战术被判为更好的概率约为 3.2%，一次时为 2.5%。
+
 ## 种子
 
 实验室实验的种子由起始种子和定义该实验的全部内容推出。因此不同的实验不共用比赛，重复同一实验则使用相同比赛。在自动方案中，使用同一种子的不同战术按相互独立处理：在 9,500 场已记录比赛中，它们结果的相关系数为 .003。
@@ -97,3 +116,4 @@
 3. Hwang IK, Shih WJ, DeCani JS. Group sequential designs using a family of type I error probability spending functions. *Statistics in Medicine* 1990;9:1439–1445.
 4. Armitage P, McPherson CK, Rowe BC. Repeated significance tests on accumulating data. *JRSS A* 1969;132:235–244.
 5. Emerson SS, Fleming TR. Parameter estimation following group sequential hypothesis testing. *Biometrika* 1990;77:875–892.
+6. Jennison C, Turnbull BW. Interim analyses: the repeated confidence interval approach. *JRSS B* 1989;51:305–334.

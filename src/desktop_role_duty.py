@@ -34,6 +34,14 @@ def unknown(scenarios, settings=None):
     return sorted(role for role in roles if role and role not in DUTIES)
 
 
+def missing(settings):
+    """Whether an experiment made before duties were set played changed roles without them."""
+    if 'best' in settings:
+        return not settings.get('duties') and any(option['kind'] == 'cell' for option in settings['options'])
+    return any(option.get('cell') and option['cell']['duty'] == UNKNOWN and option['cell']['role'] in DUTIES
+               for option in settings.get('options', ()))
+
+
 def _tactics(scenario):
     """Every tactic in a scenario with the side it plays on: both teams and the opponent mix."""
     pool = scenario.get('away_tactic_pool') or {}

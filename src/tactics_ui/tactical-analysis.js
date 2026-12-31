@@ -21,7 +21,7 @@ function bindLabTabs(dialog,change){
   const kind=button.dataset.labKind;
   if(button.getAttribute('aria-pressed')==='true'||change?.(kind))return;
   dialog.close();
-  if(kind==='attribute')openAttributeScreen();else openTacticalLab(kind);
+  if(kind==='attribute')openAttributeScreen();else if(kind==='best')openBestTactic();else openTacticalLab(kind);
  });
 }
 function markLabTab(dialog,kind){
@@ -219,7 +219,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   if(both.disabled&&get('phase').value==='both')get('phase').value='0';
  }
  bindLabTabs(dialog,next=>{
-  if(next==='attribute')return false;
+  if(['attribute','best'].includes(next))return false;
   kind=next;limitPhases();redraw();return true;
  });
  const showCount=()=>{get('opponent-count').textContent=`已选 ${selected.length} 队`;get('opponent-names').textContent=selected.map(row=>row.name).join('、');};

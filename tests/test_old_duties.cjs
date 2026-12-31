@@ -69,4 +69,7 @@ test('the notice in English',async()=>{
  assert.deepEqual(english(),['Corrected the duty of 1 role saved by an older version.','1 player instruction those roles do not allow went back to the role preset.']);
  p.run("showDutyCorrection({roles:['b'],instructions:['b']})");
  assert.deepEqual(english(),['Corrected the duty of 2 roles saved by an older version.','2 player instructions those roles do not allow went back to the role preset.']);
+ // Sentences the duty and history work added are translated whole.
+ for(const text of ['此实验改变的角色在比赛中没有职责值，结果不适用于职责正确的同一战术。','此实验改变的角色在比赛中没有职责值，无法继续；请新建实验','半后卫：职责值未知，按应用一贯的方式测试','正在加载实验…','无法读取实验记录。x'])
+  assert.doesNotMatch(c.window.FM27I18n.translate(text),/[\u3400-\u9fff]/,text);
 });

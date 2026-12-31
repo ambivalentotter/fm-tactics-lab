@@ -10,7 +10,7 @@ import desktop_role_duty as role_duty
 import desktop_sampling_plan as sampling_plan
 
 LABELS = {'role': '角色实验室', 'team': '球队指令实验室', 'player': '个人指令实验室',
-          'position': '位置与角色实验室'}
+          'position': '位置与角色实验室', 'best': '寻找最佳战术'}
 DETAIL_MINIMUM = 10  # matches per cell before a matchup's own effect is shown
 
 
@@ -209,18 +209,36 @@ def shared_copy(value, reference):
     return value
 
 
+def best_mode():
+    import desktop_best_mode
+    return desktop_best_mode
+
+
 def planned(settings):
-    """Whether a plan decides the matches as it goes."""
-    return bool(settings.get('automatic'))
+    """Whether a plan decides the matches as it goes: the automatic labs and Find best tactic."""
+    return bool(settings.get('automatic') or 'best' in settings)
 
 
-def design_digest(settings):
+def planner(settings):
+    return best_mode().best if 'best' in settings else sampling_plan
+
+
+def own_label(settings, context):
+    """The label of the user's own tactic in a context."""
+    return best_mode().own_label(settings, context) if 'best' in settings else sampling_plan.cell_label((), context)
+
+
+def design_digest(app, settings):
     """What a resume must reproduce, or None where the plan has nothing to check."""
+    if 'best' in settings:
+        return best_mode().digest(app, settings)
     return sampling_plan.design_digest(settings) if settings['plan']['mode'] == 'pooled' else None
 
 
 def progress(settings, table):
     """(stage text, matches at most, matches projected), counted as the table counts its matches."""
+    if 'best' in settings:
+        return best_mode().stage_text(table), table['at_most'], table['projected']
     stage = f'组合初筛 · 第 {table["round"]} 轮' if table['stage'] == 'screen' else '独立复测'
     return stage, table['at_most'], table['projected']
 
@@ -240,7 +258,7 @@ class PlannedScenarios:
 
     def scenario(self, label):
         if label not in self.ready:
-            active, context = sampling_plan.parse_label(self.settings, label)
+            active, context = planner(self.settings).parse_label(self.settings, label)
             self.ready[label] = self.build(active, context)
         return self.ready[label]
 
@@ -249,10 +267,13 @@ class PlannedScenarios:
         side = self.settings['side']
         scenario = copied(self.bases[where['base']])
         team = scenario['teams'][side]
-        for index in active:
-            apply_edit(team, self.settings['options'][index])
+        if 'best' in self.settings:
+            best_mode().build(self.app, self.settings, team, active)
+        else:
+            for index in active:
+                apply_edit(team, self.settings['options'][index])
         scenario = orient(self.app, scenario, where['reverse'])
-        baseline = self.ready.get(sampling_plan.cell_label((), context))
+        baseline = self.ready.get(own_label(self.settings, context))
         return shared_copy(scenario, baseline) if baseline else scenario
 
 
@@ -316,6 +337,8 @@ def add_matchups(table, settings, screen, rounds, cells):
 
 def supported(settings):
     """Whether this version can read the experiment's sampling plan."""
+    if 'best' in settings:
+        return best_mode().supported(settings)
     return settings.get('automatic') in (None, sampling_plan.VERSION)
 
 
@@ -415,9 +438,11 @@ def add_totals(table, settings, screen, cells, progress, claims=None):
     table.update(matches=played, projected=max(played, min(table['at_most'], table['projected'])))
 
 
-def automatic_table(runs, settings):
+def automatic_table(runs, settings, app=None):
     if not supported(settings):
         raise ValueError('由早期版本生成，此版本无法显示')
+    if 'best' in settings:
+        return best_mode().table(app, runs, settings)
     screen, cells = sampling_plan.split_runs(settings, runs)
     pooled = settings['plan']['mode'] == 'pooled'
     progress = sampling_plan.replay_screen(settings, screen) if pooled else None

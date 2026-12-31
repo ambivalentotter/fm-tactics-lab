@@ -168,6 +168,30 @@ class OldDuties(HistoryCase):
         self.assertEqual((cell['role'], cell['duty'], cell['instructions'][group]), ('DeepLyingPlaymaker', '4194304', 0))
         self.assertEqual(len(reply['duty_correction']['instructions']), 1)
 
+    def test_exporting_the_best_tactic(self):
+        option = {'kind': 'team', 'group_id': app.best_mode.MENTALITY, 'value': 7, 'phase': None, 'slot': None}
+        for one_file in (True, False):
+            for base in (old(), corrected(old())):
+                name = f"{one_file}{'0' in duties(base)}"
+                settings = {'best': app.best_mode.VERSION, 'side': 0, 'options': [option]}
+                screen = dict(tactical_screen=settings, tactical_report={'stage': 'done', 'best': {'options': [0]}})
+                if one_file:
+                    folder, _ = self.save(name, **screen)
+                else:
+                    folder = self.runs / name
+                    folder.mkdir()
+                    app.JOBS[name] = {'id': name, 'name': name, 'status': 'complete', 'completed': 0, 'total': 0, 'created': 5,
+                                      'runs': [], '_dir': folder, **screen}
+                    app.persist(app.JOBS[name])
+                    self.assertTrue((folder / 'experiment.json').exists())
+                (folder / 'base000.json').write_text(json.dumps(base), encoding='utf8')
+                self.start()
+                before = {path.name: path.read_bytes() for path in folder.iterdir()}
+                reply = self.post('/api/jobs/best-tactic', {'id': name})
+                self.exported(reply, base)
+                self.assertEqual(len(reply.get('duty_correction', {}).get('roles', [])), 2 if '0' in duties(base) else 0)
+                self.assertEqual({path.name: path.read_bytes() for path in folder.iterdir()}, before)
+
     def test_an_old_experiment_resumes_on_its_own_inputs(self):
         with patch.object(app.role_duty, 'correct', lambda _, data: (data, None)):  # as the older version made it
             reply = self.run_old()
@@ -185,6 +209,21 @@ class OldDuties(HistoryCase):
         self.assertEqual({name: (folder / name).read_bytes() for name in inputs}, inputs)
         played = dict(self.submitted[0][2])
         self.assertEqual(app.encode_scenario(played['B']), inputs['B.bin'])
+
+    def test_notices_about_older_results_come_through_the_index(self):
+        option = {'kind': 'cell', 'role': 'CentreBack', 'cell': {'role': 'CentreBack', 'duty': '0'}}
+        settings = {'best': app.best_mode.VERSION, 'options': [option]}
+        for name, screen in (('missing', settings), ('earlier', {'kind': 'role', 'options': [option], 'plan': {'version': -1}})):
+            self.save(name, tactical_screen=screen, tactical_report={'stage': 'done'}, duty_unknown=['HalfBack'])
+        for reads in (2, 0):  # first from the summaries, then from the index
+            self.assertEqual(len(self.start()), reads)
+            with patch.object(app, 'complete_table', lambda job: None):
+                for name in ('missing', 'earlier'):
+                    opened = self.get('/api/jobs/' + name)
+                    self.assertTrue(opened['duty_missing'])
+                    self.assertEqual(opened['duty_unknown'], ['HalfBack'])
+                    supported = app.tactical_analysis.supported(app.JOBS[name]['tactical_screen'])
+                    self.assertEqual('earlier_version' in opened, not supported)
 
 
 del HistoryCase

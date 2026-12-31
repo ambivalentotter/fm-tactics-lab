@@ -9,7 +9,7 @@ resultsView=function(){
  const rows=active.map((a,index)=>`<tr><td>${index+1}</td><td>${a.seed} · ${esc(scenarioLabel(a.variant,j))}${a.attempt>1?' · 重试':''}</td>${matchTactics(j,a.variant,a.tactic_pool_entry).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('');
  const playing=busy?`<details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（${active.length}）</summary><div class="batch-active-rows" style="height:${27*(Math.min(Math.max(j.workers||1,active.length),8)+1)}px"><table><thead><tr><th class="batch-row">#</th><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'';
  const about=`${isComparison(j)?'同种子分别运行对照战术与本次战术':'单战术模拟，仅运行本次战术'}${['reused_native_worker','reused_execution_worker','reused_pool_execution_worker'].includes(j.runtime_mode)?'':j.experiment_type==='setpiece_episode'?'；定位球片段使用独立宿主':'；该记录使用逐场宿主'}。`;
- const duties=unknownDuty(j.duty_unknown||[]);
+ const duties=unknownDuty(j.duty_unknown||[])+(j.duty_missing?'<p class="notice">此实验改变的角色在比赛中没有职责值，结果不适用于职责正确的同一战术。</p>':'');
  return duties+`<div class="card batch-status"><div class="card-head"><div><h3>批量推演 · ${j.workers} 路并行 · ${j.event_details===false?'快速模式':'完整模式'}</h3><div class="subtitle">已完成 ${jobProgress(j)} 场 · 失败 ${j.failures?.length||0} 场${j.start_retries?` · 重试启动 ${j.start_retries} 次`:''}${j.resume_check&&j.resume_check.done<j.resume_check.total&&['queued','running'].includes(j.status)?` · 正在核对已完成比赛：${Number(j.resume_check.done).toLocaleString('en-US')} / ${Number(j.resume_check.total).toLocaleString('en-US')}`:''} · ${j.matches_per_minute||0} 场/分钟</div></div><div>${resumable?'<button id="batch-resume" class="button primary">继续未完成场次</button>':''} <button id="batch-csv" class="button">导出逐场 CSV</button></div></div><div class="card-body tiny">累计用时 ${formatDuration(j.elapsed_seconds)} · ${j.status==='complete'?'全部完成':['queued','running'].includes(j.status)?`预计剩余 ${formatDuration(j.eta_seconds)}`:'已停止'}${playing}<details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary>${about}</details></div></div><!--after-batch-status-->${html}`;
 };
 bind=function(){
@@ -73,7 +73,7 @@ function workerOptions(){
 }
 const apiBeforeWorkers=api;
 const workerEndpoints=new Set(['/api/run','/api/save/run','/api/run-episodes',
- '/api/run-attribute-screen','/api/run-tactical-screen','/api/resume','/api/jobs/retest']);
+ '/api/run-attribute-screen','/api/run-tactical-screen','/api/resume','/api/jobs/retest','/api/jobs/best-more']);
 api=async function(url,data){
  if(data&&workerEndpoints.has(url))data={...data,...workerOptions()};
  return apiBeforeWorkers(url,data);

@@ -149,6 +149,12 @@ assert.deepEqual(Array.from(page.matchTactics(job,'B_0_A',entry),text),['Press',
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_A',entry),text),['Press','Old 被测']);
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','对手战术组合']);
 assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['本次 B 被测','—']);
+// Find best tactic: the tactic played against the opponent of its context, home side first.
+const bestJob={tactical_screen:{best:1,contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
+assert.deepEqual(Array.from(page.matchTactics(bestJob,'S0-1f'),text),['候选战术 被测','Rovers']);
+assert.deepEqual(Array.from(page.matchTactics(bestJob,'T1-1f'),text),['Rovers','新战术 被测']);
+assert.deepEqual(Array.from(page.matchTactics(bestJob,'T1-0'),text),['Rovers','原战术 被测']);
+assert.deepEqual([page.scenarioLabel('S0-1f',bestJob),page.scenarioLabel('T1-0',bestJob)],['搜索阶段','验证阶段']);
 // An automatic lab run: the option on test (or the user's own tactic) against the opponent of its context, home side first.
 const labJob={screen_matches:{'P00007':[3,1]},tactical_screen:{automatic:7,kind:'team',plan:{mode:'pooled'},options:[{option:'Lower'},{option:'Higher'}],
  contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
@@ -159,12 +165,15 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'P00007'),text),['Rovers','
 assert.deepEqual(['C001x000','Cx001','P00007'].map(label=>page.scenarioLabel(label,labJob)),['复测','复测','组合初筛']);
 // A screening match the job has not described yet is read as before.
 assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['本次 B 被测','—']);
-// An unnamed opponent is shown in the user's language.
+// An unnamed opponent is shown in the user's language; a real tactic name is kept as written.
 {
+ const unnamed={tactical_screen:{best:1,contexts:[{opponent:'当前对手',reverse:0}]}};
+ assert.doesNotMatch(page.matchTactics(unnamed,'S0-1f')[1],/translate="no"/);assert.equal(page.matchTactics(unnamed,'S0-1f')[1],'当前对手');
+ assert.match(page.matchTactics(bestJob,'S0-1f')[1],/<span translate="no">Rovers<\/span>/);
  assert.equal(page.matchTactics({...labJob,tactical_screen:{...labJob.tactical_screen,contexts:[{opponent:'当前对手',reverse:0}]}},'C001x000')[1],'当前对手');
 }
 // The status line names the match in play as the match list does, not as an A/B comparison.
-assert.match(app,/当前种子 '\+j\.current\.seed\+' \/ '\+esc\(labMatch\(j,j\.current\.variant\)\?scenarioLabel\(/);
+assert.match(app,/当前种子 '\+j\.current\.seed\+' \/ '\+esc\(bestMatch\(j,j\.current\.variant\)\|\|labMatch\(j,j\.current\.variant\)\?scenarioLabel\(/);
 // Other jobs are read as before, whatever their labels look like.
 assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['本次 B 被测','—']);
 assert.equal(page.scenarioLabel('A_0_A',job),'对照 A');

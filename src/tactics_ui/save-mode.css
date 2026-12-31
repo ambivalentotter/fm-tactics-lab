@@ -113,10 +113,10 @@
 .tactical-lab-dialog form>label{margin:13px 0}
 .tactical-lab-toggles{display:flex;gap:18px;flex-wrap:wrap;margin-block:10px}
 .tactical-lab-toggles label{margin:0}
-.tactical-lab-dialog [data-lab-estimate]{padding:10px 12px;border:1px solid #565060;border-radius:6px;min-height:42px}
+.tactical-lab-dialog :is([data-lab-estimate],[data-best-estimate]){padding:10px 12px;border:1px solid #565060;border-radius:6px;min-height:42px}
 /* The cost, or what is still missing, stays in view with the start button. */
 .tactical-lab-dialog .dialog-actions{margin-top:0}
-@media(min-height:700px){.tactical-lab-dialog [data-lab-estimate]{position:sticky;bottom:40px;z-index:1;margin-bottom:0;background:var(--panel,#22242d);font-size:13px}}
+@media(min-height:700px){.tactical-lab-dialog :is([data-lab-estimate],[data-best-estimate]){position:sticky;bottom:40px;z-index:1;margin-bottom:0;background:var(--panel,#22242d);font-size:13px}}
 .tactical-lab-results td small,.tactical-lab-results td b{display:block}
 .tactical-lab-results td small{color:var(--muted)}
 .tactical-lab-results table{min-width:990px}

@@ -55,8 +55,8 @@ career=open('save/2');career.memory.restore();assert.deepEqual(career.seen.rows,
 // Reset forgets this dialog and the shared choices, closes without saving and opens again.
 let opened=0;second=open();second.d.get('discovery').value='50';second.memory.reset(()=>opened++);
 assert.deepEqual([opened,second.d.closed,'lab' in c.labChoices,'shared' in c.labChoices],[1,1,false,false]);
-// Both dialogs use it, each with a Reset button; the shared block can give and take its choices.
-for(const [file,key,prefix] of [['tactical-analysis.js','lab','lab'],['attribute-analysis.js','attribute','screen']]){
+// All three dialogs use it, each with a Reset button; the shared block can give and take its choices.
+for(const [file,key,prefix] of [['tactical-analysis.js','lab','lab'],['best-tactic.js','best','best'],['attribute-analysis.js','attribute','screen']]){
  const text=read(file);
  assert.ok(text.includes(`labMemory('${key}',dialog,'${prefix}'`),file);assert.ok(text.includes(`data-${prefix}-reset>重置</button>`),file);assert.ok(text.includes('memory.restore()'),file);
 }

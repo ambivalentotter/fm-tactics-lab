@@ -188,6 +188,10 @@ The results page lists xG for and against, the xG difference with a 95% range, g
 
 The labs on the tactics board test changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
 
+### Find best tactic
+
+This mode searches for a better tactic among the changes you allow, then plays it against your own tactic on fresh matches. It reports the gain in xG with a 95% range. You can also start from several whole tactics. The result can be saved as an FMF file. The method is described in [Statistics](docs/STATISTICS.en.md).
+
 ### Starting conditions
 
 Both full squads start with condition and match sharpness at 100%, accumulated fatigue at 0, morale at 20/20, team cohesion at 80 and club cohesion at 100. States evolve normally after kickoff. This makes repeated tactical comparisons easier; consider actual fatigue, morale, cohesion and injuries when applying findings in your season.
