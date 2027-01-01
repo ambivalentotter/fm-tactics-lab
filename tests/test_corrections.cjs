@@ -12,15 +12,17 @@ function page(stored={},answer='yes'){
   return {text,querySelector:()=>text,querySelectorAll:()=>buttons,close(){},remove(){},showModal(){dialogs.push(this.innerHTML+text.textContent);buttons.find(b=>b.value===answer).onclick()}};
  }
  const c=vm.createContext({clone:structuredClone,localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)},
+  activeJob:null,saveTimer:0,side:0,slot:0,player:0,clearTimeout(){},toast(){},render(){},drawSaveMode(){},pollSave(){},initializeBoardRoster:async()=>{},
   $:id=>nodes[id]??=node(),document:{createElement:dialog,body:{append(){}}},save(){calls.push('save')},
   editorRequest:async(url,data)=>{
    calls.push(url);
    if(data.broken)throw Error('格式无效');
    if(url==='/api/validate'&&data.bad)throw Error('战术不符合游戏规则');
-   return {scenario:{...data,bad:false},...(url==='/api/repair'?{changes:data.bad?change(data.teams[0].tactic_name):[]}:{}),mix_findings:data.mix||[]};
+   return {scenario:{...data,bad:false},...(url==='/api/repair'?{changes:data.bad?change(data.teams[0].tactic_name):[]}:{}),mix_findings:data.mix||[],own_findings:data.own||[]};
   }});
  vm.runInContext('let state=null,reference=null,saveMode="free",saveLoaded=null;'+part('app.js','async function api(','function save()')
-  +part('app.js','function clearActionError','async function run(')+part('save-mode.js','function referenceIsImported','function updateRunContext'),c);
+  +part('app.js','function clearActionError','async function run(')+part('save-mode.js','function referenceIsImported','function updateRunContext')
+  +part('save-mode.js','function saveModeDraft','function rememberCareerContext')+part('save-mode.js','async function setSaveMode','function storedTacticChoice'),c);
  return {store,nodes,calls,dialogs,run:code=>vm.runInContext(code,c)};
 }
 const text=p=>p.nodes['#correction-notice-text'].textContent;
@@ -32,22 +34,46 @@ test('the board and reference A are corrected at start-up, each with its own cha
  assert.equal(p.nodes['#correction-notice'].hidden,false);
  // Nothing that clears an error takes the list away, and it is still there after another start.
  p.run('clearActionError()');assert.equal(p.nodes['#correction-notice'].hidden,false);
- assert.deepEqual(Object.keys(JSON.parse(p.store.get('fm27-corrections'))),['board','reference']);
+ assert.deepEqual(Object.keys(JSON.parse(p.store.get('fm27-corrections')).free),['board','reference']);
  p.nodes['#dismiss-correction-notice'].onclick();
- assert.equal(p.nodes['#correction-notice'].hidden,true);assert.equal(p.store.get('fm27-corrections'),'{}');
+ assert.equal(p.nodes['#correction-notice'].hidden,true);assert.deepEqual(JSON.parse(p.store.get('fm27-corrections')),{free:{},save:{}});
  assert.ok(p.calls.includes('save'));assert.equal(JSON.parse(p.store.get('fm27-mode-reference-free')).bad,false);
 });
-test('a run asks once about corrections nobody has confirmed',async()=>{
- let p=page();assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,0);
- p=page({},'no');await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))})`);
- assert.equal(await p.run('correctionsSeen()'),false);assert.match(p.dialogs[0],/角色“A”改为“B”/);
- assert.equal(p.nodes['#correction-notice'].hidden,false);
- assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,1);
+const starts=['/api/run','/api/save/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen','/api/season/run'];
+test('every start asks until the corrections are confirmed',async()=>{
+ const start=url=>`api('${url}',${JSON.stringify(plan('Mine',false))})`;
+ let p=page();for(const url of starts)await p.run(start(url));assert.equal(p.dialogs.length,0);
+ p=page({},'no');await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))})`);p.calls.length=0;
+ for(const url of [...starts,...starts])await assert.rejects(p.run(start(url)),/请先确认/);
+ assert.equal(p.dialogs.length,2*starts.length);assert.match(p.dialogs.at(-1),/角色“A”改为“B”/);
+ assert.deepEqual(p.calls,[]);assert.equal(p.nodes['#correction-notice'].hidden,false);
+ await p.run(start('/api/tactical-screen/estimate'));assert.equal(p.dialogs.length,2*starts.length); // an estimate starts nothing
  p=page();await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))})`);
- assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,1);assert.equal(p.nodes['#correction-notice'].hidden,true);
- const source=part('app.js','async function run(','const result=await api(');
- assert.ok(source.indexOf('correctionsSeen()')>0&&source.indexOf('correctionsSeen()')<source.indexOf('const data='));
- assert.match(part('app.js','async function boot()','storedScenario('),/showCorrections\(JSON\.parse\(localStorage\.getItem\('fm27-corrections'\)\)/);
+ for(const url of starts)await p.run(start(url));
+ assert.equal(p.dialogs.length,1);assert.equal(p.nodes['#correction-notice'].hidden,true);
+ assert.match(part('app.js','async function boot()','storedScenario('),/localStorage\.getItem\('fm27-corrections'\).*showCorrections\(\)/);
+});
+test('no page starts an experiment from the board without the question',()=>{
+ const found=new Set();
+ for(const file of fs.readdirSync(ui).filter(name=>name.endsWith('.js')))
+  for(const [,url] of read(file).matchAll(/'(\/api\/(?:[\w-]+\/)?run[\w-]*)'/g))found.add(url);
+ assert.deepEqual([...found].sort(),[...starts].sort());
+ for(const file of fs.readdirSync(ui).filter(name=>name.endsWith('.js')))assert.doesNotMatch(read(file),/editorRequest\('\/api\/(season\/|save\/)?run/,file);
+});
+test('each mode keeps its own unconfirmed list',async()=>{
+ const old=name=>{const value=plan(name);value.teams[0].phases[0][0].duty='0';return value;};
+ const p=page({'fm27-mode-draft-save':old('Career'),'fm27-career-original':old('Import').teams[0]});
+ await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))}).then(value=>{state=value})`);
+ const mine=text(p);assert.match(mine,/Mine/);
+ await p.run("setSaveMode('save')");assert.match(text(p),/Career/);assert.doesNotMatch(text(p),/Mine/);
+ await p.run("setSaveMode('free')");assert.equal(text(p),mine);assert.equal(p.nodes['#correction-notice'].hidden,false);
+ p.nodes['#dismiss-correction-notice'].onclick();assert.equal(p.nodes['#correction-notice'].hidden,true);
+ await p.run("setSaveMode('save')");assert.match(text(p),/Career/);assert.equal(p.nodes['#correction-notice'].hidden,false);
+});
+test('an own tactic that a run would refuse is named when it is opened',async()=>{
+ const p=page();await p.run(`openPlan(${JSON.stringify({...plan('Mine',false),own:['有球阶段，中锋：未知']})})`);
+ assert.equal(p.nodes['#action-error-title'].textContent,'己方战术不符合游戏规则，无法运行');
+ assert.equal(p.nodes['#action-error-detail'].textContent,'有球阶段，中锋：未知');assert.equal(p.nodes['#action-error'].hidden,false);
 });
 test('a plan file is opened with corrections only after they were seen',async()=>{
  let p=page();assert.equal((await p.run(`openPlan(${JSON.stringify(plan('Good',false))})`)).bad,false);assert.equal(p.dialogs.length,0);
@@ -77,6 +103,7 @@ test('every new text has an English one',async()=>{
  const english=[...Object.values({a:'已修正当前战术板，使其符合游戏规则',b:'启动时修正了已保存的战术',c:'此方案不符合游戏规则，可修正后打开',d:'知道了',e:'确认并运行',f:'修正并打开',
   g:'对手战术组合中有战术不符合游戏规则，运行前请删除',h:'游戏只在其他位置提供此选项',i:'主队的战术“Plan”',j:'有球阶段，右中卫（Smith）：角色“X”改为“Y”',k:'有球阶段，右中卫（Smith）：职责值改为角色“X”的职责值',
   l:'有球阶段，右中卫（Smith）：个人指令“X”的“Y”恢复为角色预设',m:'球队指令“X”由“Y”改为“Z”',n:'有球阶段，右中卫（Smith）：游戏只在其他位置提供个人指令“X”的“Y”',
+  q:'未开始：请先确认对已保存战术的修正',r:'己方战术不符合游戏规则，无法运行',
   o:'有球阶段，右中卫（Smith）：职责值“8388608”不属于角色“X”',p:'对手“Rovers”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容'})].map(line=>c.window.FM27I18n.translate(line));
  for(const line of english){assert.doesNotMatch(line,/[\u3400-\u9fff]|\{\}/,line);}
  assert.equal(english[9],'In-possession phase, Right centre-back (Smith): role “X” changed to “Y”');

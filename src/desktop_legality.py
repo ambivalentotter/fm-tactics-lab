@@ -266,7 +266,7 @@ def fingerprint(tactic):
 def _game_tactics(app):
     path = app.RUNS.parent/'game_rules'/GAME_TACTICS
     try:
-        return path, set(json.loads(path.read_text(encoding='utf8')))
+        return path, {mark for mark in json.loads(path.read_text(encoding='utf8')) if isinstance(mark, str)}
     except (OSError, ValueError, TypeError):
         return path, set()
 
@@ -294,6 +294,12 @@ def judge(app, tactic, base=None):
         for row in bad:
             row.update(level='note', theirs=True)
     return found
+
+
+def own_findings(app, tactic):
+    """What require() refuses in the user's own team although judge() lets it pass: the unchanged tactic of a computer club."""
+    passed = not any(row['level'] == 'illegal' for row in judge(app, tactic))
+    return [row['text'] for row in check(app, tactic) if row['level'] == 'illegal'] if passed else []
 
 
 def game_notes(app, named):

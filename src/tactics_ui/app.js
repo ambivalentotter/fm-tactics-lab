@@ -7,7 +7,16 @@ const team=()=>state.teams[side], current=()=>team().phases[phase][slot];
 const positions=()=>Object.fromEntries(catalog.positions.map(p=>[p.id,p]));
 const roles=()=>Object.fromEntries(catalog.roles.map(r=>[r.id,r]));
 function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('visible'),4400)}
-async function api(url,data){const result=await editorRequest(url,data);if(result?.duty_correction)showDutyCorrection(result.duty_correction);if(result?.mix_findings)rememberMixFindings(result);return result}
+async function api(url,data){
+ if(boardStarts.has(url)&&!await correctionsSeen())throw Error('未开始：请先确认对已保存战术的修正');
+ const result=await editorRequest(url,data);
+ if(result?.duty_correction)showDutyCorrection(result.duty_correction);
+ if(result?.mix_findings)rememberMixFindings(result);
+ if(result?.own_findings?.length)showActionError('己方战术不符合游戏规则，无法运行',result.own_findings.join('\n'));
+ return result;
+}
+// Every start of an experiment with the tactics on the board. All of them come through api(), so it asks there.
+const boardStarts=new Set(['/api/run','/api/save/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen','/api/season/run']);
 // What the rules refuse in the tactics of an opponent mix, as the server found it when the plan was opened or saved.
 const mixFindings=new Map();
 function rememberMixFindings({scenario,mix_findings}){
@@ -30,19 +39,22 @@ function showRuleNotes(name,notes=[]){
  $('#rule-notes').hidden=!notes.length;
 }
 $('#dismiss-rule-notes').onclick=()=>{$('#rule-notes').hidden=true};
-// Stored tactics that the rules made the app correct: every change by what holds the tactic, until the user has confirmed it.
+// Stored tactics that the rules made the app correct: every change by mode and by what holds the tactic, until the user
+// has confirmed it. The tactic as imported belongs to career mode, whichever mode is open.
 const correctionTitles={board:'已修正当前战术板，使其符合游戏规则',reference:'已修正对照战术，使其符合游戏规则',imported:'已修正存档导入时的战术，使其符合游戏规则'};
-let corrections={},correctionsAsked=false;
-function showCorrections(found={}){
- Object.assign(corrections,found);correctionsAsked&&=!Object.keys(found).length;
+let corrections={free:{},save:{}};
+function showCorrections(){
  localStorage.setItem('fm27-corrections',JSON.stringify(corrections));
  $('#correction-notice-text').textContent=correctionText();
- $('#correction-notice').hidden=!Object.keys(corrections).length;
+ $('#correction-notice').hidden=!Object.keys(corrections[saveMode]).length;
 }
-const correctionText=()=>Object.entries(corrections).flatMap(([what,changes])=>[correctionTitles[what],...changes]).join('\n');
+function addCorrection(what,changes,mode){
+ corrections[what==='imported'?'save':mode][what]=changes;showCorrections();
+}
+const correctionText=()=>Object.entries(corrections[saveMode]).flatMap(([what,changes])=>[correctionTitles[what],...changes]).join('\n');
 // Writes the corrected tactics back, so that the next start finds nothing to correct.
 function confirmCorrections(){
- corrections={};showCorrections();
+ corrections[saveMode]={};showCorrections();
  save();if(reference)storeComparisonReference();
 }
 $('#dismiss-correction-notice').onclick=confirmCorrections;
@@ -57,10 +69,9 @@ function askChanges(title,text,yes){
   document.body.append(dialog);dialog.showModal();
  });
 }
-// Before a run: corrections nobody has confirmed are shown once more.
+// Before a start: corrections nobody has confirmed are shown again, each time until they are.
 async function correctionsSeen(){
- if(correctionsAsked||!Object.keys(corrections).length)return true;
- correctionsAsked=true;
+ if(!Object.keys(corrections[saveMode]).length)return true;
  if(!await askChanges('启动时修正了已保存的战术',correctionText(),'确认并运行'))return false;
  confirmCorrections();return true;
 }
@@ -78,16 +89,16 @@ function hasOldDuties(scenario){
  return tactics.some(tactic=>tactic?.phases?.some(cells=>cells.some(cell=>String(cell.duty)==='0')));
 }
 // A stored scenario; corrected duties are written back, so they are reported once.
-async function storedScenario(key,what){
+async function storedScenario(key,what,mode){
  const saved=JSON.parse(localStorage.getItem(key));
  if(!hasOldDuties(saved))return saved;
- const corrected=await restoreScenario(saved,what);
+ const corrected=await restoreScenario(saved,what,mode);
  localStorage.setItem(key,JSON.stringify(corrected));
  return corrected;
 }
-async function restoreScenario(data,what='board'){
+async function restoreScenario(data,what='board',mode=saveMode){
  try{return(await api('/api/validate',data)).scenario}
- catch(e){const repaired=await api('/api/repair',data);showCorrections({[what]:repaired.changes.length?repaired.changes:[e.message]});return repaired.scenario}
+ catch(e){const repaired=await api('/api/repair',data);addCorrection(what,repaired.changes.length?repaired.changes:[e.message],mode);return repaired.scenario}
 }
 function save(){localStorage.setItem('fm27-lab-state-v1',JSON.stringify(state));$('#save-status').textContent='已保存 · '+new Date().toLocaleTimeString(window.FM27I18n.language,{hour:'2-digit',minute:'2-digit'});}
 function select(options,value,attrs=''){return `<select ${attrs}>${options.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(value)?'selected':''}>${esc(o.label||o.id)}</option>`).join('')}</select>`}
@@ -304,7 +315,6 @@ async function run(options={}){
   if(!workers.value||!workers.checkValidity())throw Error('请输入有效的并行数');
   if($('#compare').checked&&!reference)throw Error('请先保存对照战术');
   const conditions=career?{}:runConditions();
-  if(!await correctionsSeen())return;
   if(!conditions.matchups&&!await confirmKeeperFamiliarity())return;
   const data={workers:Number(workers.value),scenario:clone(state),...request,...conditions};
   if(options.leagueRun)data.leagueRun=options.leagueRun;
@@ -358,7 +368,7 @@ async function resumeExperiment(id,button){
 }
 async function poll(){clearTimeout(pollTimer);if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id||loadingDuring!==j.id)loadingJob=null;
  const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':'全部比赛已自然结束，实验结果已保存')}}catch(e){$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
-async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{showCorrections(JSON.parse(localStorage.getItem('fm27-corrections'))||{})}catch(e){}try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
+async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const {free,save}=JSON.parse(localStorage.getItem('fm27-corrections'))||{};corrections={free:free||{},save:save||{}};showCorrections()}catch(e){}try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});
 $('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{const id=activeJob||barJob?.id;if(!id)return;const button=$('#cancel');button.disabled=true;try{await api('/api/cancel',{id});if(activeJob)toast('已请求停止当前任务');else{activeJob=id;await poll();toast('实验已取消')}}catch(e){toast(e.message)}finally{button.disabled=false}};
 $('#pause').onclick=async()=>{

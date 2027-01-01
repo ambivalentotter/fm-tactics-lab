@@ -235,14 +235,14 @@ async function setSaveMode(value){
  clearTimeout(saveTimer);
  saveModeDraft();storeComparisonReference();
  let draft=null,compared=null;
- try{draft=await storedScenario('fm27-mode-draft-'+value);}catch(e){toast('模式草稿读取失败');}
- try{compared=await storedScenario('fm27-mode-reference-'+value,'reference');}catch(e){}
+ try{draft=await storedScenario('fm27-mode-draft-'+value,'board',value);}catch(e){toast('模式草稿读取失败');}
+ try{compared=await storedScenario('fm27-mode-reference-'+value,'reference',value);}catch(e){}
  if(activeJob)return;
  saveMode=value;
  localStorage.setItem('fm27-mode-value',value);
  if(draft)state=draft;
  reference=compared||null;
- side=slot=player=0;save();render();drawSaveMode();
+ side=slot=player=0;save();showCorrections();render();drawSaveMode();
  if(value==='save')pollSave();
  if(value==='free')initializeBoardRoster().then(render);
 }

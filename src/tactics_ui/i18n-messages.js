@@ -732,6 +732,8 @@ window.FM27EnglishMessages = {
  "已修正存档导入时的战术，使其符合游戏规则": "The tactic as imported from the save was corrected to fit the game's rules",
  "启动时修正了已保存的战术": "Saved tactics were corrected at start-up",
  "知道了": "OK",
+ "未开始：请先确认对已保存战术的修正": "Not started. Confirm the corrections to your saved tactics first",
+ "己方战术不符合游戏规则，无法运行": "Your own tactic breaks the game's rules and cannot be run",
  "确认并运行": "Confirm and run",
  "此方案不符合游戏规则，可修正后打开": "This plan breaks the game's rules. It can be opened with these corrections",
  "修正并打开": "Correct and open",

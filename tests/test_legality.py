@@ -411,6 +411,16 @@ class Routes(HistoryCase):
         for key in ('mentality', 'instructions', 'phases', 'native_extra_team_bits'):
             edited['teams'][0][key] = copy.deepcopy(value['teams'][1][key])
         self.refused('不符合游戏规则', value=edited)
+        # Opening it says so, for that team only.
+        self.assertEqual(self.post('/api/validate', edited)['own_findings'], texts(edited['teams'][0]))
+        self.assertEqual(self.post('/api/validate', value)['own_findings'], [])
+        # Nothing of the game's own is corrected, also when the other team has to be.
+        mixed = copy.deepcopy(value)
+        mixed['teams'][0]['phases'] = copy.deepcopy(self.bad['phases'])
+        mixed['teams'][0]['mentality'] = 7
+        reply = self.post('/api/repair', mixed)
+        self.assertEqual(reply['scenario']['teams'][1]['phases'], value['teams'][1]['phases'])
+        self.assertEqual([line for line in reply['changes'] if '的战术“' in line], ['主队的战术“Mine”'])
         # A legal one is not kept, and a mark in a request counts for nothing.
         kept = json.loads((self.runs.parent/'game_rules'/legality.GAME_TACTICS).read_text(encoding='utf8'))
         self.read(shaped(), theirs=True)
@@ -419,6 +429,16 @@ class Routes(HistoryCase):
         edited['teams'][1].update(copy.deepcopy(self.bad), theirs=True, players=edited['teams'][1]['players'], lineup=edited['teams'][1]['lineup'])
         edited['teams'][1]['mentality'] = 7
         self.refused('不符合游戏规则', value=edited)
+
+    def test_a_damaged_list_of_the_game_s_tactics(self):
+        path = self.runs.parent/'game_rules'/legality.GAME_TACTICS
+        path.parent.mkdir()
+        for content in ('[1, null, ["x"], {"a": 1}, "kept"]', '5', 'null', '{', '[[]]'):
+            path.write_text(content, encoding='utf8')
+            team = self.read(self.bad, theirs=True)
+            self.assertFalse(any(row['level'] == 'illegal' for row in legality.judge(app, team)))
+            known = json.loads(path.read_text(encoding='utf8'))
+            self.assertEqual(set(known), {legality.fingerprint(team), *(['kept'] if 'kept' in content else [])})
 
     def test_what_is_no_tactic_is_refused_from_the_game_too(self):
         team = shaped()

@@ -458,11 +458,12 @@ def encode_scenario(data,absolute=False,began=False):
 
 def repair_saved_scenario(data):
     """The scenario with every change that makes both teams' tactics legal, and each change in words. Nothing is
-    changed that the rules allow. An opponent mix stays as it is: its tactics are marked instead (mix_findings)."""
+    changed that the rules allow, nor in a tactic the game itself made. An opponent mix stays as it is: its tactics are marked instead (mix_findings)."""
     app=sys.modules[__name__];source=copy.deepcopy(data);source['rules']='lab'
     n=validate_scenario(source);n['rules']='game';changes=[]
     label=lambda group,value:next(o['label']for o in group['options']if o['id']==value)
     for side,t in enumerate(n['teams']):
+        if not any(row['level']=='illegal'for row in legality.judge(app,t)):continue
         found=[]
         if team_conflicts(t['instructions']):
             group=GROUPS[31];old=t['instructions']['31']
@@ -2229,7 +2230,8 @@ class TacticsApi:
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
             if path=='/api/validate':
                 scenario=validate_scenario(data)
-                return self.send({'scenario':scenario,'records':(len(encode_scenario(data))-12)//20,'mix_findings':mix_findings(scenario)})
+                return self.send({'scenario':scenario,'records':(len(encode_scenario(data))-12)//20,'mix_findings':mix_findings(scenario),
+                                  'own_findings':legality.own_findings(sys.modules[__name__],scenario['teams'][0])})
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
             if path=='/api/repair':
                 repaired=repair_saved_scenario(data);return self.send({**repaired,'mix_findings':mix_findings(repaired['scenario'])})
