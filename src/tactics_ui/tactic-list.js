@@ -291,6 +291,20 @@ function undoRemoval(){
  tacticListView.selected=new Set(rows.map(row=>row.id));tacticListView.anchor=rows[0].id;
  tacticListChanged();focusTactic(rows[0]);
 }
+// Both tactics on the board, each only if the list does not have it under any name.
+function addFromBoard(){
+ const view=tacticListView,added=[],rows=[0,1].map(side=>{
+  const {name,tactic}=boardTactic(side),there=tacticRows.find(row=>row.tactic&&tacticSignature(row.tactic)===tacticSignature(tactic));
+  // Both teams have the same new tactic: it takes part as both.
+  if(there&&there===added[0])there.opponent=true;
+  if(there)return there;
+  const {row}=addTactic(name,tactic,side===1);
+  added.push(row);return row;
+ }),shown=added.length?added:rows;
+ view.selected=new Set(shown.map(row=>row.id));view.focus=view.anchor=shown[0].id;view.search='';
+ view.status=`<span>${added.length>1?'已加入主队和客队的战术':!added.length?'两套战术都已在列表中':added[0]===rows[0]?'已加入主队战术':'已加入客队战术'}</span>`;
+ tacticListChanged();focusTactic(shown[0]);
+}
 // The tactic of a row for the home team, or for the away team from below the line.
 function tacticToBoard(row){
  const to=row.below?1:0,now=tacticSignature(boardTactic(to).tactic);
@@ -438,7 +452,7 @@ function openTacticList(){
   <span class="segmented" data-run-choice role="group" aria-labelledby="tactic-list-title"><button type="button" data-run-plays="board">主队对客队（战术板上的两队）</button><button type="button" data-run-plays="list">战术列表</button></span>
   <input type="search" data-tactic-search placeholder="按名称搜索" aria-label="按名称搜索">
   <span class="tactic-add"><button type="button" class="button small primary" data-tactic-do="import">导入 FMF</button><input type="file" accept=".fmf" multiple hidden data-tactic-files>
-  <button type="button" class="button small" data-tactic-do="home">加入主队战术</button><button type="button" class="button small" data-tactic-do="away">加入客队战术</button><button type="button" class="button small" data-tactic-do="close">关闭</button></span></div>
+  <button type="button" class="button small" data-tactic-do="from-board">从战术板加入</button><button type="button" class="button small" data-tactic-do="close">关闭</button></span></div>
   <div class="run-board" data-run-board hidden></div>
   <div class="tactic-rows" role="grid" aria-multiselectable="true" aria-labelledby="tactic-list-title" data-tactic-rows>
    <div class="tactic-columns"><span></span>${tacticBoxes.map(box=>`<label title="${box==='test'?'T':'O'}"><input type="checkbox" data-tactic-all="${box}"><span>${tacticBoxNames[box]}</span><b data-tactic-count="${box}"></b></label>`).join('')}<span data-tactic-run-only title="对手之间的场数比例">比例</span><span>战术</span><span>有球</span><span>无球</span><span>比赛心态</span><span></span></div>
@@ -449,14 +463,9 @@ function openTacticList(){
    <label class="tiny" data-tactic-early title="明显落后的战术在四分之一和一半的比赛后停止，省下的比赛分给其他战术。"><input type="checkbox">提前淘汰落后的战术</label>
    <button type="button" class="button small" data-tactic-do="best">寻找最佳战术 →</button></div>`;
  const file=dialog.querySelector('[data-tactic-files]');
- const added=({row,added},yes,no)=>{
-  tacticListView.selected=new Set([row.id]);tacticListView.focus=tacticListView.anchor=row.id;
-  tacticListView.search='';tacticListView.status=`<span>${added?yes:no}</span>`;tacticListChanged();focusTactic(row);
- };
  const actions={
   import:()=>file.click(),
-  home:()=>{const {name,tactic}=boardTactic(0);added(addTactic(name,tactic),'已加入主队战术','主队战术已在列表中');},
-  away:()=>{const {name,tactic}=boardTactic(1);added(addTactic(name,tactic,true),'已加入客队战术','客队战术已在列表中');},
+  'from-board':()=>addFromBoard(),
   best:()=>{dialog.close();labKind='best';view='lab';render();window.scrollTo(0,0);},
   up:()=>moveChosen(false),down:()=>moveChosen(true,tacticRows.find(row=>row.below&&!tacticListView.selected.has(row.id))),
   remove:()=>removeTactics(chosenTactics()),undo:()=>undoRemoval(),board:()=>tacticToBoard(chosenTactics()[0]),

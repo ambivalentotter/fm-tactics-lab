@@ -1,5 +1,6 @@
 // The tactic list: order, the line, the two boxes, twins, the opponents of the scenario and the bar's button. The page itself is tried in a browser.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {Element}=require('./page_stub.cjs');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-list.js'),'utf8');
 const logic=source.slice(0,source.indexOf('function tacticListChanged()'))
  +source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'))
@@ -29,7 +30,44 @@ async function page(server={rows:null},browser={},pool=[]){
  await c.loadTactics();await c.storeTactics();
  return c;
 }
+// The window itself, with the two teams on the board.
+async function openWindow(home,away){
+ class Dialog extends Element{show(){} scrollIntoView(){} getBoundingClientRect(){return {};}}
+ const team=(name,own)=>({name:name+' FC',...own,tactic_name:name}),body=new Dialog('body');
+ Element.prototype.scrollIntoView=()=>{};
+ const c=vm.createContext({structuredClone,crypto:{randomUUID:()=>'id'+ ++number},FM27I18n:{translate:text=>text,label:text=>text},localStorage:{getItem:()=>null,removeItem(){}},
+  state:{teams:[team('Home',home),team('Away',away)],away_tactic_pool:{enabled:false,entries:[]}},saveMode:'free',view:'tactics',labKind:'role',catalog:{mentalities:[]},
+  api:async()=>({rows:null}),save(){},toast(){},render(){},toolbar:()=>'',bind(){},esc:String,$:()=>null,$$:()=>[],ruleFindings:new Map(),entryFindings:()=>[],
+  document:{createElement:tag=>new Dialog(tag),body,activeElement:null,addEventListener(){},removeEventListener(){}},
+  playsList:()=>true,runButtonText:()=>'',runNoteText:()=>'',readKeptSetups:async()=>{},showFastMode(){},updateSaveTotal(){},estimateTacticRun(){},labPaneNow:null,
+  tacticRunSize:()=>({tests:[],opponents:[],against:[],many:false}),compareCount:String,drawTacticRun(){},drawRunBoard(){},bindTacticRun(){},setupSaid:''});
+ c.poolData=()=>c.state.away_tactic_pool;
+ vm.runInContext(source+';this.rows=()=>tacticRows;this.seen=tacticListView;this.add=addTactic;this.openList=openTacticList;',c);
+ await pause();
+ const dialog=c.openList(),button=name=>dialog.querySelector(`[data-tactic-do="${name}"]`);
+ return {c,dialog,button,press:name=>dialog.onclick({target:button(name)}),said:()=>dialog.querySelector('[data-tactic-status]').text,
+  list:()=>Array.from(c.rows(),row=>`${row.name}${row.below?' below':''} ${row.test?'T':''}${row.opponent?'O':''}`)};
+}
 (async()=>{
+// One button adds both tactics on the board, the home one above the line and the away one below, each only once.
+{
+ const mine=tactic(),theirs=tactic(),w=await openWindow(mine,theirs);
+ assert.equal(w.button('home'),null);assert.equal(w.button('away'),null);
+ w.press('from-board');
+ assert.deepEqual([w.list(),w.said(),w.c.seen.selected.size],[['Home T','Away below O'],'已加入主队和客队的战术',2]);
+ // Both are there: nothing changes, not even a tick or a name of the user's own.
+ w.c.rows()[0].test=false;w.c.rows()[1].name='Renamed';
+ w.press('from-board');
+ assert.deepEqual([w.list(),w.said()],[['Home ','Renamed below O'],'两套战术都已在列表中']);
+ // One of them is new.
+ Object.assign(w.c.state.teams[1],tactic(),{tactic_name:'Away 2'});w.press('from-board');
+ assert.deepEqual([w.list(),w.said(),w.c.seen.selected.size],[['Home ','Away 2 below O','Renamed below O'],'已加入客队战术',1]);
+ Object.assign(w.c.state.teams[0],tactic(),{tactic_name:'Home 2'});w.press('from-board');
+ assert.deepEqual([w.list().slice(0,2),w.said()],[['Home 2 T','Home '],'已加入主队战术']);
+ // Both teams with one new tactic: it is added once and takes part as both.
+ const same=tactic(),twins=await openWindow(same,structuredClone(same));twins.press('from-board');
+ assert.deepEqual(twins.list(),['Home TO']);
+}
 // A tactic that the rules refuse is known from the first read, and from the save that follows a change.
 {
  const bad=tactic(),server={rows:[{id:'1',name:'Bad',below:false,test:true,opponent:false,weight:1,tactic:bad},{id:'2',name:'Good',below:false,test:true,opponent:false,weight:1,tactic:tactic()}],
