@@ -2477,6 +2477,8 @@ class TacticsApi:
                                 copy_path=directory/(name+'.tmp');copy_path.write_bytes(content);replace_file(copy_path,directory/name)
                         return self.send({'error':f'无法完整删除实验文件，请关闭占用文件后重试。{e}'},500)
                     del JOBS[job['id']]
+                import desktop_combined_results
+                desktop_combined_results.forget(sys.modules[__name__],job['id'])
                 return self.send({'id':job['id']})
             if path.startswith('/api/save/'):
                 if path=='/api/save/pick': return self.send({'path':desktop_save_mode.choose_save_file()})

@@ -555,7 +555,19 @@ def _solved(app, job, runs, key):
     return solved
 
 
+def forget(app, key):
+    """Remove what was prepared from a deleted experiment."""
+    _memory.pop(key, None)
+    for ending in ('json', 'names', 'part'):
+        try:
+            (app.RUNS.parent / CACHE / f'{key}.{ending}').unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _build(app, job):
+    if job['id'] not in app.JOBS:
+        return
     key = _key(app, job)
     try:
         runs = _match_rows(app, job)
@@ -585,6 +597,8 @@ def _build(app, job):
             pass
     # Last, so that an experiment that reads as prepared is also saved.
     _memory[job['id']] = data
+    if job['id'] not in app.JOBS:  # deleted in the meantime
+        forget(app, job['id'])
 
 
 def _work(app):
