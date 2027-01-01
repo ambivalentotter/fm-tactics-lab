@@ -56,6 +56,12 @@ vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration',
 const state=s.show({id:'f',batch_schema:1,status:'interrupted',completed:900,total:1000,failures:[{},{}],error:'engine stopped',elapsed_seconds:5,workers:4});
 for(const text of ['实验已中断','900 / 1000','失败 2 场','engine stopped','batch-resume','batch-csv','export-results'])assert.ok(state.includes(text),text);
 assert.equal(state.match(/<strong>/g).length,1);
+// What a run was played for: one tactic, several, or changes to one.
+{
+ const about=job=>{const html=s.show({id:'r',batch_schema:1,status:'complete',completed:4,total:4,workers:1,runtime_mode:'reused_native_worker',...job});return html.slice(html.indexOf('关于本次运行'),html.indexOf('run-state-actions'));};
+ assert.match(about({}),/一套战术的比赛/);assert.match(about({tactical_screen:{}}),/测试对一套战术的改动/);assert.match(about({attribute_screen:{}}),/测试球员属性的改动/);
+ s.isTacticComparison=()=>true;assert.match(about({tactical_screen:{tactics:[1,2,3]}}),/3 套战术对相同的对手/);s.isTacticComparison=()=>false;
+}
 
 // Every setting is in the bar, which is the same on every page; the page opens with both engine and data folder hidden.
 const calm=read('calm.js'),page=read('index.html'),app=read('app.js');

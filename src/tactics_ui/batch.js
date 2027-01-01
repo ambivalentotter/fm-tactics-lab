@@ -3,6 +3,8 @@ const formatDuration=s=>s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${M
 const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':j.preparing?'正在准备同联赛对手':'正在比赛';
 // What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
 const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
+// What a run of one tactic, of several, or of changes to one was played for.
+const runPurpose=j=>isTacticComparison(j)?`${j.tactical_screen.tactics.length} 套战术对相同的对手`:j.tactical_screen?'测试对一套战术的改动':j.attribute_screen?'测试球员属性的改动':'一套战术的比赛';
 const batchResultsView=resultsView,batchBind=bind;
 resultsView=function(){
  const html=batchResultsView(),j=selectedJob;if(!j?.batch_schema)return html;
@@ -13,7 +15,7 @@ resultsView=function(){
  // One row per match in play, in a box whose height depends only on the worker count, so the page does not move as matches change.
  const rows=active.map((a,index)=>`<tr><td>${index+1}</td><td>${[a.seed,esc(scenarioLabel(a.variant,j)),a.attempt>1?'重试':''].filter(Boolean).join(' · ')}</td>${matchTactics(j,a.variant,a.tactic_pool_entry).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('');
  const playing=active.length?`<details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（${active.length}）</summary><div class="batch-active-rows" style="height:${27*(Math.min(Math.max(j.workers||1,active.length),8)+1)}px"><table><thead><tr><th class="batch-row">#</th><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'';
- const about=`${j.experiment_type==='season'?'每场比赛的阵容由之前的比赛决定，各赛季同时逐轮进行':isComparison(j)?'两套战术使用同一组种子':'单战术模拟，仅运行本次战术'}${['reused_native_worker','reused_execution_worker','reused_pool_execution_worker'].includes(j.runtime_mode)?'':j.experiment_type==='setpiece_episode'?'；定位球片段使用独立宿主':'；该记录使用逐场宿主'}。`;
+ const about=`${j.experiment_type==='season'?'每场比赛的阵容由之前的比赛决定，各赛季同时逐轮进行':isComparison(j)?'两套战术使用同一组种子':runPurpose(j)}${['reused_native_worker','reused_execution_worker','reused_pool_execution_worker'].includes(j.runtime_mode)?'':j.experiment_type==='setpiece_episode'?'；定位球片段使用独立宿主':'；该记录使用逐场宿主'}。`;
  const duties=unknownDuty(j.duty_unknown||[])+(j.duty_missing?'<p class="notice">此实验改变的角色在比赛中没有职责值，结果不适用于职责正确的同一战术。</p>':'')
   +(j.rule_notes||[]).map(row=>`<div class="notice"><p>对手“${esc(row.name)}”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容</p><ul>${row.notes.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></div>`).join('');
  const failed=j.failures?.length||0,check=busy&&j.resume_check?.done<j.resume_check?.total?` · 正在核对已完成比赛：${Number(j.resume_check.done).toLocaleString('en-US')} / ${Number(j.resume_check.total).toLocaleString('en-US')}`:'';
