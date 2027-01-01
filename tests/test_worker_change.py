@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from server_inputs import app
 import desktop_queue
+import desktop_series as series
 import fm27_batch
 import test_queue
 import test_series
@@ -239,7 +240,23 @@ class SeriesTests(test_series.SearchCase):
         self.post = lambda path, data, status=200: post(path, {'workers': 3} if path == '/api/queue/workers' else data, status)
         self.begin(workers=1)
         self.work()
-        self.assertEqual([(job['status'], job['workers'], job.get('workers_changed')) for job in self.jobs()], [('complete', 3, True)] * 3)
+        self.assertEqual([(job['status'], job['workers'], bool(job.get('workers_changed'))) for job in self.jobs()], [('complete', 3, True)] * 3)
+
+    def test_the_final_round_has_the_last_number_chosen(self):
+        post, chosen = self.post, iter((3, 6))
+        self.post = lambda path, data, status=200: post(path, {'workers': next(chosen)} if path == '/api/queue/workers' else data, status)
+        second = []
+
+        def resized(app_, job, real=series.settled):
+            if not second:  # the first search has ended: the next choice comes while the second one plays
+                second.append(job['id'])
+                self.stops[len(self.played) + 20] = [('/api/queue/workers', None)]
+            return real(app_, job)
+        self.stops = {3: [('/api/queue/workers', None)]}
+        with patch.object(series, 'settled', resized):
+            self.begin(workers=1)
+            self.work()
+        self.assertEqual([(job['status'], job['workers']) for job in self.jobs()], [('complete', 3), ('complete', 6), ('complete', 6)])
 
 
 for base, case in ((test_queue.QueueCase, ChangeTests), (test_series.SearchCase, SeriesTests)):

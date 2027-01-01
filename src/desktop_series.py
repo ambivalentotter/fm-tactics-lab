@@ -179,12 +179,12 @@ def _final(app, searches, workers=None):
         series = dict(searches[0]['series'], place=searches[0]['series']['count'], tactic=desktop_locale.localize('最后一轮'), last=True)
         series.pop('problem', None)
         series.pop('due', None)
-        changed = next((job for job in searches if job.get('workers_changed')), None)
+        changed = max((job for job in searches if job.get('workers_changed')), key=lambda job: job['workers_changed'], default=None)
         made = created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
                              'workers': changed['workers'] if changed else workers or request.get('workers')}, series)
         with app.LOCK:
             if changed:
-                made['workers_changed'] = True
+                made['workers_changed'] = changed['workers_changed']
                 app.persist(made)
             if searches[0]['series'].pop('due', None):
                 app.persist(searches[0])
