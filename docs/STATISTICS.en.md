@@ -141,7 +141,7 @@ The tactic found plays the user's own on new seeds, half the matches each, after
 
 A fifth of the matches is kept for the proof, at least 800, or 400 where the search needs the rest (about 960 after a rating). There are up to four looks, after each quarter. The estimate is checked from 100 matches per tactic on, so an earlier look is left out. Each look has its own small chance of a false result: after a share `t` of what the whole proof tells, `t²` of the 2.5% on each side is used (error spending [3, 6]). With 95% confidence the ranges of all looks contain the true gap, so the proof may end after any look, for any reason.
 
-The proof ends by itself at the first look whose range leaves 0, on either side, and at a look where the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. In simulations with the usual luck and misfit:
+The proof ends by itself at the first look whose range leaves 0, on either side, and at a look where the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. A match without goals, shots or shots on target is left out together with the other tactic's match on the same seed, and the page counts both. In simulations with the usual luck and misfit:
 
 | True gap, points per match | 800 matches: better / played | 1,000 matches | 2,000 matches |
 |---|---|---|---|
