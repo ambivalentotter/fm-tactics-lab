@@ -2,14 +2,19 @@
 import argparse
 from collections import Counter
 import copy
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
 import sys
 import time
 
-LEAGUE_THRESHOLDS = {'7': [[5,19,1],[10,32,2],[15,38,3]], '51': [[n,38,1] for n in range(5,39,5)]}
+if not Path(__file__).with_name("fm27_season.py").is_file():
+    # In the source tree the modules are in src; a release has them beside this script.
+    sys.path.append(str(Path(__file__).resolve().parents[1]/"src"))
+from fm27_season import (COMPETITION_THRESHOLDS, availability, book, coachless_team, enter_cards, enter_injuries,
+                         interval_morale, player_state, recover, serve_bans, set_opponent)
+
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -19,22 +24,6 @@ def write(path, value):
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf8")
     temp.replace(path)
-
-
-def book(tally, bookings, round_number, rules):
-    old = tally
-    tally += bookings
-    ban = sum(length for threshold, cutoff, length in rules
-              if old < threshold <= tally and round_number <= cutoff)
-    return tally, ban
-
-
-def interval_morale(finished, kickoff_gap_hours):
-    """Coruna paired kickoffs. Outside observed intervals, carry the native value."""
-    if kickoff_gap_hours is None or not 63 <= kickoff_gap_hours <= 337:
-        return finished
-    retained = 2 ** (-kickoff_gap_hours / 168)
-    return round(18 + (finished - 18) * retained)
 
 
 def coach_change_as_of(changes, club_uid, match_date):
@@ -72,7 +61,7 @@ def main():
         parser.error("核对表和录像目录用于校准模式")
     project=args.project.resolve()
     out=args.output.resolve()
-    cfg=dict(league=7, league_length=38, competitions={"7":LEAGUE_THRESHOLDS["7"]},
+    cfg=dict(league=7, league_length=38, competitions={"7":COMPETITION_THRESHOLDS[7]},
              morale_mode="native_finish", morale_change={"W":1,"D":0,"L":-3}, injury_days=14, straight_red_games=3, rest_proxy_hours=2, rotation_minutes=75, rotation_rest_hours=72)
     policy=read(args.policy) if args.policy else {}
     if policy:
@@ -94,13 +83,14 @@ def main():
     sys.path[:0]=[str(rt/"source"),str(rt/"source/vendor")]
     from season_report import write_report
     import fm27_tactics_server as app
+    from desktop_warm_batch import read_rows
     app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
     app.event_telemetry_requested(dict(event_telemetry=args.event_telemetry), True)
     if not any(row.get("event") == "native_season_state_capability" and row.get("supported") is True
                for row in app.ENGINE_COMPATIBILITY.get("diagnostics", [])):
         parser.error("当前游戏或运行时不支持赛季状态回读。请选择已适配的 Steam 安装和带赛季组件的运行时。")
     from fm27_schedule_roster import select, RotationPolicy
-    from fm27_schedule_recovery import predict, signed, models
+    from fm27_schedule_recovery import signed, models
     lib=app.SAVE_LIBRARY
     if args.save_file:
         sid=lib.start(str(args.save_file.resolve(strict=True)))["id"]
@@ -163,16 +153,16 @@ def main():
         args.season=upcoming.pop()
     if not any(t["club_uid"]==club for t in dataset["managed"]):
         raise ValueError("选择的存档没有执教这支球队")
-    if any(f.get("played") and f.get("competition_id") in (7,51) for f in dataset["fixtures"]
+    if any(f.get("played") and f.get("competition_id") in COMPETITION_THRESHOLDS for f in dataset["fixtures"]
            if f.get("season_start_year")==args.season and f.get("home_team_slot")==f.get("away_team_slot")==0
            and club in (f["home_club_uid"],f["away_club_uid"])) and "league" not in policy:
         raise ValueError("此档已经踢过所选赛季的联赛。请选联赛首轮前的存档")
     if not {"league","competitions"}.intersection(policy):
         leagues=[r for r in dataset["leagues"] if club in r["club_uids"] and r.get("season")==args.season and r.get("complete")]
-        if len(leagues)!=1 or leagues[0]["competition_id"] not in (7,51):
+        if len(leagues)!=1 or leagues[0]["competition_id"] not in COMPETITION_THRESHOLDS:
             raise ValueError("此赛季没有唯一可识别的英超或西甲联赛，请选择对应存档或提供赛事规则")
         if leagues[0]["competition_id"]==51:
-            cfg.update(league=51,competitions={"51":LEAGUE_THRESHOLDS["51"]})
+            cfg.update(league=51,competitions={"51":COMPETITION_THRESHOLDS[51]})
     elif not {"league","competitions"}<=policy.keys():
         raise ValueError("自定义联赛规则需要同时指定 league 和 competitions")
     if calibration and "competitions" not in policy:
@@ -301,12 +291,12 @@ def main():
             if calibration:
                 settings=career.for_gap(learned,gap)
                 model=settings["model"]
+            state=recover(state,model,last_minutes,gap)
             for u in state:
-                state[u]=predict(model,u,state[u],last_minutes.get(u,0),gap)
                 workload[u]=(last_minutes.get(u,0),max(0,gap-cfg["rest_proxy_hours"]))
         comp=str(f["competition_id"])
         rounds[comp]+=1
-        eligibility={u:(bans[u][comp]>0 or red[u]>0, bool(unavailable[u] and day<unavailable[u])) for u in roster}
+        eligibility=availability(roster,bans,red,unavailable,comp,day)
         chosen=select(roster,fields,eligibility,saved_starters=preferred,bench_limit=9,rotation=selection,
                       workload=workload,readiness={u:(v["condition"],-signed(v["fatigue_raw"])) for u,v in state.items()})
         board=lib.select_squad(base,0,chosen["starters"],chosen["bench"])
@@ -320,16 +310,16 @@ def main():
             basis=dict(source=candidate.get("source") or candidate["key"],assignment=coach.get("coach_assignment"),
                        name=coach.get("coach_name"),effective=change.get("date") or dataset["date"])
         else:
-            import desktop_static_plans
             if mode=="preset":
                 import desktop_coach_presets
+                import desktop_static_plans
                 opponent=desktop_coach_presets.preset_by_index_team(lib,sid,change["preset_index"],title)
+                opponent["name"]=title
+                desktop_static_plans.roster(lib,sid,rival,opponent)
                 source_label="指定换帅方案 · 原版预设 "+str(change["preset_index"])
             else:
-                opponent=copy.deepcopy(app.DEFAULT["teams"][1])
+                opponent=coachless_team(app,lib,sid,rival,title)
                 source_label=("指定主帅空缺" if mode=="vacant" else failures.get(rival) or "教练资料不可用")+" · 工具默认阵型"
-            opponent["name"]=title
-            desktop_static_plans.roster(lib,sid,rival,opponent)
             basis=dict(source=source_label,assignment=mode if mode!="snapshot" else "unresolved",
                        name=change.get("coach_name"),effective=change.get("date") or dataset["date"])
         basis["positions"]=[c["position"] for c in opponent["phases"][0]]
@@ -337,10 +327,7 @@ def main():
         basis["starting_names"]=[opponent["players"][i]["name"] for i in opponent["lineup"]]
         if len(set(basis["starting_uids"]))!=11 or opponent["roster_source"]["club_uid"]!=rival:
             raise ValueError("对手首发或存档球队身份未通过核对")
-        app.match_opposition(board["teams"][0],board["teams"][1],opponent,sid)
-        board["teams"][1]=opponent
-        if side:
-            board["teams"]=[app.transplant_team(opponent,0),app.transplant_team(board["teams"][0],1)]
+        set_opponent(app,board,opponent,sid,side)
         nominated=chosen["starters"]+chosen["bench"]
         interval_start={u:morale[u] for u in nominated}
         if cfg["morale_mode"]=="career_result" and gap is not None and settings["morale_enabled"]:
@@ -352,14 +339,7 @@ def main():
                 if u in last_minutes:
                     morale[u]=interval_morale(morale[u],gap)
         opening_morale={u:morale[u] for u in nominated}
-        board["save_player_state"]={}
-        for team_side,t in enumerate(board["teams"]):
-            for player in t["players"][:t["roster_size"]]:
-                uid=player["source_uid"]
-                values=app.profiles.CONTROLLED_START.copy()
-                if team_side==side:
-                    values.update(state[uid],morale=morale[uid])
-                board["save_player_state"][str(uid)]=values
+        board["save_player_state"]=player_state(board["teams"],side,state,morale)
         board=app.validate_scenario(board)
         team=board["teams"][side]
         uids={p["native_id"]:p["source_uid"] for p in team["players"][:team["roster_size"]]}
@@ -380,34 +360,17 @@ def main():
         last_minutes={uids[p["native_id"]]:p["minutes"] for p in ev["playing_time"]["players"] if p["side"]==side}
         assert last_minutes.keys()==set(nominated)
         # Serve existing sanctions first. A player can be injured while serving a ban.
-        for u in roster:
-            if red[u]>0:red[u]-=1
-            elif bans[u][comp]>0:bans[u][comp]-=1
-        injuries=[]
-        for event in ev["registered_match_injuries"]:
-            if event["side"]==side:
-                u=uids[event["native_id"]]
-                unavailable[u]=(date.fromisoformat(day)+timedelta(days=cfg["injury_days"])).isoformat()
-                injuries.append(dict(uid=u,minute=event["nominal_minute"],projected_return=unavailable[u]))
-        cards=[]
+        serve_bans(roster,bans,red,comp)
+        injuries=enter_injuries(ev["registered_match_injuries"],side,uids,unavailable,day,cfg["injury_days"])
         # Native final totals also cover bookings missing from the incident feed.
-        native_rows=[json.loads(l) for l in task["path"].read_bytes().splitlines()]
+        native_rows=read_rows(task["path"])
         marker,=[r for r in native_rows if r["event"]=="native_player_match_totals"]
         first_live=next(r for r in native_rows if r["event"]=="native_live_condition")
         actual={uids[n]:v for s,n,v in first_live["players"] if s==side and n in uids}
         if any(actual.get(u)!=state[u]["condition"]*100 for u in nominated):
             raise ValueError(f"Opening condition readback mismatch in round {i+1}")
-        for p in marker["players"]:
-            if p["side"]!=side:continue
-            yc,rc=p["yellow_cards"],p["red_cards"]
-            if not (yc or rc):continue
-            u=uids[p["native_id"]]
-            double=rc and yc>=2
-            count=0 if double else yc
-            yellows[u][comp],extra=book(yellows[u][comp],count,rounds[comp],cfg["competitions"][comp])
-            bans[u][comp]+=extra
-            if rc:red[u]+=1 if double else cfg["straight_red_games"]
-            cards.append(dict(uid=u,yellow=yc,red=rc,cumulative=yellows[u][comp],new_ban=extra+(1 if double else cfg["straight_red_games"] if rc else 0)))
+        cards=enter_cards(marker["players"],side,uids,yellows,bans,red,comp,rounds[comp],
+                          cfg["competitions"][comp],cfg["straight_red_games"])
         if int(comp)==cfg["league"]:
             league_yellows += sum(p["yellow_cards"] for p in marker["players"] if p["side"]==side)
             league_minutes += sum(last_minutes.values())

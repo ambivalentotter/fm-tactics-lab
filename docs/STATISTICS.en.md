@@ -6,16 +6,42 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 
 | Part | Source |
 | --- | --- |
-| Whole-match comparison (A/B) | `src/tactics_ui/experiment-results.js` |
+| Comparison of two tactics over whole matches | `src/tactics_ui/experiment-results.js` |
+| Comparison of several tactics | `src/desktop_compare.py` |
+| Record of a tactic | `src/desktop_combined_results.py` |
+| Detailed analysis | `src/tactics_ui/enhanced-analytics.js`, `src/desktop_enhanced_analytics.py` |
 | Labs, manual match counts | `src/desktop_tactical_analysis.py` |
 | Labs, automatic plan | `src/desktop_sampling_plan.py` |
-| Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py` |
+| Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py`, `src/desktop_series.py` |
 
 ## Whole-match comparison
 
-- With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means.
+- With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means. xG difference and points per match (3 for a win, 1 for a draw) use the same method; the range of a single tactic is the 95% t interval of its mean. When every match gave the same points, no range is shown for points.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
-- In an opponent mix every tactic gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
+- With one or two tested tactics, every opponent of the tactic list gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
+
+## Comparison of several tactics
+
+- Every tactic plays every opponent at every chosen venue and team quality equally often. Its xG difference is the mean over these contexts, each weighted alike, also when some have more matches. The error comes from the spread inside each context, with Satterthwaite's degrees of freedom.
+- When the tested tactics are also the opponents, with equal teams and both venues, "A at home to B" is the same match as "B away to A". It is played once and counts for both. The error of a difference allows for the matches two tactics share.
+- A tactic is called behind when it is below the leader by a one-sided t test. All tests together have a 5% chance of calling the truly best tactic behind: 4% for the matches first planned, divided by the number of other tactics and by the rounds, and half of what is left for each later addition of matches. No test uses more than 2.5%.
+- The range of a difference to the leader uses the same limit, because the leader was picked for being highest. So it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. The leader's own xG difference is on average somewhat too high for the same reason.
+- "Drop weak tactics early" tests after a quarter and after half of the matches. Tactics that are behind leave, and their remaining matches go to the others, so the total stays the same.
+- Simulated with 2 to 24 tactics, equal and unequal, with and without dropping, shared matches and up to six additions: the best tactic was called behind in at most 4.1% of cases at any look, and the ranges to the leader covered the true difference in 94% to 99.8%. After additions that were chosen by the result the ranges are approximate.
+
+## Record of a tactic
+
+- Figures are plain averages over the matches, so the total depends on how many matches of each kind were played. It shows its make-up.
+- The 95% range uses the spread within groups of matches with the same opponent, circumstances and venue, so differences between circumstances do not count as luck. Matches that share a seed can move together; the larger of the two errors counts. Degrees of freedom are Welch's, at most the number of seeds less one.
+- The range for points is at least as wide as with one more win, draw and defeat. A single match has no range.
+
+## Detailed analysis
+
+The rows by opponent strength, venue and league describe the matches played. They are not tests: the card names no difference as real, and whether A and B differ is tested in the whole-match comparison only.
+
+- The ranges of points and net xG are 95% Student t intervals on the mean per match, with the blocks and the equal weights of the whole-match comparison. Points and their range are multiplied by 38. With fewer than two matches, or when all results are equal, there is no range.
+- Opponents are ranked by the average of all attributes of their starting eleven and split into thirds, or into two groups if there are fewer than six.
+- Goal times are displayed minutes. Player rates are per 90 minutes played, from matches whose goals or cards agree with the game's own totals.
 
 ## Labs: manual match counts
 
@@ -87,13 +113,22 @@ Six settings with two options each, two contexts, a target of 0.2 xG, improvemen
 - Interactions of three or more options are not modelled.
 - The limit of 100,000 matches applies to the expected total. The maximum can be higher.
 
+## Labs: limits and weights
+
+They change only how the results table is shown and ordered. Matches, retests, verdicts, p-values and ranges do not depend on them.
+
+- Goals conceded, draws, yellow and red cards are averages over the matches behind the option's latest retest figure, or over its exploration in the manual labs. A second yellow card counts as one yellow and one red. Cards come only from matches whose card record agrees with the game's own totals; without any there is no figure.
+- The 95% range is a Student t interval. Its standard error comes from the spread within opponent and venue (automatic plan) or between seeds (manual match counts).
+- "Over the limit" means that the whole range is above it, "not certain" that only the average is. These are 5% two-sided ranges for each option and limit, without a correction for their number.
+- The score is the sum of weight × change from the unchanged tactic, from one stage. Retested options come before the others, because the two stages are different matches. It is not a test.
+
 ## Find best tactic
 
 ### 1. Search
 
 The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
 
-The search makes no claim. Its predicted gain is shown reduced to 60%, because the best of many candidates looks better than it is.
+The search makes no claim, and its own figures are not shown: the best of many candidates looks better than it is. Only the proof measures a gain. Without it the page says that no gain was measured.
 
 The code can also rate 2 to 20 whole tactics; the interface does not offer this. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
 
@@ -101,9 +136,19 @@ The code can also rate 2 to 20 whole tactics; the interface does not offer this.
 
 A fifth of the matches, at least about 384, or about 960 after a rating, is kept for the proof. They are played after the search, on new seeds, half with the tactic found and half with the user's own.
 
-There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the user may stop after any look.
+There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the proof may end after any look, for any reason.
 
-If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. With two proofs, a tactic that gains nothing is called better in about 3.2% of cases, against 2.5% with one.
+The proof ends by itself at the first look whose range leaves 0, on either side. At half and at three quarters of the matches it also ends if the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. Simulated from recorded matches with a proof of 960 matches, this plays 72, 85 and 53% of them on average at a true gain of 0, 0.20 and 0.45 xG, and calls the new tactic better about as often as the whole proof: in 2.6, 63 and 100% of cases, against 2.2, 62 and 100%. For a slightly worse tactic, "proven worse" is rare, because most such proofs end as "not ahead" first. A slightly better tactic can end that way too: at a true gain of 0.10 about 23% of such proofs do.
+
+The price is a wider range after an early end, and a proven gain that is shown too high: by 0.08 xG on average at a true gain of 0.20, against 0.05 with the whole proof. The user can therefore play the rest; the range of the last look then counts, also if the answer changes. The rule is saved with the plan. Experiments without it play every match.
+
+If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. With two proofs, a tactic that gains nothing is called better in about 3.3% of cases, against 2.5% with one. Playing everything on offer, the rest of ended proofs included, calls it better at some point in about 3.7%.
+
+### 3. Several starting tactics
+
+The search and its proof run once for each tactic, one after the other, each on its own. Every gain is measured against that tactic's own original, so gains do not rank the tactics.
+
+The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. That the searches chose the new versions therefore does not bias it. It plays the same opponents as the searches, so its ranking holds for these opponents.
 
 ## Seeds
 

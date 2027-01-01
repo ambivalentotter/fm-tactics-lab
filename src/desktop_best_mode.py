@@ -7,8 +7,10 @@ presents the planner's table.
 import copy
 import hashlib
 import json
+import threading
 
 import desktop_best_tactic as best
+import desktop_legality as legality
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 
@@ -25,11 +27,14 @@ def copy_cell(cell):
 
 
 def own_tactic(app, team):
-    """The parts of the user's tactic that options change, and which cells an imported plan vouches for."""
-    source = app.desktop_source_plans.baseline(app, team)
-    return {'phases': [[copy_cell(cell) for cell in cells] for cells in team['phases']], 'instructions': dict(team['instructions']),
-            'covered': [[app.desktop_source_plans.cell(source, phase, cell) is not None for cell in cells]
-                        for phase, cells in enumerate(team['phases'])]}
+    """The parts of the user's tactic that options change."""
+    return {'phases': [[copy_cell(cell) for cell in cells] for cells in team['phases']], 'instructions': dict(team['instructions'])}
+
+
+def offered(policy, current, value):
+    """Whether the game offers this value to a role with this policy. Where the role fixes the current value,
+    it is the standard one already: taking it away would change nothing."""
+    return policy[value] == '0' if value else policy[current] != '3'
 
 
 def described(team):
@@ -105,7 +110,7 @@ def options(app, scenario, side, kinds, phases, slots, positions):
                     if value == cell['instructions'][key] or value in MARKING:
                         continue
                     # Offered when the user's role or any offered role allows it.
-                    if value and all(policy[value] != '0' for policy in policies):
+                    if not any(offered(policy, cell['instructions'][key], value) for policy in policies):
                         continue
                     add((phase, slot, key), kind='player', phase=phase, slot=slot, player=name,
                         position=cell['position'], role=None, group=group['label'], group_id=group['id'],
@@ -159,7 +164,8 @@ def forbidden_pairs(app, team, side, found):
                     changed, _ = moved(app, side, cell['phase'], cell['slot'],
                                        team['phases'][cell['phase']][cell['slot']], cell['position'], cell['role'])
                     policies[index] = app.cell_policy(side, cell['phase'], cell['slot'], changed)
-                clash = bool(instruction['value']) and policies[index][instruction['value']] != '0'
+                own = team['phases'][cell['phase']][cell['slot']]['instructions'][str(instruction['group_id'])]
+                clash = not offered(policies[index], own, instruction['value'])
             else:
                 clash = False
             if clash:
@@ -198,6 +204,7 @@ def build(app, settings, team, chosen, made=None):
     return changed
 
 
+_RULES_LOCK = threading.Lock()
 _RULES = {}  # id(settings) -> (settings, valid), for the experiments in use
 REMEMBERED = 50_000  # answers kept per experiment; when full they are dropped and worked out again
 
@@ -208,6 +215,10 @@ def rules(app, settings):
     One function per experiment, because the planner remembers slow steps per function.
     The team instructions and the two phases have no rule in common, so each is checked,
     and its answer remembered, by itself.
+
+    An experiment goes on under the rules it began with, because its search is replayed: one without
+    settings['legality'] refuses every change to a player with an instruction that his role fixes,
+    and lets a teammate keep a role where its imported tactic covered that cell.
     """
     kept = _RULES.get(id(settings))
     if kept and kept[0] is settings:
@@ -215,6 +226,7 @@ def rules(app, settings):
     own, side, listed = settings['tactic'], settings['side'], settings['options']
     parts = [None if option['kind'] == 'team' else option['phase'] for option in listed]
     known, made = {}, {}
+    old = 'legality' not in settings
 
     def team_valid(chosen):
         team = {'instructions': dict(own['instructions'])}
@@ -228,16 +240,21 @@ def rules(app, settings):
         changed = build(app, settings, {'phases': {phase: cells}}, chosen, made)
         if len({cell['position'] for cell in cells}) != len(cells):
             return False
+        picked = {(listed[index]['slot'], str(listed[index]['group_id'])) for index in chosen if listed[index]['kind'] == 'player'}
         for slot, cell in enumerate(cells):
-            touched = (phase, slot) in changed
-            # A teammate's role must still exist in the new shape, unless an imported plan vouches for it.
-            if ((touched or not own['covered'][phase][slot])
-                    and cell['role'] not in app.role_options(cells, phase, cell['position'])):
-                return False
+            touched, before = (phase, slot) in changed, own['phases'][phase][slot]
+            # A teammate's role must still exist in the new shape.
+            if cell['role'] not in app.role_options(cells, phase, cell['position']):
+                if touched or not (own['covered'][phase][slot] if old else
+                                   before['role'] not in app.role_options(own['phases'][phase], phase, before['position'])):
+                    return False
             if touched:
                 policy = app.cell_policy(side, phase, slot, cell)
-                if any(value and policy[value] != '0' for value in cell['instructions'].values()):
-                    return False
+                for key, value in cell['instructions'].items():
+                    if old or (slot, key) in picked:
+                        allowed = (not value or policy[value] == '0') if old else offered(policy, before['instructions'][key], value)
+                        if not allowed:
+                            return False
         return True
 
     def valid(chosen):
@@ -253,9 +270,10 @@ def rules(app, settings):
             if not known[key]:
                 return False
         return True
-    while len(_RULES) >= 4:
-        del _RULES[next(iter(_RULES))]
-    _RULES[id(settings)] = settings, valid
+    with _RULES_LOCK:  # several experiments may play at once
+        while len(_RULES) >= 16:
+            _RULES.pop(next(iter(_RULES)), None)
+        _RULES[id(settings)] = settings, valid
     return valid
 
 
@@ -365,7 +383,7 @@ def plan(app, data, scenario, side, contexts):
     found = options(app, scenario, side, kinds, phases, slots, places if 'position' in kinds else {})
     if not found:
         raise ValueError('当前战术没有符合条件的候选项')
-    settings = dict(kind='best', best=VERSION, duties=True, side=side, options=found, forbidden=[],
+    settings = dict(kind='best', best=VERSION, duties=True, legality=legality.RULES, side=side, options=found, forbidden=[],
                     contexts=[None] * contexts, budget=budget, sd=best.SD, kinds=kinds, phases=phases, slots=slots,
                     tactic=own_tactic(app, scenario['teams'][side]), own=described(scenario['teams'][side]), design_key='estimate', seed_start=0, seed_step=1)
     estimate = dict(candidates=len(found), limit=best.MAX_OPTIONS, contexts=contexts, budgets=budgets,
@@ -429,13 +447,14 @@ def table(app, runs, settings):
     elif result['stage'] in ('proof', 'again') and result['proof']['look']:
         # What the experiment ends with if it stops here: the last completed check.
         result['stopped'] = best.report(settings, result, stopped=True)
-    # The page counts matches as the other experiments do: this mode plays exactly its plan.
+    # The page counts matches as the other experiments do: this mode plays its plan, or less when the proof ends early.
     result.update(at_most=result['total'], projected=result['total'])
     return result
 
 
 def more(app, job, kind):
-    """Add what the finished experiment offers: a further search or a second proof. The plan is not made again."""
+    """Add what the finished experiment offers: a further search, a second proof, or the rest of a proof that
+    ended early. The plan is not made again."""
     settings, saved = job['tactical_screen'], job.get('tactical_report')
     if role_duty.missing(settings):
         raise ValueError('此实验改变的角色在比赛中没有职责值，无法继续；请新建实验')

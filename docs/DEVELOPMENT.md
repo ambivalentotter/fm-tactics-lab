@@ -68,6 +68,19 @@ It finds the DLL's startup spin routine (`48 8d a4 24 d8 ff ff ff 83 3d <rel32> 
   - The 27.1.1 build from this tree reproduces the published host's results.
 - **Not yet proven.** That match outcomes equal the game's own. 27.2.0 adds rules-version windows (`0x1b020001..0x1b02000a`, `>= 0x1b02000e`). The adapter stamps the game's own plan version `0x1b020001`, but the game's live-match setup writes `0x1c000000` (also on 27.1.x), and versions below `0x1b050001` take legacy branches in some engine paths on every build.
 
+## Rules for tactics
+
+`src/desktop_legality.py` decides whether the game's own screens can make or keep a tactic. `check()` lists every problem and every note. `validate_scenario` runs it on every tactic that is loaded, and `encode_scenario`, the only way to the engine, runs it in full whatever the `rules` field says. There is no key and no signature; a `native_source_plan` field in an older file is ignored.
+
+- **Tables.** `role_eligibility_context` and `pi_policies` in the catalogue hold the roles per place and line-up, and the status of every instruction per place, role and duty (0 can be set, 1 not available, 2 fixed off, 3 fixed on). Status 0 and 3 are legal. Status 1 is a note if the role has the instruction at any other place, otherwise illegal. Status 2 is illegal.
+- **Duty.** With the ball the statuses depend on the duty, so a role may have only its own (`role_duties.json`) or 0, which older versions wrote. Without the ball the duty changes no status.
+- **Corrections.** `/api/repair` returns the corrected scenario and every change in words. The page shows them before it opens a plan file, and after it corrected a stored tactic at start-up. `/api/validate` and `/api/repair` also return `mix_findings`, the problems of each opponent tactic of the scenario, and `/api/tactic-list` returns `findings`, those of each tactic in the list; only a run refuses them. `api()` in `app.js` asks about unconfirmed corrections before every request in `boardStarts`, which must list each new way to start an experiment from the board.
+- **Opponents the game made.** The readers of the save and the presets call `apply_plan(..., theirs=True)`. `remember` then keeps the hash of a tactic with a finding in `game_rules/game_tactics.json`, and `judge` turns the findings of exactly that tactic into notes. Runs list them by club in `rule_notes`. The user's own team never gets this exception (`/api/validate` says so in `own_findings`), and neither does a tactic changed in the lab.
+- **Unknown build.** `use_tables` asks the installed game once through the host's `--policy-audit`, which plays no match, and keeps the answer in `game_rules` in the data folder under the hash of `game_plugin.dll`. If the answer is missing or incomplete, the shipped tables stay in use and the engine message says so.
+- **A role that the line-up rules out.** `LOST_ROLE` is `'illegal'`: a role is refused when another player's move took it off the list of its place. Set it to `'note'` if the game keeps such a role; the server, the optimizer and the page follow this one value.
+- **The host's own check.** Input record 13 switches it on. It refuses everything but status 0, so the server switches it on only for tactics that pass it. It has no effect on a match, and comparing saved inputs on resume leaves this record out (`same_input`).
+- **Experiments without `legality` in their provenance** go on under the rules they began with. Their tactics are checked as well; only a role that the line-up rules out may stay.
+
 ## Run from source
 
 ```powershell
@@ -93,6 +106,24 @@ The build script packages the save reader from the active Python environment. Th
 ```powershell
 python scripts/build_from_release.py --release "<FM27>\data\FM27TacticsDesktop\releases\<release>" --output "dist\FM27-Tactics-Lab.exe"
 ```
+
+## How match logs are stored
+
+The engine writes one log for each match. `src/desktop_packing.py` moves them into packs of 64 matches, `packs/*.fm27pack` in the folder of the experiment, in one background thread: while matches are played, only those already counted in `matches.log`; the rest, with inputs, engine session records and completion markers, when the experiment has finished. `src/match_packs.py` defines the format and has no other dependency; `python src/match_packs.py verify|unpack <experiment folder>` checks or restores an experiment.
+
+A pack is written to a temporary file, flushed, read back and then renamed. A loose file is deleted only after it has been compared with the pack as read from disk, so after a crash each file is loose, packed or both, and the next start finishes the work. After any error the loose files stay and the service's log says why.
+
+Code that reads a log, marker, `.bin` input or session record has to use `src/desktop_match_files.py`, which takes the loose file first and then the pack.
+
+With several experiments at once each has its own list of matches to pack, and the thread serves them in turn. A finished experiment is packed while others are played, its inputs before its logs; only the experiments that the button asked for wait until nothing is played. The thread rests as long as it works (`Breaks`), so that it never takes more than half of one thread.
+
+## The queue of experiments
+
+`src/desktop_queue.py` decides what plays. `POOL.submit(execute, job, scenarios, seeds)` adds an experiment; it plays at once if there is room, in a thread of its own, otherwise it waits. One that waited is read back from its folder when its turn comes, so its files, the engine and its tactics are checked at that moment. An experiment marked `preparing` is prepared first, one at a time and apart from the matches; the function that prepares it ends with `POOL.submit(execute, ...)`. A season never plays beside another experiment. The order and the number at once are kept in `runs/queue.json`.
+
+Experiments that play at once share the largest of their worker counts. Each engine takes a slot before it starts and gives it back when it has closed, so the total is never exceeded. Code that refuses an action while matches are played should use `POOL.clashing()` or `POOL.require_idle()`, and only if the action really disturbs them. Nothing that decides which matches are played may depend on the slots.
+
+The app never sets the priority or the affinity of a process or thread, its own or the engines'. `tests/test_no_priority.py` checks the source for it. Work in the background uses one thread and rests in between.
 
 ## Validate and export source
 

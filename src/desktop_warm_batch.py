@@ -20,6 +20,8 @@ from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_event_telemetry
 import fm27_player_state
+from desktop_engine import activation_failure, readable_rows
+import desktop_match_files as match_files
 from desktop_storage import require_space, write_json_atomic as save
 from desktop_execution import verify_execution_player, execution_receipts
 
@@ -28,19 +30,56 @@ def sha(path):
     with Path(path).open('rb')as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def read_rows(path,live=False):
-    lines=path.read_text(encoding='utf8').splitlines(keepends=True)
-    return [json.loads(line)for i,line in enumerate(lines)if line.strip()and not(live and i==len(lines)-1 and not line.endswith('\n'))]
+EXCEPTION_ROW='{"event":"exception",'
 
 
-def readable_rows(path):
-    """The lines of a damaged file that are still whole."""
-    rows=[]
-    for line in path.read_text(encoding='utf8',errors='replace').splitlines():
-        try:row=json.loads(line)
-        except ValueError:continue
-        if isinstance(row,dict)and'event'in row:rows.append(row)
+def read_rows(path,live=False,mended=None):return parse_rows(path.read_text(encoding='utf8'),live,mended)
+
+
+def parse_rows(text,live=False,mended=None):
+    """Every row of an engine's log; ValueError when something in the file is not readable.
+
+    The host's crash handler writes its row without waiting for the row being written, so that one can be
+    interrupted: {"event":"state","players":[1{"event":"exception",...}, and the rest on the next line.
+    Both rows are still whole and are read; ``mended`` is a list that gets each interrupted row.
+    ``live`` leaves out a last line that is still being written."""
+    lines=text.splitlines(keepends=True)
+    rows=[];index=0
+    while index<len(lines):
+        line=lines[index];index+=1
+        if not line.strip() or (live and index==len(lines) and not line.endswith('\n')):continue
+        try:rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            found=mended_rows(line,lines[index:],live)
+            if found is None:raise
+            exceptions,row,used=found;index+=used;rows+=exceptions
+            if row is not None:
+                rows.append(row)
+                if mended is not None:mended.append(row)
     return rows
+
+
+def mended_rows(line,following,live=False):
+    """(exception rows, the row they interrupted, following lines used) of an unreadable line, or None.
+
+    The row is None when its end has not been written yet, which only a ``live`` file may have."""
+    exceptions=[];used=0;text=line.rstrip('\r\n')
+    while True:
+        at=text.find(EXCEPTION_ROW)
+        if at>=0:
+            try:row,end=json.JSONDecoder().raw_decode(text,at)
+            except ValueError:return None
+            if row.get('event')!='exception':return None
+            exceptions.append(row);text=text[:at]+text[end:]
+            continue
+        try:row=json.loads(text)
+        except ValueError:row=None
+        if exceptions and isinstance(row,dict)and'event'in row:return exceptions,row,used
+        # Each exception row ends one line, so it can move the rest of the row by one line only.
+        if used==len(exceptions):return None
+        if used==len(following):return (exceptions,None,used)if live else None
+        if live and used+1==len(following)and not following[used].endswith('\n'):return exceptions,None,used+1
+        text+=following[used].rstrip('\r\n');used+=1
 
 
 def read_marker(path,timeout=5):
@@ -82,13 +121,13 @@ def match_importance_receipt(rows, scenario):
 
 
 def inspect_saved_run(directory,run,scenario=None):
-    log=directory/run['log']
-    if not run.get('startup_receipt'):return inspect_log(log)
+    log=directory/run['log'];text=match_files.read_text(directory,run['log'])
+    if not run.get('startup_receipt'):return inspect_log(log,rows=[json.loads(line)for line in text.splitlines()if line])
     path=(directory/run['startup_receipt']).resolve()
     if directory.resolve()not in path.parents or sha(path)!=run['startup_receipt_sha256']:
         raise ValueError('复用宿主启动回执已改变，无法接续此实验')
     receipt=json.loads(path.read_text(encoding='utf8'))
-    rows=merged_rows(receipt,read_rows(log))
+    rows=merged_rows(receipt,parse_rows(text))
     if scenario is not None:
         execution_receipts(rows,scenario)
         match_importance_receipt(rows, scenario)
@@ -159,12 +198,16 @@ class EngineSessions:
     Older hosts get a fixed list of matches each.
     """
     ahead=6  # the most matches a fed engine holds behind the one it plays
+    ahead_shared=2  # the same while several experiments may play, so that a worker can change hands soon
 
     def __init__(self,runner,details,telemetry,limit=None):
         self.runner,self.details,self.telemetry,self.limit=runner,details,telemetry,limit
         self.fed=limit is not None
         self.messages=queue.Queue(maxsize=6)
-        self.startup_slot=threading.BoundedSemaphore(max(1,min(runner.startup_workers,(os.cpu_count()or 2)//4)))
+        # With other experiments beside this one the workers are shared, and each engine takes one first.
+        self.slots=runner.slots;self.leaving=set();self.idle_since={};self.unplayed=0
+        most=max(1,min(runner.startup_workers,(os.cpu_count()or 2)//4))
+        self.startup_slot=self.slots.share.starts(most)if self.slots else threading.BoundedSemaphore(most)
         self.waiting=deque();self.changed=threading.Condition();self.closing=False;self.threads=[];self.paths={}
 
     def add(self,tasks):
@@ -189,10 +232,42 @@ class EngineSessions:
         try:
             while not self.over()and not self.runner.stop.is_set():
                 if self.next_match()is None:self.rest()
-                else:self.launch([],None)
+                elif self.take_slot():
+                    try:self.launch([],None)
+                    finally:self.give_slot()
         except BaseException as error:
             # Unreported, its match would be missing and the run would wait for it for ever.
             self.publish(('error',error))
+
+    def demand(self):
+        """How many engines this experiment has a use for now."""
+        if not self.fed:return self.unplayed
+        rested=time.monotonic()-self.slots.share.patience
+        idle=sum(since<rested for since in list(self.idle_since.values()))
+        held=self.slots.used-self.slots.leaving
+        return held-idle+min(len(self.waiting),self.slots.limit-held)
+
+    def take_slot(self):
+        """True when this engine may run. Otherwise waits a moment: other experiments have the workers."""
+        if self.slots is None or self.slots.take():return True
+        self.runner.stop.wait(.05)
+        return False
+
+    def give_slot(self):
+        if self.slots is None:return
+        lane=threading.get_ident();leaving=lane in self.leaving
+        self.leaving.discard(lane);self.slots.give(leaving)
+
+    def gives_way(self,held):
+        """True if this engine takes no further match because another experiment is owed its worker.
+
+        The engines first play what they hold. The first one without a match closes.
+        """
+        if self.slots is None:return False
+        if threading.get_ident()in self.leaving:return True
+        if not self.slots.excess():return False
+        if held==0 and self.slots.claim():self.leaving.add(threading.get_ident());return True
+        return held>0
 
     def over(self):
         """No match can still come for this engine."""
@@ -217,11 +292,12 @@ class EngineSessions:
         """
         given=False
         if not pipe.connected and not pipe.connect(process.pid):return given
-        while len(chunk)<self.limit and not self.runner.stop.is_set():
+        ahead=self.ahead_shared if self.slots and self.slots.share.several else self.ahead
+        while len(chunk)<self.limit and not self.runner.stop.is_set()and not self.gives_way(len(chunk)-done):
             with self.changed:
                 held=len(chunk)-done
                 enough=(2*held-1)*self.runner.workers
-                if not(self.waiting and(held==0 or held<=self.ahead and len(self.waiting)>=enough)):break
+                if not(self.waiting and(held==0 or held<=ahead and len(self.waiting)>=enough)):break
                 task=self.waiting.popleft()
             chunk.append(task);prepare(task);lines='\n'.join(self.manifest_fields(task))+'\n'
             # The file is the record that ties each finished match to its input; a resumed run reads it.
@@ -240,12 +316,12 @@ class EngineSessions:
 
     def manifest_fields(self,task):
         path=Path(task['path'])
-        if path.exists():
+        if match_files.exists(path.parent,path.name):
             # Only an explicitly resumed batch can reach an existing
             # path. Keep cancelled/failed attempts and their seeds.
             for attempt in range(1,10000):
                 other=path.with_name(path.stem+f'.resume{attempt}'+path.suffix)
-                if not other.exists()and not Path(str(other)+'.worker_done').exists():break
+                if not match_files.exists(path.parent,other.name)and not match_files.exists(path.parent,other.name+'.worker_done'):break
             else:raise ValueError('过多已有尝试记录，须检查现场')
             task['path']=other
         path=Path(task['path']);path.parent.mkdir(parents=True,exist_ok=True)
@@ -260,13 +336,19 @@ class EngineSessions:
             except queue.Full:pass
 
     def session(self,chunk):
-        # A replay gets a new file beside the damaged one, which stays as it is.
-        paths={id(task):task['path']for task in chunk}
-        while chunk:
-            damaged=[]
-            self.launch(chunk,damaged)
-            for task in damaged:task['path']=paths[id(task)]
-            chunk=damaged
+        while not self.take_slot():
+            if self.runner.stop.is_set():return
+        try:
+            # A replay gets a new file beside the damaged one, which stays as it is.
+            paths={id(task):task['path']for task in chunk}
+            while chunk:
+                damaged=[]
+                self.launch(chunk,damaged)
+                for task in damaged:task['path']=paths[id(task)]
+                chunk=damaged
+        finally:
+            with self.changed:self.unplayed-=1
+            self.give_slot()
 
     def launch(self,chunk,damaged):
         runner=self.runner;delay=runner.start_backoff
@@ -294,7 +376,7 @@ class EngineSessions:
         for task in chunk:fields.extend(self.manifest_fields(task))
         manifest.write_text('\n'.join(fields)+'\n',encoding='utf8',newline='\n')
         cancellation=MatchCancellation();process=pipe=None;key=folder.name;completed=0;receipt=None;failure=None
-        cancel_started=None;starting=False;slow_start=False;ended=False;forced=False;checked_space=64
+        cancel_started=None;starting=False;slow_start=False;ended=False;mended=[];forced=False;checked_space=64
         try:
             if self.fed:pipe=ManifestPipe('\n'.join(fields)+'\n')
             env=os.environ.copy()
@@ -334,7 +416,7 @@ class EngineSessions:
                     # The engine need not wait for its next match while this one is read.
                     if pipe and not ended:self.feed(pipe,process,manifest,chunk,completed+1)
                     task=chunk[completed];path=Path(task['path']);unreadable=None
-                    try:rows=read_rows(path)
+                    try:rows=read_rows(path,mended=mended)
                     except ValueError as error:unreadable=error;rows=readable_rows(path)
                     ack=read_marker(Path(str(path)+'.worker_done'))
                     if not(ack['released']and ack['exit_code']==0 and ack['index']==completed+1):raise ValueError('原生逐场释放标记无效')
@@ -364,7 +446,9 @@ class EngineSessions:
                     break
                 now=time.perf_counter()
                 idle=pipe is not None and completed==len(chunk)
-                if idle and not ended and (runner.stop.is_set()or self.over()or len(chunk)==self.limit):
+                if idle:self.idle_since.setdefault(key,time.monotonic())
+                else:self.idle_since.pop(key,None)
+                if idle and not ended and (runner.stop.is_set()or self.over()or len(chunk)==self.limit or threading.get_ident()in self.leaving):
                     # The engine finds the end of its manifest and closes.
                     ended=True;last_progress=now;pipe.close()
                 if idle:
@@ -387,19 +471,18 @@ class EngineSessions:
                 if waiting:self.rest()
                 else:time.sleep(.02)
             output=process.communicate()[0].decode(errors='replace')
-            final=read_rows(startup,live=True)if startup.exists()else[]
+            final=read_rows(startup,live=True,mended=mended)if startup.exists()else[]
             cleanup=next((r for r in final if r['event']=='steam_session_cleanup'),None)
-            if not failure and process.returncode == 82:
-                if any(row.get('event')=='native_debug_text' and
-                       'did not locate a running instance of Steam' in row.get('text','') for row in final):
-                    failure = '比赛引擎未连接到 Steam。请在同一 Windows 用户下启动 Steam，登录拥有 FM27 的账号，再继续未完成场次。'
-                elif any(row.get('event')=='activation_still_pending' for row in final):
-                    failure = '原版引擎激活超时。已完成场次已保留，可继续未完成场次。'
-                    slow_start = not chunk if pipe else completed==0
+            blocked=None if failure else activation_failure(process.returncode,final)
+            if blocked:
+                failure=blocked[1]+'已完成场次已保留，可继续未完成场次。'
+                # Only a platform that had not answered yet can answer a second start.
+                slow_start=blocked[0]=='pending'and(not chunk if pipe else completed==0)
             record={'returncode':process.returncode,'completed':completed,'expected':len(chunk),'failure':failure,
                     'stdout':output,'wall_seconds':time.perf_counter()-began,'manifest_sha256':sha(manifest),
                     'steam_session_cleanup':cleanup,'session_log':str(startup.relative_to(root))}
             if forced:record['forced_stop']=True
+            if mended:record['repaired_lines']=len(mended)
             again=slow_start and may_retry and not runner.stop.is_set()
             if again:record['start_retried']=True
             save(folder/'lifetime.json',record)
@@ -436,6 +519,7 @@ class EngineSessions:
         finally:
             if starting:self.startup_slot.release()
             if pipe:pipe.close()
+            self.idle_since.pop(key,None)
             with runner.lock:runner.processes.pop(key,None);runner.cancellations.pop(key,None);runner.active.pop(key,None)
             cancellation.close()
             if process is not None:
@@ -466,7 +550,7 @@ class DesktopWarmRunner(BatchRunner):
         self.start_retries=0
         self.replays={}
         self._abort=False
-        self.holding=False;self._engines=None
+        self.holding=False;self._engines=self._lists=None
         self.host_sha256=sha(self.host)
         if self.host_sha256 not in self._capabilities_cache:
             result=subprocess.run([str(self.host),'--worker-capabilities'],
@@ -484,6 +568,10 @@ class DesktopWarmRunner(BatchRunner):
         self.feeds=(os.name=='nt'and self.counted_sessions and
             self.capabilities.get('event_telemetry_version')==fm27_event_telemetry.VERSION)
 
+
+    def wanted(self):
+        engines=self._engines or self._lists
+        return engines.demand()if engines else 0
 
     def session_size(self, lanes, execution):
         if self.counted_sessions:return min(max(map(len,lanes)),self.capabilities['max_jobs'])
@@ -562,14 +650,15 @@ class DesktopWarmRunner(BatchRunner):
         finished={}
         for task in tasks:
             path=Path(task['path'])
-            if Path(str(path)+'.worker_done').is_file()and path.is_file():finished[str(path.resolve())]=task
+            if match_files.exists(path.parent,path.name+'.worker_done')and match_files.exists(path.parent,path.name):finished[str(path.resolve())]=task
         if not finished:return tasks
         for task in finished.values():prepare(task)
         adopted=set()
-        for manifest in sorted((Path(tasks[0]['path']).parent/'worker_sessions').glob('*/manifest.txt')):
-            startup=manifest.with_name('startup_receipt.json')
+        root=Path(tasks[0]['path']).parent
+        for manifest in match_files.manifests(root):
+            startup=(root/manifest).with_name('startup_receipt.json')
             try:
-                fields=manifest.read_text(encoding='utf8').splitlines()
+                fields=match_files.read_text(root,manifest).splitlines()
                 if fields[0]!='FM27DW2'or not startup.is_file():continue
                 receipt=json.loads(startup.read_text(encoding='utf8'))
                 if receipt['host_sha256']!=self.host_sha256 or receipt['dll_sha256']!=os.environ.get('FM27_EXPECTED_DLL_SHA256',receipt['dll_sha256']):continue
@@ -584,9 +673,10 @@ class DesktopWarmRunner(BatchRunner):
                 if fixture!=str(Path(task.get('fixture')or self.root/'fm27_native/fixtures/match.pkm').resolve())and not self.same_fixture(fixture,task):continue
                 path=Path(output);now=time.perf_counter()
                 try:
-                    ack=read_marker(Path(output+'.worker_done'))
+                    marker=Path(output+'.worker_done')
+                    ack=read_marker(marker)if marker.is_file()else json.loads(match_files.read_text(root,marker.name))
                     if not(ack['released']and ack['exit_code']==0 and ack['index']==index+1 and ack['pid']==receipt['worker_pid']):continue
-                    run=self.postprocess(task,read_rows(path),receipt,path,ack,now,now)
+                    run=self.postprocess(task,parse_rows(match_files.read_text(root,path.name)),receipt,path,ack,now,now)
                 except (OSError,ValueError,KeyError,StopIteration,TypeError):continue
                 run.update(elapsed_scope='recovered_from_disk',recovered_from_disk=True)
                 on_result(run);adopted.add(output);on_progress([])
@@ -634,8 +724,9 @@ class DesktopWarmRunner(BatchRunner):
         # New hosts reset per-match execution state; old hosts retain isolation.
         session_size=(1 if single else
                       self.session_size(lanes,any('experimental_execution'in task['scenario']for task in tasks)))
+        if self.slots and self.slots.share.several:session_size=min(session_size,self.jobs_per_session)
         chunks=[lane[offset:offset+session_size]for offset in range(0,max(map(len,lanes)),session_size)for lane in lanes if lane[offset:offset+session_size]]
-        engines=EngineSessions(self,details,has_telemetry)
+        engines=self._lists=EngineSessions(self,details,has_telemetry);engines.unplayed=len(chunks)
         with ThreadPoolExecutor(max_workers=self.workers,thread_name_prefix='fm27-desktop-session')as native:
             sessions=[native.submit(engines.session,chunk)for chunk in chunks]
             try:

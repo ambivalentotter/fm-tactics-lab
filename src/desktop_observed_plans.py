@@ -27,7 +27,7 @@ def register(lib,key,capture,side,date,source_sha256):
     if len(actors)<11 or len(set(actors))!=len(actors) or any(owners.get(str(u))!=club for u in actors):
         raise ValueError('采集球员身份未全部关联到当前球队')
     plan={k:copy.deepcopy(original['tactic'][k]) for k in ('team_bits','mentality','mapping','phases')}
-    trial=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(trial,plan)
+    trial=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(trial,plan,theirs=True)
     desktop_static_plans.roster(lib,key,club,trial,actors)
     scenario=copy.deepcopy(lib.app.DEFAULT);scenario['teams'][1]=trial;lib.app.validate_scenario(scenario)
     other=next(t for t in capture_data['teams'] if t['side']!=side)
@@ -65,7 +65,7 @@ def team(lib,key,candidate,own_team):
     if not re.fullmatch('observed:[0-9a-f]{64}',candidate):raise ValueError('无效实用方案标识')
     row=next((r for r in records(lib,key)if r['capture_sha256']==candidate.split(':')[1]),None)
     if row is None:raise ValueError('实用方案不属于当前存档')
-    result=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(result,row['plan'])
+    result=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(result,row['plan'],theirs=True)
     desktop_static_plans.roster(lib,key,row['club_uid'],result,row['preferred_uids'])
     data=read(lib.folder(key)/'dataset.json');club=next(c for c in data['clubs']if c['uid']==row['club_uid'])
     result.update(name=club.get('short_name')or club['name'],tactic_name='实用采集方案 '+row['date'])

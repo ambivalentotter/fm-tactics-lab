@@ -14,8 +14,9 @@ function setup(){
   ...Array.from({length:10},(_,i)=>player(base+1+i,[1,...Array(14).fill(9)])),
   player(base+11,[17,...Array(14).fill(2)]),player(base+12,[1,...Array(14).fill(5)])]});
  const defaults={teams:[team(100),team(200)]};
- const c=vm.createContext({state:structuredClone(defaults),defaults,side:0,reference:null,saveMode:'free',
-  clone:structuredClone,save(){},render(){},toast(text){c.message=text;},storeComparisonReference(){},
+ const c=vm.createContext({opponents:[],kept:null,runPlan:()=>({opponents:c.opponents}),comparesSetups:()=>!!c.kept,keptSetups:{get free(){return c.kept;}},
+  storeKeptSetup(){c.stored=true;},state:structuredClone(defaults),defaults,side:0,saveMode:'free',
+  clone:structuredClone,save(){},render(){},toast(text){c.message=text;},
   sideName:s=>s?'客队':'主队',syncMatchFromSquad(){},document:{},
   catalog:{attributes:[],positions:[]},$:()=>({checked:false}),playersView(){},bind(){},team:()=>c.state.teams[c.side]});
  vm.runInContext(read('team-bulk.js'),c);
@@ -43,9 +44,13 @@ test('only outfield starters with goalkeeper familiarity are reported and fixed'
  assert.equal(c.keeperFamiliarityStarters([c.state]).length,0);
  for(const s of [0,1])c.state.teams[s].players.forEach(p=>{p.attributes[0]=20;});
  assert.equal(c.keeperFamiliarityStarters([c.state]).length,20);
- c.state.away_tactic_pool={enabled:true,entries:[]};
+ c.opponents=[{}];
  assert.equal(c.keeperFamiliarityStarters([c.state]).length,10);
- delete c.state.away_tactic_pool;c.fixKeeperFamiliarity();
+ c.opponents=[];c.fixKeeperFamiliarity();
  assert.equal(c.keeperFamiliarityStarters([c.state]).length,0);
  assert.equal(c.state.teams[0].players[0].attributes[0],20);
+ // The kept setup of an A/B run is checked and corrected too.
+ c.kept={scenario:structuredClone(c.defaults)};c.kept.scenario.teams[0].players[3].attributes[0]=20;
+ assert.equal(c.keeperFamiliarityStarters(c.boardAndA()).length,1);c.fixKeeperFamiliarity();
+ assert.equal(c.keeperFamiliarityStarters(c.boardAndA()).length,0);assert.equal(c.stored,true);
 });

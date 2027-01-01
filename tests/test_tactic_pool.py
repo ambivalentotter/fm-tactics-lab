@@ -16,12 +16,10 @@ def cell(position='GK',role='Goalkeeper',duty='0'):
 TACTIC_POSITIONS=['GK','DR','DCR','DCL','DL','DMC','MCR','MCL','AMR','AML','ST']
 
 
-def tactic(name='测试战术',mentality=3,extra='0',plan=True):
-    value={'tactic_name':name,'mentality':mentality,'instructions':{'1':2,'2':1},
+def tactic(name='测试战术',mentality=3,extra='0'):
+    return {'tactic_name':name,'mentality':mentality,'instructions':{'1':2,'2':1},
         'native_extra_team_bits':extra,
         'phases':[[cell(position)for position in TACTIC_POSITIONS]for _ in range(2)]}
-    if plan:value['native_source_plan']={'value':{'phases':[],'instructions':{}},'signature':'a'*64}
-    return value
 
 
 def team(name='球队'):
@@ -29,12 +27,11 @@ def team(name='球队'):
         'native_extra_team_bits':'4','phases':[[cell()for _ in range(11)],[cell()for _ in range(11)]],
         'lineup':list(range(11)),
         'players':[{'name':f'球员{index}','native_id':index,'attributes':[10]*69}for index in range(16)],
-        'squad':[{'source_uid':index,'attributes':[7]*69}for index in range(2)],
-        'native_source_plan':{'value':{'phases':[],'instructions':{}},'signature':'b'*64}}
+        'squad':[{'source_uid':index,'attributes':[7]*69}for index in range(2)]}
 
 
-def entry(name='战术一',weight=1,plan=True):
-    return {'name':name,'weight':weight,'tactic':tactic(name,plan=plan)}
+def entry(name='战术一',weight=1):
+    return {'name':name,'weight':weight,'tactic':tactic(name)}
 
 
 def pool(entries=None,enabled=True):
@@ -117,11 +114,10 @@ class NormalizeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pools.normalize({'entries':[{'name':'a','weight':1,'tactic':{**tactic(),'phases':[[broken]+[cell()for _ in range(10)],[cell()for _ in range(11)]]}}]})
 
-    def test_rejects_invalid_source_plan(self):
-        for plan in [{'value':{}},{'value':{},'signature':'x'},{'value':{},'signature':'a'*63},[],'x']:
-            value={**tactic(),'native_source_plan':plan}
-            with self.assertRaises(ValueError):
-                pools.normalize({'entries':[{'name':'a','weight':1,'tactic':value}]})
+    def test_the_stamp_of_an_earlier_version_is_dropped_whatever_it_holds(self):
+        for stamp in [{'value':{'phases':[],'instructions':{}},'signature':'a'*64},{'value':{}},[],'x',None]:
+            entries=pools.normalize({'entries':[{'name':'a','weight':1,'tactic':{**tactic(),'native_source_plan':stamp}}]})['entries']
+            self.assertEqual(entries[0]['tactic'],tactic())
 
     def test_canonicalizes_and_copies_input(self):
         source={'enabled':False,'entries':[{'name':'  战术一  ','weight':2,
@@ -209,13 +205,10 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(value['tactic']['instructions'],source['instructions'])
         self.assertEqual(value['tactic']['native_extra_team_bits'],source['native_extra_team_bits'])
         self.assertEqual(value['tactic']['phases'],source['phases'])
-        self.assertEqual(value['tactic']['native_source_plan'],source['native_source_plan'])
-        value['tactic']['native_source_plan']['signature']='c'*64
-        self.assertEqual(source['native_source_plan']['signature'],'b'*64)
         self.assertEqual(len(pools.normalize({'entries':[value]})['entries']),1)
 
-    def test_entry_from_team_name_overrides_and_omits_source_plan(self):
-        source=team('客队乙');source.pop('native_source_plan')
+    def test_entry_from_team_name_overrides_and_omits_an_old_stamp(self):
+        source={**team('客队乙'),'native_source_plan':{'value':{},'signature':'b'*64}}
         value=pools.entry_from_team(source,'自定义名称')
         self.assertEqual(value['name'],'自定义名称')
         self.assertNotIn('native_source_plan',value['tactic'])
@@ -235,14 +228,12 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(target['instructions'],{'1':2,'2':1})
         self.assertEqual(target['native_extra_team_bits'],'0')
         self.assertEqual(target['phases'],source['tactic']['phases'])
-        self.assertEqual(target['native_source_plan'],source['tactic']['native_source_plan'])
         self.assertEqual(target['players'],before['players'])
         self.assertEqual(target['squad'],before['squad'])
 
-    def test_apply_removes_stale_source_plan_when_entry_has_none(self):
-        target=team('客队')
-        self.assertIn('native_source_plan',target)
-        pools.apply(target,entry('无来源',plan=False))
+    def test_apply_removes_an_old_stamp(self):
+        target={**team('客队'),'native_source_plan':{'value':{},'signature':'b'*64}}
+        pools.apply(target,entry('无来源'))
         self.assertNotIn('native_source_plan',target)
 
 

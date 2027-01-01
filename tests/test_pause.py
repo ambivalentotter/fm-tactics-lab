@@ -1,6 +1,7 @@
 """Pause: the cancel path under another name. Finished matches are kept, the rest are played on resuming."""
 import json
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +13,6 @@ from test_history import HistoryCase, match, without_private
 class PauseCase(HistoryCase):
     def setUp(self):
         super().setUp()
-        app.WORKER['job'] = None
         self.stops, self.played = {}, []
         test = self
 
@@ -73,6 +73,27 @@ class PauseTests(PauseCase):
         self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
         self.assertTrue(100 <= job['elapsed_seconds'] < 110)
 
+    def test_other_answers_come_while_the_saved_inputs_are_checked(self):
+        job = self.begin()
+        self.stops[2] = ['/api/pause']
+        self.work()
+        original, seen = app.saved_inputs, []
+
+        def slow(*args):
+            answers = [threading.Thread(target=lambda: seen.append(self.get('/api/jobs?brief=1')[0]['status']))]
+            if not seen:  # a second click meanwhile is the one that counts
+                answers.append(threading.Thread(target=lambda: seen.append(bool(self.resume()))))
+            for answer in answers:
+                answer.start()
+                answer.join(20)
+                self.assertFalse(answer.is_alive())
+            return original(*args)
+        with patch.object(app, 'saved_inputs', slow):
+            self.assertIn('已在队列中', self.resume(400)['error'])
+        self.assertEqual((seen, len(self.submitted), job['status']), (['paused', 'paused', True], 1, 'queued'))
+        self.work()
+        self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
+
     def test_cancel_wins_over_pause(self):
         for order in (['/api/pause', '/api/cancel'], ['/api/cancel', '/api/pause']):
             job = self.begin()
@@ -87,6 +108,20 @@ class PauseTests(PauseCase):
         self.assertTrue(self.post('/api/cancel', {'id': self.id})['accepted'])
         self.start()
         self.assertEqual(app.JOBS[self.id]['status'], 'cancelled')
+
+    def test_a_stop_does_not_wait_for_the_choice_of_the_next_round(self):
+        chosen, job = threading.Event(), {'stage': 'round 1'}
+        runner = app.DesktopWarmRunner()
+        with patch.object(app.tactical_analysis, 'automatic_table', side_effect=lambda *a: chosen.wait(30) and {'needs': []}):
+            threading.Timer(1.5, runner.cancel).start()
+            began = time.monotonic()
+            self.assertIsNone(app.decide_next(job, runner, [], {}))
+            self.assertLess(time.monotonic() - began, 10)
+            self.assertEqual(job['stage'], 'round 1')
+            chosen.set()
+            self.assertEqual(app.decide_next(job, runner, [], {}), {'needs': []})
+        with patch.object(app.tactical_analysis, 'automatic_table', side_effect=ValueError('no')), self.assertRaises(ValueError):
+            app.decide_next(job, runner, [], {})
 
     def test_a_stop_at_the_last_match_leaves_it_complete(self):
         for path in ('/api/pause', '/api/cancel'):
@@ -129,7 +164,7 @@ class PauseTests(PauseCase):
         with patch.object(app, 'check_finished_runs', checking):
             self.work()
         self.assertEqual((job['status'], job['completed']), ('paused', 2))
-        self.assertIsNone(app.WORKER['job'])
+        self.assertNotIn('_picked', job)
         self.resume()
         self.work()
         self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
@@ -161,7 +196,7 @@ class PauseTests(PauseCase):
 
     def test_pause_is_offered_only_where_resume_works(self):
         job = self.begin()
-        job['initial_state_policy'] = {'id': 'save-player-state-v1'}
+        job['initial_state_policy'] = {'id': 'controlled-start-v2'}
         self.stops[1] = ['/api/pause']
         self.work()
         self.assertEqual((job['status'], job['pausable']), ('complete', False))
@@ -171,11 +206,11 @@ class PauseTests(PauseCase):
         self.stops[1] = ['/api/pause']
         self.work()
         job['_runner'] = object()
-        self.assertEqual(self.resume(409)['error'], '已有比赛运行中')
+        self.assertEqual(self.resume(400)['error'], '该实验正在运行或已在队列中')
         del job['_runner']
         other = {**without_private(job), 'id': 'other', 'status': 'running', '_dir': job['_dir']}
         app.JOBS['other'] = other
-        self.assertEqual(self.resume(409)['error'], '已有比赛运行中')
+        self.resume()  # another experiment is no reason to refuse: this one waits
 
     def test_pausing_between_the_rounds_of_an_automatic_plan(self):
         """The plan is asked again after every round; a pause while it decides starts no further round."""

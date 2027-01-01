@@ -1,14 +1,15 @@
 'use strict';
 const teamBulkValues = [15, 15], teamBulkUndo = [null, null];
 const teamBulkPositions = [7, 7], teamBulkPositionValues = [15, 15];
+let teamBulkOpen = false;
 const teamBulkPersonality = ['professionalism','loyalty','sportsmanship','temperament','pressure','ambition','adaptability'];
 const teamBulkPositionOptions = () => catalog.attributes.filter(a=>a.position&&a.name!=='UnusedSweeper');
 
 const teamBulkPlayersPrevious = playersView;
 playersView = function(){
  if(teamBulkUndo[side] && teamBulkUndo[side].owner!==team())teamBulkUndo[side]=null;
- const controls = `<section class="team-bulk-controls" aria-label="本队全员批量编辑"><div><h3>${esc(team().name)} · 全员批量编辑</h3><p class="tiny muted">应用于全队，包括替补。</p></div><div class="team-bulk-actions"><label class="field"><span>全属性显示值（1–20）</span><input id="team-all-attributes-value" type="number" min="1" max="20" step="0.2" value="${teamBulkValues[side]}" aria-label="本队全属性目标值"></label><button id="team-all-attributes" class="button">全员全属性设为指定值</button></div><div class="team-bulk-actions"><button id="team-familiarity" class="button">设好本队全部位置熟练度</button>${editableTeamSides().length>1?`<button id="team-familiarity-both" class="button">设好两队全部位置熟练度</button>`:''}<span class="tiny muted">外场球员：所有外场位置 20，门将 1。门将：门将 20，其他位置 1。</span></div><div class="team-bulk-actions"><label class="field"><span>要修改熟练度的位置</span>${select(teamBulkPositionOptions().map(a=>({id:a.id,label:a.label+' · '+a.name})),teamBulkPositions[side],'id="team-position" aria-label="熟练度目标位置"')}</label><label class="field"><span>位置熟练度（0–20 整数）</span><input id="team-position-value" type="number" min="0" max="20" step="1" value="${teamBulkPositionValues[side]}" aria-label="位置熟练度目标值"></label><button id="team-position-apply" class="button">设置该位置熟练度</button><button id="team-bulk-undo" class="button ghost" ${teamBulkUndo[side]?'':'disabled'}>撤销本队上次批量修改</button></div><p class="tiny muted">CA 不会改变。</p></section>`;
- return teamBulkPlayersPrevious().replace('<div class="player-summary">', controls+'<div class="player-summary">');
+ const controls = `<details class="team-bulk-controls" ${teamBulkOpen?'open':''}><summary>批量编辑</summary>${attributeBulkRow()}<p class="tiny muted">以下应用于全队，包括替补。</p><div class="team-bulk-actions"><label class="field"><span>全属性显示值（1–20）</span><input id="team-all-attributes-value" type="number" min="1" max="20" step="0.2" value="${teamBulkValues[side]}" aria-label="本队全属性目标值"></label><button id="team-all-attributes" class="button">全员全属性设为指定值</button></div><div class="team-bulk-actions"><label class="field"><span>要修改熟练度的位置</span>${select(teamBulkPositionOptions().map(a=>({id:a.id,label:a.label+' · '+a.name})),teamBulkPositions[side],'id="team-position" aria-label="熟练度目标位置"')}</label><label class="field"><span>位置熟练度（0–20 整数）</span><input id="team-position-value" type="number" min="0" max="20" step="1" value="${teamBulkPositionValues[side]}" aria-label="位置熟练度目标值"></label><button id="team-position-apply" class="button">设置该位置熟练度</button><button id="team-bulk-undo" class="button ghost" ${teamBulkUndo[side]?'':'disabled'}>撤销本队上次批量修改</button></div><div class="team-bulk-actions"><button id="team-familiarity" class="button">设好本队全部位置熟练度</button>${editableTeamSides().length>1?`<button id="team-familiarity-both" class="button">设好两队全部位置熟练度</button>`:''}</div><p class="tiny muted">全部位置：外场球员所有外场位置 20，门将 1；门将的门将位置 20，其他位置 1。CA 不会改变。</p></details>`;
+ return teamBulkPlayersPrevious().replace('<p class="small-note">', note=>controls+note);
 };
 
 function teamBulkRoster(t){if(t.squad&&typeof syncSquadFromMatch==='function')syncSquadFromMatch(t);return t.squad||t.players;}
@@ -44,21 +45,22 @@ function setTeamFamiliarity(sides){
 }
 
 // Goalkeeper familiarity makes an outfield player far worse.
-function keeperFamiliarityStarters(scenarios){
+function keeperFamiliarityStarters(scenarios,mixed=runPlan().opponents.length>0){
  const found=new Set();
- // Opponents of a mix get automatic players when the run starts.
- const mixed=scenarios[0].away_tactic_pool?.enabled;
+ // Opponents from the tactic list get automatic players when the run starts.
  for(const scenario of scenarios)scenario.teams.slice(0,mixed?1:2).forEach(t=>{
   t.lineup.slice(1).forEach(i=>{if(t.players[i].attributes[0]>=10)found.add(t.players[i]);});
  });
  return [...found];
 }
+function boardAndA(){return [state,...(saveMode!=='save'&&comparesSetups()?[{teams:[keptSetups.free.scenario.teams[0]]}]:[])];}
 function fixKeeperFamiliarity(){
- for(const p of keeperFamiliarityStarters([state,...(reference?[reference]:[])]))p.attributes[0]=1;
- save();if(reference)storeComparisonReference();
+ for(const p of keeperFamiliarityStarters(boardAndA()))p.attributes[0]=1;
+ save();
+ if(comparesSetups())try{storeKeptSetup(saveMode,keptSetups[saveMode]);}catch(_){}
 }
 function confirmKeeperFamiliarity(){
- const count=keeperFamiliarityStarters([state,...($('#compare').checked&&reference?[reference]:[])]).length;
+ const count=keeperFamiliarityStarters(boardAndA()).length;
  if(saveMode==='save'||!count)return Promise.resolve(true);
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog');dialog.className='save-dialog keeper-familiarity-dialog';

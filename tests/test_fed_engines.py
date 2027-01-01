@@ -4,14 +4,17 @@ from pathlib import Path
 from unittest.mock import patch
 import source_path
 import desktop_warm_batch as warm
+import match_packs
 FAKE=str(Path(__file__).with_name('fake_engine.py'));POPEN=subprocess.Popen
 ABLE=dict(protocol=2,max_jobs=1000000,execution_context_reset=True,per_match_resource_release=True,event_telemetry_version=1)
 
-def alive(pid):
-    handle=ctypes.windll.kernel32.OpenProcess(0x1000,False,pid)
+def alive(pid,noted):
+    """Whether the process that was noted at this time still runs. Windows gives the number of an ended one to a later one."""
+    kernel=ctypes.windll.kernel32;handle=kernel.OpenProcess(0x1000,False,pid)
     if not handle:return False
-    code=ctypes.c_ulong();ctypes.windll.kernel32.GetExitCodeProcess(handle,ctypes.byref(code));ctypes.windll.kernel32.CloseHandle(handle)
-    return code.value==259
+    code=ctypes.c_ulong();times=[ctypes.c_ulonglong()for _ in range(4)]
+    kernel.GetExitCodeProcess(handle,ctypes.byref(code));kernel.GetProcessTimes(handle,*map(ctypes.byref,times));kernel.CloseHandle(handle)
+    return code.value==259 and times[0].value/1e7-11644473600<=noted+.1
 
 class FedEngines(unittest.TestCase):
     def setUp(self):
@@ -31,18 +34,20 @@ class FedEngines(unittest.TestCase):
     def tasks(self,seeds):
         return [dict(path=self.runs/f'{s}.jsonl',config=self.root/'c.bin',seed=s,scenario={},variant='B',event_details=False,key=str(s))for s in seeds]
     def engines(self):return [tuple(map(int,p.name.split('_')[1:]))for p in self.home.glob('started_*')]
-    def gone(self,within=0):
+    def living(self):
+        return [pid for note in self.home.glob('started_*')for pid in map(int,note.name.split('_')[1:])if alive(pid,note.stat().st_mtime)]
+    def gone(self,within=10):
         # The stand-in's second process outlives a killed first one until its sleep ends; the real host's does not.
         end=time.time()+within
-        while time.time()<end and any(alive(p)for pair in self.engines()for p in pair):time.sleep(.1)
-        self.assertEqual([p for pair in self.engines()for p in pair if alive(p)],[])
-        self.assertEqual([t.name for t in threading.enumerate()if t.name.startswith('fm27-desktop')],[])
+        threads=lambda:[t.name for t in threading.enumerate()if t.name.startswith('fm27-desktop')]
+        while time.time()<end and(self.living()or threads()):time.sleep(.1)
+        self.assertEqual((self.living(),threads()),([],[]))
 
     def test_rounds_share_their_engines_and_none_is_left(self):
         runner=self.runner();results=[]
         with runner.hold_engines():
             for seeds in (range(6),range(6,12),range(12,14)):runner.run(self.tasks(seeds),results.append)
-            self.assertEqual(len([p for pair in self.engines()for p in pair if alive(p)]),4)
+            self.assertEqual(len(self.living()),4)
         self.assertEqual(sorted(r['seed']for r in results),list(range(14)))
         self.assertEqual(len(self.engines()),2);self.gone()
 
@@ -140,6 +145,12 @@ class FedEngines(unittest.TestCase):
         self.assertEqual(sorted(r['seed']for r in results),list(range(6)));self.assertEqual(runner.replays,{'0.jsonl':1,'5.jsonl':1})
         self.assertTrue((self.runs/'0.resume1.jsonl').exists());self.gone()
 
+    def test_a_match_with_only_a_split_line_is_counted_as_it_is(self):
+        runner=self.runner();results=[];(self.home/'split_1').write_text('')
+        with runner.hold_engines():runner.run(self.tasks(range(3)),results.append)
+        self.assertEqual(sorted(r['seed']for r in results),[0,1,2]);self.assertEqual(runner.replays,{})
+        self.assertEqual(sum(d.get('repaired_lines',0)for d in runner.session_diagnostics),1);self.gone()
+
     def test_slow_starts_are_repeated_and_a_refusing_engine_fails(self):
         (self.home/'slow_starts').write_text('2');runner=self.runner(workers=1);results=[]
         runner.run(self.tasks(range(3)),results.append)
@@ -198,6 +209,19 @@ class FedEngines(unittest.TestCase):
         again=self.runner();seen=[];tasks=self.tasks(range(9));list(map(lambda t:t.update(config=self.root/'c.bin'),tasks))
         with patch.dict(os.environ,FM27_EXPECTED_DLL_SHA256='test'):again.run(tasks,seen.append)
         self.assertEqual((len(seen),len(self.engines())),(9,2))
+
+    def test_matches_that_were_packed_but_not_recorded_are_taken_over(self):
+        def tasks():return [{**t,'path':self.runs/f"B_seed_{t['seed']}.jsonl"}for t in self.tasks(range(5))]
+        runner=self.runner();runner.run(tasks(),lambda run:None);self.gone()
+        logs={p.name:p.read_bytes()for p in self.runs.glob('*.jsonl')};self.assertEqual(match_packs.pack_experiment(self.runs),[])
+        self.assertEqual([*self.runs.glob('*.jsonl'),*self.runs.glob('*.worker_done'),*self.runs.glob('worker_sessions/*/manifest.txt')],[])
+        again=self.runner();seen=[];started=len(self.engines())
+        with patch.dict(os.environ,FM27_EXPECTED_DLL_SHA256='test'):again.run(tasks(),seen.append)
+        self.assertEqual((sorted(r['seed']for r in seen),len(self.engines())),(list(range(5)),started))
+        # A name that is packed is taken: another attempt gets a new one.
+        task=tasks()[0];fields=warm.EngineSessions(again,False,False).manifest_fields(task)
+        self.assertEqual(Path(fields[2]).name,'B_seed_0.resume1.jsonl')
+        self.assertEqual({name:match_packs.read(self.runs,name)for name in logs},logs)
 
     def bounded(self,runner,tasks,results):
         """The run in a thread, so that one that never ends fails the test instead of stopping it."""

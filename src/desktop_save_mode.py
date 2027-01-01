@@ -28,13 +28,13 @@ import desktop_observed_plans
 import desktop_real_generation
 import desktop_real_library
 import desktop_coach_presets
-import desktop_source_plans
+import desktop_legality as legality
 import desktop_game_db_names
 import desktop_locale
 import desktop_save_export
 import fm27_fmf
 import fm27_tactic_pool
-from desktop_storage import GIB, SAVE_RESERVE_BYTES, require_space
+from desktop_storage import GIB, SAVE_RESERVE_BYTES, require_space, left_over, remove_file
 from desktop_save_compat import PROFILE as READER_PROFILE
 
 
@@ -94,6 +94,10 @@ def choose_folder():
 
 
 class SaveLibrary:
+    # Two pages can wait for the same reading; each asks every two seconds at most. Short enough that
+    # a reading asked for again after the message is not answered with the old error.
+    FAILED_SECONDS=4
+
     def __init__(self, app):
         self.app = app
         self.root = app.RUNS.parent/'save_library'
@@ -107,6 +111,27 @@ class SaveLibrary:
         self._names = {}
         self.active = None
         self.importing = None
+        self.failed = {}
+
+    def busy(self):
+        """Whether a reading, a generation of tactics or their preparation is running."""
+        return bool(self.active or self.real_active or self.real_generation_lock.locked())
+
+    def fail(self, progress, state):
+        """Keep the error of a reading until a page has asked for it; on disk nothing is left to block another one."""
+        self.failed[progress]=(state,None)
+        try:progress.unlink(missing_ok=True)
+        except OSError:pass
+
+    def failure(self, progress):
+        """The error, however late it is asked for, and for FAILED_SECONDS more for other pages. Then a request starts again."""
+        state,shown=self.failed.get(progress,(None,None))
+        if state is None:return None
+        if shown is None:self.failed[progress]=(state,time.monotonic())
+        elif time.monotonic()-shown>=self.FAILED_SECONDS:
+            self.failed.pop(progress,None)
+            return None
+        return state
 
     def folder(self, key):
         if not isinstance(key, str) or not re.fullmatch('[0-9a-f]{16}', key):
@@ -392,13 +417,8 @@ class SaveLibrary:
         report=self._league_report(folder,league)
         if report is not None:return {'status':'complete','report':report}
         progress=folder/f'league_progress_{self._league_token(league)}.json'
-        if progress.exists():
-            try:state=read(progress)
-            except (OSError,ValueError):state={}
-            if state.get('status')=='error':
-                try:progress.unlink()
-                except OSError:pass
-                return {'status':'error','stage':state.get('stage')or'联赛战术读取失败'}
+        failed=self.failure(progress)
+        if failed:return failed
         with self.lock:
             if self.active:
                 stage=folder/'league_presets'/self._league_token(league)/'static_coaches/progress.json'
@@ -412,7 +432,7 @@ class SaveLibrary:
                     self.build_league_report(key,league)
                     self.write(progress,{'status':'complete'})
                 except Exception as error:
-                    self.write(progress,{'status':'error','stage':str(error)})
+                    self.fail(progress,{'status':'error','stage':str(error)or'联赛战术读取失败'})
                 finally:
                     with self.lock:self.active=None
             self.pool.submit(scan)
@@ -523,11 +543,11 @@ class SaveLibrary:
         if state.get('status')=='reading':return state
         if active:return {'status':'reading','done':state.get('done')or 0,
             'total':state.get('total')or 0,'stage':'正在生成真实AI战术'}
-        if state.get('status')=='error':return state
+        failed=self.failure(progress)
+        if failed:return failed
         library=self.real_library(key,league)
         if library is not None:return {'status':'complete',**desktop_real_library.summary(library)}
-        if state.get('status')=='complete':state={}
-        return state or {'status':'idle','total':0,'done':0}
+        return {'status':'idle','total':0,'done':0}
 
     def _real_finish(self,token,progress,state):
         """Publish a terminal state only after the generation lock is released."""
@@ -536,7 +556,8 @@ class SaveLibrary:
             if not active or active.get('token')!=token:return
             self.real_active=None
             self.real_generation_lock.release()
-            self.write(progress,state)
+            if state['status']=='error':self.fail(progress,state)
+            else:self.write(progress,state)
 
     def _real_own(self,data,entry):
         own=[m.get('club_uid')for m in data.get('managed')or []]
@@ -581,6 +602,7 @@ class SaveLibrary:
         progress=self._real_progress_path(folder,league)
         total=sum(len(venues)for venues in missing.values())
         token=secrets.token_hex(8)
+        self.failed.pop(progress,None)
         state={'status':'reading','done':0,'total':total,'stage':'正在读取教练与阵容','failures':[],'started':time.time()}
         try:
             with self.real_state_lock:
@@ -901,15 +923,12 @@ class SaveLibrary:
         if log.exists():log=folder/(name+'_'+secrets.token_hex(4)+'.jsonl')
         result = subprocess.run([str(self.app.native_host()),*args,'--output',str(log)],
             cwd=self.app.ROOT,env=env,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
-        rows=[]
-        if log.exists():
-            for line in log.read_text(encoding='utf8',errors='replace').splitlines():
-                try: rows.append(json.loads(line))
-                except ValueError: pass
+        rows=self.app.desktop_engine.readable_rows(log)
         parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),{})
         discovered=(discover_tactic_boundary and result.returncode==173 and parsed.get('accepted') and
                     not parsed.get('stream_error') and 0<parsed.get('consumed',0)<parsed.get('size',0))
         if result.returncode and not discovered:
+            self.app.desktop_engine.require_activation(result.returncode,log)
             if not log.is_file():
                 log.with_suffix('.host.log').write_bytes(result.stdout + result.stderr)
                 if result.returncode in (83, 84, 102):
@@ -1018,15 +1037,21 @@ class SaveLibrary:
         self.write(cached,parsed)
         return parsed
 
-    def apply_plan(self, team, plan):
-        app=self.app
+    def apply_plan(self, team, plan, named=False, theirs=False):
+        """Put a tactic that the game's reader took apart on a team. Refused, with every reason at once, if it breaks
+        the game's rules. named: the team's players are those who play it, so the reasons may name them.
+        theirs: the game made this tactic for a computer club, see desktop_legality.remember."""
+        app=self.app;more=[]
         bits=int.from_bytes(bytes.fromhex(plan['team_bits']),'little')
         team.update(mentality=plan['mentality'],native_extra_team_bits=str(bits&~app.TEAM_KNOWN_MASK))
         for g in app.GROUPS.values():
             values=[o['id'] for o in g['options'] if o['native_bit'] and bits>>o['native_bit']&1]
-            if len(values)>1:
-                raise ValueError('源战术含不能无损表示的同组指令')
-            team['instructions'][str(g['id'])]=values[0] if values else next(o['id'] for o in g['options'] if not o['native_bit'])
+            if len(values)>1:more.append((None,None,f'球队指令“{g["label"]}”同时有多个选项'))
+            # A few groups have no option without a bit: the source must name one of theirs.
+            values=values or [o['id'] for o in g['options'] if not o['native_bit']][:1]
+            if not values:
+                more.append((None,None,'源战术缺少球队指令：'+g['label']));values=[g['options'][0]['id']]
+            team['instructions'][str(g['id'])]=values[0]
         mapping=[i if v==255 else v for i,v in enumerate(plan['mapping'])]
         if sorted(mapping)!=list(range(11)):
             raise ValueError('源战术双阶段对应关系无效')
@@ -1036,18 +1061,18 @@ class SaveLibrary:
                 pos=next((p['id'] for p in app.POSITIONS.values() if p['mask']==r['position']),None)
                 flags=int(r['role_flags'])
                 role=next((v['id'] for v in app.ROLES.values() if v['phase']==phase and int(v['flags'])==flags&app.ROLE_MASK),None)
-                if pos is None or role is None:
-                    raise ValueError('源战术包含尚未映射的位置或角色')
                 pi=int(r['pi_flags'])
                 known=sum(1<<v for v in {o['id'] for g in app.PIS.values() for o in g['options'] if o['id']})
-                if pi&~known:
-                    raise ValueError('源战术包含尚未映射的个人指令，不静默丢弃')
-                if any(sum(bool(pi>>o['id']&1) for o in g['options'] if o['id'])>1 for g in app.PIS.values()):
-                    raise ValueError('源战术含不能无损表示的同组个人指令')
-                team['phases'][phase][i]={'position':pos,'role':role,'duty':str(flags&~app.ROLE_MASK),
+                if pi&~known:more.append((phase,i,'含有本工具不认识的个人指令'))
+                more+=[(phase,i,f'个人指令“{g["label"]}”同时有多个选项') for g in app.PIS.values()
+                       if sum(bool(pi>>o['id']&1) for o in g['options'] if o['id'])>1]
+                # An unknown place or role keeps the game's number, so that the check can name it.
+                team['phases'][phase][i]={'position':pos or str(r['position']),'role':role or str(flags&app.ROLE_MASK),'duty':str(flags&~app.ROLE_MASK),
                     'instructions':{str(g['id']):next((o['id'] for o in g['options'] if o['id'] and pi>>o['id']&1),0) for g in app.PIS.values()},
                     'target_player':r['target_player'],'target_position':r['target_position']}
-        desktop_source_plans.sign(app,team)
+        tactic=team if named else {key:team[key]for key in ('mentality','instructions','phases')}
+        legality.refuse([(legality.name_of(tactic),legality.check(app,tactic,more=more))],forms_only=theirs)
+        if theirs:legality.remember(app,tactic if named else {**tactic,'native_extra_team_bits':team['native_extra_team_bits']})
 
     def player_values(self, p):
         positions=['gk','sw','dl','dc','dr','dm','ml','mc','mr','aml','amc','amr','stc','wbl','wbr']
@@ -1154,7 +1179,7 @@ class SaveLibrary:
         scenario['teams'][side] = team
         return self.app.validate_scenario(scenario)['teams'][side]
 
-    def load_team(self, key, club, index, selected, side, scenario, substitutes=None):
+    def load_team(self, key, club, index, selected, side, scenario, substitutes=None, theirs=False):
         if index=='board':return desktop_league_testing.load_board(self,key,int(club),scenario,side,selected,substitutes)
         folder=self.folder(key);data=dataset(folder/'dataset.json')
         app=self.app
@@ -1168,7 +1193,7 @@ class SaveLibrary:
         if selected is None:
             starts=sorted((s for s in data['selections'] if s.get('club_uid')==club and s.get('team_slot')==0 and not s['substitute']),key=lambda s:s['slot'])
             automatic=copy.deepcopy(scenario['teams'][side])
-            self.apply_plan(automatic,self.parsed_plan(key,index))
+            self.apply_plan(automatic,self.parsed_plan(key,index),theirs=theirs)
             by_slot = {s['slot']: s.get('source_uid') for s in starts}
             saved_reserves = [s.get('source_uid') for s in sorted(
                 (s for s in data['selections'] if s.get('club_uid') == club
@@ -1189,7 +1214,7 @@ class SaveLibrary:
         if len(selected)!=11 or len(set(selected))!=11 or any(u not in people for u in selected):
             raise ValueError('首发必须是该队11名不同的已解析球员')
         team=scenario['teams'][side]
-        self.apply_plan(team,self.parsed_plan(key,index))
+        self.apply_plan(team,self.parsed_plan(key,index),theirs=theirs)
         setpiece_count=0
         setpiece_warnings=[]
         for kind, rows in data.get('setpieces',{}).get(str(tactic['team_id']),{}).items():
@@ -1292,10 +1317,8 @@ class SaveLibrary:
         progress=folder/f'opponent_progress_{club}.json'
         retained=self.opponent_report(path)
         if retained is not None:return {'status':'complete',**retained}
-        if progress.exists():
-            state=read(progress)
-            if state.get('status')=='error'and state.get('profile')==self.OPPONENT_PROFILE:
-                return state
+        failed=self.failure(progress)
+        if failed:return failed
         with self.lock:
             if self.active:
                 stage=folder/'coach_presets/static_coaches/progress.json'
@@ -1310,11 +1333,28 @@ class SaveLibrary:
                     self.inspect_opponents(key,club)
                     self.write(progress,{'status':'complete','profile':self.OPPONENT_PROFILE})
                 except Exception as error:
-                    self.write(progress,{'status':'error','profile':self.OPPONENT_PROFILE,'stage':str(error)})
+                    self.fail(progress,{'status':'error','stage':str(error)})
                 finally:
                     with self.lock: self.active=None
             self.pool.submit(scan)
         return {'status':'reading','stage':'正在读取教练偏好并匹配原装预设，不模拟比赛'}
+
+    def remove_leftovers(self):
+        """Remove what failed or interrupted readings left; nothing of this service may be running.
+
+        Saves, rosters, tactics and finished readings stay. Returns the files removed by kind, their bytes
+        and the files that could not be removed."""
+        removed=dict(errors=0,temporary=0,bytes=0,failed=0)
+        for folder in self.root.iterdir()if self.root.is_dir()else():
+            if not re.fullmatch('[0-9a-f]{16}',folder.name)or not folder.is_dir():continue
+            for path in[path for kind in('opponent','league','real')for path in folder.glob(kind+'_progress_*.json')]:
+                try:status=read(path).get('status')
+                except (OSError,ValueError,AttributeError):status='error'
+                if status=='error'or status=='reading'and left_over(path):remove_file(path,removed,'errors')
+            for path in[*folder.glob('*.tmp'),*(path for part in('rosters','medical','coach_presets','league_presets')for path in(folder/part).rglob('*.tmp'))]:
+                if left_over(path):remove_file(path,removed,'temporary')
+        self.failed.clear()
+        return removed
 
     def opponent_team(self, key, candidate, side, own_team):
         if str(candidate).startswith('draft:'):
@@ -1326,7 +1366,7 @@ class SaveLibrary:
                 raise ValueError('在线选秀对手方案不可用')
             tactic = data['tactics'][index]
             scenario = copy.deepcopy(self.app.DEFAULT)
-            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario)
+            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario, theirs=True)
             return result['scenario']['teams'][1]
         if str(candidate).startswith(('league-coach:','saved-club:')):
             return desktop_league_testing.opponent_team(self,key,candidate)
@@ -1359,7 +1399,7 @@ class SaveLibrary:
                 cells.append({'position':struct.unpack_from('<I',b)[0],'role_flags':str(struct.unpack_from('<Q',b,64)[0]),
                     'pi_flags':pi['flags'],'target_player':pi['target_player'],'target_position':pi['target_position']})
             plan['phases'].append(cells)
-        self.apply_plan(team,plan)
+        self.apply_plan(team,plan,theirs=True)
         native_club=struct.unpack_from('<I',bytes.fromhex(original['header_hex']),0x2c)[0]
         _,_,native_to_local=self.native_club_map(folder,data)
         club=native_to_local.get(native_club)

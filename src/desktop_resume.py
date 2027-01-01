@@ -1,9 +1,12 @@
 """Continue an interrupted experiment and recover from engine crashes."""
 import hashlib
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import desktop_match_files as match_files
+import match_packs
 from desktop_warm_batch import inspect_saved_run
 
 MAX_ENGINE_CRASHES = 20  # per run; the same match crashing twice also stops it
@@ -18,7 +21,7 @@ def validate_saved_run(job,known,planned,run):
 
 
 def check_finished_runs(job,known,planned,progress):
-    """Hash every saved log; replay the full validation once per tactic.
+    """Hash every saved log; replay the full validation once per tactic, or once per simulated season.
 
     Each log passed full validation when it was recorded, so an unchanged hash
     lets the experiment continue. Returns False if the user cancels, otherwise
@@ -33,10 +36,25 @@ def check_finished_runs(job,known,planned,progress):
     for name,digest in receipts:
         if hashlib.sha256((directory/name).read_bytes()).hexdigest()!=digest:
             raise ValueError('复用宿主启动回执已改变，无法接续此实验')
-    def check(run,replay):
-        if hashlib.sha256((directory/run['log']).read_bytes()).hexdigest()!=run['log_sha256']:
+    for wait in (.2,.5,1,0):
+        places,damaged=match_files.packed_in(directory)
+        if not damaged:break
+        time.sleep(wait)  # another program may hold a pack for a moment
+    lost=[]
+    def pack_of(name):return places[name].pack if name in places else None
+    def check(run,replay,contents=None):
+        name=run['log'];content=contents.get(name)if contents is not None else match_files.read(directory,name)
+        if hashlib.sha256(content).hexdigest()!=run['log_sha256']:
             raise ValueError(f"已完成比赛日志已改变：{run['variant']} · 种子 {run['seed']}")
         if replay:validate_saved_run(job,known,planned,run)
+    def check_pack(items):
+        # A pack is read once for all its matches. One that is damaged costs only its own.
+        pack=items[0][2]
+        try:contents=match_files.contents(pack)if pack else None
+        except match_packs.PackDamaged:contents=match_packs.salvage(pack)
+        for run,replay,_ in items:
+            if contents is not None and run['log']not in contents:lost.append(run)
+            else:check(run,replay,contents)
     work=[];later=[];validated=job.get('validated_runs',0)
     for position,run in enumerate(runs):
         index=None
@@ -44,30 +62,34 @@ def check_finished_runs(job,known,planned,progress):
             index=job['_pool_draws'][str(run['seed'])]
             if run.get('tactic_pool_entry',{}).get('index')!=index:
                 raise ValueError('已完成比赛的客队战术与原安排不符')
-        key=(run['variant'],index);work.append((run,key not in first))
+        group=getattr(planned,'group',str)(run['variant'])
+        key=(group,index);work.append((run,key not in first,pack_of(run['log'])))
         if key in first and position>=validated:later.append((position,run))
         first.add(key)
+    # A log that is still loose counts before its copy in a pack.
+    with os.scandir(directory)as entries:loose={entry.name for entry in entries}
+    groups={};single=[]
+    for run,replay,pack in work:
+        if run['log']in loose or pack is None and not damaged:single.append([(run,replay,None)])
+        elif pack is None:lost.append(run)
+        else:groups.setdefault(pack,[]).append((run,replay,pack))
     with ThreadPoolExecutor(8) as pool:
-        for start in range(0,len(work),200):
-            if job.get('_cancel'):return False
-            progress(start,len(work))
-            list(pool.map(lambda item:check(*item),work[start:start+200]))
+        done=0
+        for parts,size in ((single,200),(list(groups.values()),4)):
+            for start in range(0,len(parts),size):
+                if job.get('_cancel'):return False
+                progress(done,len(work))
+                list(pool.map(check_pack,parts[start:start+size]));done+=sum(map(len,parts[start:start+size]))
+    if lost:
+        names='、'.join(f"{run['variant']} · 种子 {run['seed']}"for run in lost[:5])+('…'if len(lost)>5 else'')
+        raise ValueError(f'{len(lost)}场已完成比赛的日志已损坏，无法核对：{names}。已保存的结果保持不变，仍可查看；此实验不能继续。')
     return later
-
-
-def idle_priority():
-    """Let the calling thread run only when the computer has time to spare. Windows only."""
-    try:
-        import ctypes
-        ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(),-15)
-    except (AttributeError,OSError):pass
 
 
 class BackgroundCheck:
     """Full validation of the remaining finished matches while the experiment plays on.
 
-    One thread at idle priority that rests three times as long as it works, so play
-    keeps its speed. job['resume_check'] shows its progress; job['validated_runs']
+    One thread that rests three times as long as it works, so play keeps its speed. job['resume_check'] shows its progress; job['validated_runs']
     records how far it got, so the next resume does not repeat it. A failed check
     stops the experiment through ``stop_run``. finish() must be called before the
     experiment is declared complete: it lets the check run at full speed to its end.
@@ -82,7 +104,6 @@ class BackgroundCheck:
         self.thread.start();return self
 
     def run(self):
-        idle_priority()
         for _,run in self.later:
             if self.cancelled or self.job.get('_cancel'):return
             began=time.perf_counter()

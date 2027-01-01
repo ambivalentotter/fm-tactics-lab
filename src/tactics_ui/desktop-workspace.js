@@ -1,32 +1,61 @@
 'use strict';
-let matchImportSide=0,matchImportBusy=false;
+let matchImportSide=0,matchImportBusy=false,matchExportAvailable=true;
+// Only the engine writes a file that the game is known to accept.
+function updateMatchExportAvailability(available){if(available!==matchExportAvailable){matchExportAvailable=available;render();}}
 const workspaceToolbarPrevious=toolbar;
+// One row per team on the board. With two teams the row's name also chooses the team being edited.
 toolbar=function(){
- const base=workspaceToolbarPrevious()+'<p class="tiny muted controlled-state-note">双方全名单开赛体能／比赛状态 100% · 累积疲劳 0 · 士气 20/20 · 球队磨合 80 · 俱乐部磨合 100；比赛中状态正常变化。</p>';if(!['tactics','setpieces'].includes(view))return base;
- const setpiece=view==='setpieces',label=setpiece?spDefinition().label:'比赛战术';
- const sides=editableTeamSides(),singleTeam=sides.length===1;
- const cards=sides.map(s=>{
-  const t=state.teams[s],teamLabel=singleTeam?'己方':s?'客队':'主队';
-  const edit=singleTeam?'':`<button class="button small" data-edit-team="${s}">${s===side?'正在编辑':'编辑此队'}</button>`;
-  const name=setpiece?t.setpieces.routines[spType].map(r=>r.name).join(' ／ '):t.tactic_name||'默认／手动设置';
-  const actions=setpiece?'<p class="tiny muted">下方编辑该球队的定位球。</p>':`<div class="team-load-actions"><button class="button" data-match-import="${s}">导入${teamLabel}比赛战术 FMF</button><button class="button" data-match-export="${s}">另存战术 FMF</button></div><p class="tiny muted">已加载的比赛战术可继续修改；定位球在定位球页单独导入。</p>`;
-  return `<section class="team-load-card ${s===side?'editing':''}" data-loaded-team="${s}"><div class="team-load-heading"><span class="tag">${teamLabel}</span><b>${esc(t.name)}</b>${edit}</div><small>${esc(label)}</small><strong class="loaded-tactic-name">${esc(name)}</strong>${actions}${!singleTeam&&!setpiece?boardRosterControls(s):''}${!setpiece&&state.teams[s].players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</section>`;
+ const base=workspaceToolbarPrevious();if(view!=='tactics')return base;
+ const sides=editableTeamSides(),single=sides.length===1;
+ const rows=sides.map(s=>{
+  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'默认／手动设置';
+  const name=`${t.name===label?'':`<span class="tag">${label}</span>`}<b>${esc(t.name)}</b>`;
+  const pick=single?`<span class="team-pick">${name}</span>`:`<button type="button" class="team-pick" data-side="${s}" aria-pressed="${s===side}">${name}</button>`;
+  return `<section class="team-row${s===side?' editing':''}" data-loaded-team="${s}">${pick}<span class="team-tactic" title="${esc(tactic)}">${esc(tactic)}</span><div class="team-load-actions"><button class="button small" data-match-import="${s}" title="导入${label}比赛战术 FMF">导入 FMF</button><button class="button small" data-match-export="${s}" title="${matchExportAvailable?'另存战术 FMF':'导出需要比赛引擎，请先设置游戏目录'}">导出 FMF</button>${single?'':`<button class="button small" data-tactic-add="${s}" title="${s?'作为对手加入战术列表':'作为测试战术加入战术列表'}">加入列表</button>`}${single?'':boardRosterControls(s)}${t.players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</div></section>`;
  });
- return base+`<div class="team-load-grid${singleTeam?' single-team':''}">${cards.join('')}</div>`;
+ return base.replace('<div class="toolbar-left">','<div class="toolbar-left team-rows">'+rows.join(''));
 };
 const workspaceBindPrevious=bind;
 bind=function(){workspaceBindPrevious();
  bindBoardRosterControls();bindRosterFiles();
- $$('[data-edit-team]').forEach(b=>b.onclick=()=>{side=+b.dataset.editTeam;slot=player=0;render();});
  $$('[data-match-import]').forEach(b=>{b.disabled=matchImportBusy;b.onclick=()=>{matchImportSide=+b.dataset.matchImport;$('#match-file').click();};});
- $$('[data-match-export]').forEach(b=>b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}});
+ $$('[data-match-export]').forEach(b=>{b.disabled=!matchExportAvailable;b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}};});
 };
+// The save and club that the board plays for; null without them.
+const savedClub=()=>saveMode==='save'&&saveInfo?.status==='complete'&&saveClub!=null?`${saveInfo.id} ${saveClub}`:null;
+async function importMatchTactic(file,target){
+ if(!/\.fmf$/i.test(file.name))throw Error('请选择比赛战术 FMF 文件');
+ if(file.size>4*1024*1024)throw Error('FMF 文件超过 4 MB');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const club=savedClub(),ours=target===0&&club!==null,loaded=ours&&`${saveLoaded?.save_id} ${saveLoaded?.club_uid}`===club;
+ const result=await api('/api/import-fmf',{side:target,scenario:state,file_base64:btoa(binary)});
+ // A tactic without a name is called by its file, also by the server when it adds the squad.
+ const tactic=result.scenario.teams[target],name=tactic.tactic_name||=file.name.replace(/\.fmf$/i,'');
+ // The selected team is not on the board yet: its players take the place of the board's.
+ const bound=ours&&!loaded&&saveRoster&&savedClub()===club?await api('/api/save/load',{id:saveInfo.id,club_uid:saveClub,tactic_index:'board',
+  lineup:saveRoster.manualSelection?saveRoster.picks:null,
+  bench:(saveRoster.manualSelection||saveRoster.savedBench?.length)?saveRoster.bench:null,scenario:result.scenario}):null;
+ if(savedClub()!==club)throw Error('存档或球队已更换，战术未导入');
+ // The board changes only now, when nothing can fail any more.
+ state=(bound||result).scenario;side=target;
+ if(bound){
+  saveLoaded={...bound.source,tactic_index:'board',tactic_name:name};
+  localStorage.setItem('fm27-career-original',JSON.stringify(state.teams[0]));
+ }else if(loaded)saveLoaded={...saveLoaded,tactic_index:'board',tactic_name:name,notice:'已载入外部 .fmf 战术，沿用当前存档球队真实球员名单。'};
+ if(bound||loaded){
+  if(saveRoster)saveRoster.tacticChoice='board';
+  saveModeDraft();drawSaveMode();
+ }
+ save();toast(`${target?'客队':'主队'}已加载比赛战术：${name}${result.report?.native_roundtrip_verified===false?'。未使用比赛引擎读取此文件。':''}`);
+ showRuleNotes(name,result.report?.notes);
+}
 $('#match-file').onchange=async e=>{
- const file=e.target.files[0],target=matchImportSide;if(!file)return;
- try{clearActionError();if(!/\.fmf$/i.test(file.name))throw Error('请选择比赛战术 FMF 文件');if(file.size>4*1024*1024)throw Error('FMF 文件超过 4 MB');matchImportBusy=true;render();
- const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
- const result=await api('/api/import-fmf',{side:target,scenario:state,file_base64:btoa(binary)});state=result.scenario;side=target;save();toast(`${target?'客队':'主队'}已加载比赛战术：${state.teams[target].tactic_name||file.name}`);
- }catch(e){showActionError('比赛战术导入失败',file.name+' · '+e.message);}finally{matchImportBusy=false;e.target.value='';render();}
+ const file=e.target.files[0];if(!file)return;
+ clearActionError();matchImportBusy=true;render();
+ try{await importMatchTactic(file,matchImportSide);}
+ catch(error){showActionError('比赛战术导入失败',file.name+' · '+error.message);}
+ finally{matchImportBusy=false;e.target.value='';render();}
 };
 // Document leases survive navigation/reload without leaving a separate service window.
 if(!desktopInvoke){

@@ -12,20 +12,19 @@ function page(stored={},more={}){
   editorRequest:async(url,data)=>{calls.push(url);const value=structuredClone(data),roles=[];
    value.teams.forEach((team,side)=>team.phases.forEach(cells=>cells.forEach(cell=>{if(cell.duty==='0'){cell.duty='2097152';roles.push(side+team.tactic_name)}})));
    return {scenario:value,...(roles.length?{duty_correction:{roles,instructions:[]}}:{})}}});
- vm.runInContext('let state=null,reference=null,saveMode="free",activeJob=null,saveLoaded=null,saveTimer,side,slot,player;'
+ vm.runInContext('let state=null,saveMode="free",activeJob=null,saveLoaded=null,saveTimer,side,slot,player;'
   +part('app.js','async function api(','function save()')
-  +part('save-mode.js','function referenceIsImported','function updateRunContext')
+  +part('save-mode.js','async function careerOriginal','function updateRunContext')
   +part('save-mode.js','function saveModeDraft','function rememberCareerContext')
   +part('save-mode.js','async function setSaveMode','function storedTacticChoice'),c);
+ vm.runInContext(part('run-choice.js','async function setupA','async function addSetupA')+'const usesImported=()=>true;',c);
  return {c,store,nodes,calls,run:code=>vm.runInContext(code,c)};
 }
 const duty=value=>value.teams[0].phases[0][0].duty;
-test('stored state and reference are corrected, written back and reported once',async()=>{
- const p=page({'fm27-lab-state-v1':scenario('0'),'fm27-mode-reference-free':scenario('0')});
+test('a stored state is corrected, written back and reported once',async()=>{
+ const p=page({'fm27-lab-state-v1':scenario('0')});
  assert.equal(duty(await p.run("storedScenario('fm27-lab-state-v1')")),'2097152');
- assert.equal(duty(await p.run('restoreComparisonReference()')),'2097152');
  assert.equal(duty(JSON.parse(p.store.get('fm27-lab-state-v1'))),'2097152');
- assert.equal(duty(JSON.parse(p.store.get('fm27-mode-reference-free'))),'2097152');
  assert.equal(p.nodes['#duty-notice'].hidden,false);
  assert.match(p.nodes['#duty-notice-text'].innerHTML,/ 1 个角色/); // the same slot of the same tactic
  p.nodes['#dismiss-duty-notice'].onclick();
@@ -35,14 +34,13 @@ test('stored state and reference are corrected, written back and reported once',
 test('start-up reads the state through the correction',()=>{
  assert.match(read('app.js'),/const saved=await storedScenario\('fm27-lab-state-v1'\);if\(saved\)state=await restoreScenario\(saved\)/);
 });
-test('changing mode corrects its draft and reference',async()=>{
- const p=page({'fm27-mode-draft-save':scenario('0','D'),'fm27-mode-reference-save':scenario('0','R')});
+test('changing mode corrects its draft',async()=>{
+ const p=page({'fm27-mode-draft-save':scenario('0','D')});
  p.run(`state=${JSON.stringify(scenario('8388608','Mine'))}`);
  await p.run("setSaveMode('save')");
  assert.equal(p.run('saveMode'),'save');
  assert.equal(p.run('state.teams[0].tactic_name+state.teams[0].phases[0][0].duty'),'D2097152');
- assert.equal(p.run('reference.teams[0].tactic_name+reference.teams[0].phases[0][0].duty'),'R2097152');
- assert.match(p.nodes['#duty-notice-text'].innerHTML,/ 2 个角色/);
+ assert.match(p.nodes['#duty-notice-text'].innerHTML,/ 1 个角色/);
  await p.run("setSaveMode('free')");
  assert.equal(p.run('state.teams[0].tactic_name+state.teams[0].phases[0][0].duty'),'Mine8388608');
 });
@@ -52,11 +50,11 @@ test('a stored tactic without duty 0 is read as before',async()=>{
  assert.equal(p.run('state.teams[0].phases[0][0].duty'),'33554432');
  assert.ok(!p.calls.includes('/api/validate'));assert.notEqual(p.nodes['#duty-notice']?.hidden,false);
 });
-test('the team kept from the save is corrected and still recognised as imported',async()=>{
- const p=page({'fm27-career-original':tactic('0','Own'),'fm27-mode-reference-save':scenario('0','Own')});
+test('the tactic as imported plays as A from the kept team, corrected',async()=>{
+ const p=page({'fm27-career-original':tactic('0','Own')});
  p.run(`state=${JSON.stringify(scenario('8388608'))};saveMode='save'`);
- p.c.result=await p.run('restoreComparisonReference()');p.run('reference=result');
- assert.equal(p.run('referenceIsImported()'),true);
+ const tested=await p.run('setupA(state)');
+ assert.deepEqual([tested.teams[0].tactic_name,duty(tested),tested.teams[1].tactic_name],['Own','2097152','T']);
  assert.equal(p.run("JSON.parse(localStorage.getItem('fm27-career-original')).phases[0][0].duty"),'2097152');
 });
 test('the notice in English',async()=>{

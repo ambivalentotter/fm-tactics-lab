@@ -25,6 +25,40 @@ def require_available(status):
         raise ValueError('暂不能模拟：'+status.get('message','请设置游戏目录并检查诊断'))
 
 
+def readable_rows(path):
+    """The whole rows of an engine log that may be missing, damaged or still being written."""
+    rows=[]
+    try:lines=Path(path).read_text(encoding='utf8',errors='replace').splitlines()
+    except OSError:return rows
+    for line in lines:
+        try:row=json.loads(line)
+        except ValueError:continue
+        if isinstance(row,dict)and'event'in row:rows.append(row)
+    return rows
+
+
+def activation_failure(returncode, rows):
+    """(kind, message) when the game platform did not let the host start (exit code 82), else None.
+
+    ``no_steam``: the engine says itself that it found no running Steam. ``pending``: the platform had not
+    answered in time, so another start can succeed. ``other``: the host gave no reason."""
+    if returncode != 82:
+        return None
+    if any(row.get('event') == 'native_debug_text'
+           and 'did not locate a running instance of Steam' in str(row.get('text', '')) for row in rows):
+        return 'no_steam', '比赛引擎未连接到 Steam。请在同一 Windows 用户下启动 Steam，并登录拥有 FM27 的账号。'
+    if any(row.get('event') == 'activation_still_pending' for row in rows):
+        return 'pending', '游戏平台未及时确认 FM27 的授权。请确认游戏平台已启动，并已登录拥有 FM27 的账号。'
+    return 'other', '比赛引擎未能通过游戏平台激活 FM27。请启动游戏平台，并登录拥有 FM27 的账号。'
+
+
+def require_activation(returncode, path):
+    """Say why the host could not start, for a single file or save that is read or written."""
+    failure = activation_failure(returncode, readable_rows(path))
+    if failure:
+        raise ValueError(failure[1]+'处理后请重试。')
+
+
 def sha(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()

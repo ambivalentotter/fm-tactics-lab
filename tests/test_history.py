@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
 import desktop_resume
 import desktop_storage as storage
 
@@ -34,7 +34,8 @@ class HistoryCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.runs = Path(folder.name)
+        self.runs = Path(folder.name)/'runs'
+        self.runs.mkdir()
         self.submitted = []
         for patcher in (patch.object(app, 'RUNS', self.runs), patch.object(app, 'JOBS', {}),
                         patch.object(app, 'execution_available', lambda: True),
@@ -44,6 +45,7 @@ class HistoryCase(unittest.TestCase):
                         patch.dict(app.ENGINE_COMPATIBILITY, can_simulate=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
+        self.addCleanup(stop_packing)
 
     def save(self, name='one', status='complete', **changes):
         """An experiment as an earlier version left it: a summary and nothing derived."""
@@ -174,7 +176,7 @@ class HistoryTests(HistoryCase):
         for reads in ([folder.name], []):
             self.assertEqual(self.start(), reads)
             job = app.JOBS[reply['id']]
-            self.assertEqual((job['status'], job['current'], job['active']), ('interrupted', None, []))
+            self.assertEqual((job['status'], job['current'], job['active']), ('paused', None, []))
         self.assertEqual(json.loads((folder / 'summary.json').read_text('utf8')), saved)
         self.get('/api/jobs/' + reply['id'])
         self.submitted.clear()

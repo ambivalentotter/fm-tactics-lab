@@ -440,6 +440,7 @@ class SaveLibraryLeagueTests(unittest.TestCase):
         with mock.patch.object(desktop_coach_presets,'ensure',side_effect=ValueError('临时失败')):
             self.assertEqual(self.lib.league_library(key,'17:200:2026')['status'],'reading')
             self.assertEqual(self.wait_league(key,'error')['status'],'error')
+        self.lib.FAILED_SECONDS=0  # the time has passed in which other pages still get the error
         with mock.patch.object(desktop_coach_presets,'ensure',return_value=ensured):
             self.assertEqual(self.lib.league_library(key,'17:200:2026')['status'],'reading')
             self.assertEqual(self.wait_league(key,'complete')['status'],'complete')

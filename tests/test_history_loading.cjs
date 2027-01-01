@@ -5,7 +5,7 @@ function page(){
  const waiting={},shown=[],toasts=[];
  const c=vm.createContext({shown,toasts,view:'results',api:url=>new Promise((resolve,reject)=>waiting[url]={resolve,reject}),
   toast:text=>toasts.push(text),render:()=>shown.push(vm.runInContext('selectedJob?selectedJob.id:resultsView()',c))});
- vm.runInContext('let selectedJob=null,activeJob=null,loadingJob=null,loadingDuring=null;'+part('function resultsView()','function eventsView')+part('async function openJob','async function poll'),c);
+ vm.runInContext('let selectedJob=null,activeJob=null,loadingJob=null;'+part('function resultsView()','function eventsView')+part('async function openJob','async function poll'),c);
  return {waiting,shown,toasts,run:code=>vm.runInContext(code,c)};
 }
 test('an experiment shows that it is loading until it arrives',async()=>{

@@ -17,7 +17,8 @@ const STORED_DATA: &[&str] = &[
     "imports",
     "logs",
     "game-root.txt",
-    "native-source-plan.key",
+    "game_rules",
+    "tactic-list.json",
 ];
 pub type Workspace = BTreeMap<String, String>;
 

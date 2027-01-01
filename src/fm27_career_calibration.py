@@ -209,13 +209,13 @@ def validate_field(profile, rows, field, evaluated_through=None):
 
 
 def audit_bookings(history, games, rules):
-    from simulate_season import LEAGUE_THRESHOLDS, book
+    from fm27_season import COMPETITION_THRESHOLDS, book
     checked = []
     for a,b in zip(history,history[1:]):
         comp,year=b.get('league'),b.get('league_season')
         if (a.get('league'),a.get('league_season'))!=(comp,year) or a['as_of']==b['as_of']:
             continue
-        thresholds=rules.get(f'{year}/{comp}',{}).get('thresholds',LEAGUE_THRESHOLDS.get(str(comp)))
+        thresholds=rules.get(f'{year}/{comp}',{}).get('thresholds',COMPETITION_THRESHOLDS.get(comp))
         if thresholds is None:
             continue
         fixtures=[g for g in games if (g['competition_id'],g['season_start_year'])==(comp,year)]

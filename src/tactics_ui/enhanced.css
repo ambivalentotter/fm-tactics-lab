@@ -1,0 +1,54 @@
+/* Detailed analysis (enhanced-analytics.js). */
+.analysis{padding:0 16px}
+.analysis h4{margin:20px 0 8px}
+.analysis details{margin:0 0 12px}
+.analysis details>summary{cursor:pointer}
+.analysis fieldset{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;padding:6px 12px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px}
+.analysis fieldset label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.analysis-choices{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.analysis-choices>i{width:12px}
+.analysis-choices .active{background:var(--green);border-color:var(--green);color:#fff}
+.analysis .ab-table :is(th,td):first-child{position:sticky;left:0}
+.analysis .ab-table tbody th:first-child{background:var(--card)}
+.analysis .ab-table thead th:not(:first-child){min-width:6.5em;white-space:normal;vertical-align:bottom}
+.analysis p{margin:8px 0}
+.analysis-bands{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.analysis-bands>div{display:grid;justify-items:center;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.analysis-bars{display:flex;align-items:flex-end;gap:4px;height:48px;margin:6px 0}
+.analysis-bars i{width:14px;min-height:2px;border-radius:3px 3px 0 0;box-shadow:inset 0 0 0 1px var(--muted)}
+.analysis-bars .scored{background:var(--green)}
+.analysis-bars .conceded{background:var(--amber)}
+/* Limits and weights in the labs (tactical-analysis.js). */
+.lab-limits{margin:10px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.lab-limits summary{cursor:pointer}
+.lab-limits [hidden]{display:none!important}
+.lab-limits-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 12px;margin-block:8px}
+.lab-limits-grid label{display:grid;gap:3px;margin:0;font-size:12px}
+.lab-limits-grid small{color:var(--muted)}
+.lab-limits-grid :is(input,select){width:100%;max-width:none;min-width:0}
+.lab-limits input:out-of-range{border-color:var(--amber)}
+.lab-limits-columns{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.lab-over{opacity:.55}
+.tactical-lab-results td small:is(.lab-limit.over,.lab-limit.above){color:var(--amber)}
+.lab-limit.over{font-weight:600}
+.tactical-lab-results :is(th,td).lab-score{min-width:7em}
+/* Season simulation (season-panel.js). */
+.season-dialog{max-width:960px;width:94vw}
+.season-dialog fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.season-dialog [hidden]{display:none!important}
+.season-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0;align-items:end}
+.season-dialog .season-grid label{display:grid;justify-content:stretch;gap:4px;margin:0}
+.season-dialog .season-grid :is(select,input[type=number]){width:100%;max-width:none;min-width:0}
+.season-dialog .tactical-lab-toggles label{display:inline-flex;justify-content:flex-start;gap:6px}
+.season-last{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.season-total{font-weight:600}
+.season-settings{margin:8px 0;padding-inline-start:20px}
+.season-summary h4{margin:16px 0 6px}
+.season-rounds td small{display:block;opacity:.7}
+:is(.season-summary,.season-seasons,.season-rounds){margin-bottom:16px}
+:is(.season-split,.season-seasons,.season-rounds) td{white-space:nowrap}
+.season-rounds .season-absent{min-width:12em;white-space:normal}
+.season-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.season-kpi{padding:10px;border-radius:8px;border:1px solid var(--line);text-align:center}
+.season-kpi small{display:block;opacity:.75;font-size:11px}
+.season-kpi strong{font-size:18px}

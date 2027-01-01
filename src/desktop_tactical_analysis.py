@@ -10,7 +10,7 @@ import desktop_role_duty as role_duty
 import desktop_sampling_plan as sampling_plan
 
 LABELS = {'role': '角色实验室', 'team': '球队指令实验室', 'player': '个人指令实验室',
-          'position': '位置与角色实验室', 'best': '寻找最佳战术'}
+          'position': '位置与角色实验室', 'best': '寻找最佳战术', 'compare': '战术比较'}
 DETAIL_MINIMUM = 10  # matches per cell before a matchup's own effect is shown
 
 
@@ -34,17 +34,18 @@ def moved_cells(app, scenario, side, phase, slot, position):
     team = scenario['teams'][side]
     cells = copy.deepcopy(team['phases'][phase])
     cells[slot]['position'] = position
-    if scenario['rules'] == 'game':
-        source = app.desktop_source_plans.baseline(app, team)
-        for index, cell in enumerate(cells):
-            if (index != slot and app.desktop_source_plans.cell(source, phase, cell) is None
-                    and cell['role'] not in app.role_options(cells, phase, cell['position'])):
-                return cells, index
+    for index, cell in enumerate(cells):
+        if (index != slot and cell['role'] not in app.role_options(cells, phase, cell['position'])
+                and cell['role'] in app.role_options(team['phases'][phase], phase, cell['position'])):
+            return cells, index
     return cells, None
 
 
-def position_candidates(app, scenario, side, phase, slot, positions):
-    """Every allowed role in every chosen position, and the positions left out."""
+def position_candidates(app, scenario, side, phase, slot, positions, roles=None):
+    """Every allowed role in every chosen position, and the positions left out.
+
+    ``roles``: {position: role}, the only role to test there; positions it does not name keep all of theirs.
+    """
     team = scenario['teams'][side]
     current = team['phases'][phase][slot]
     changes, left_out = [], []
@@ -55,7 +56,7 @@ def position_candidates(app, scenario, side, phase, slot, positions):
                              'role': app.ROLES[cells[blocked]['role']]['label']})
             continue
         for role in app.role_options(cells, phase, position):
-            if (position, role) == (current['position'], current['role']):
+            if (position, role) == (current['position'], current['role']) or (roles or {}).get(position, role) != role:
                 continue
             change = copy.deepcopy(cells[slot])
             role_duty.give(change, role)
@@ -113,7 +114,9 @@ def candidates(app, scenario, side, kind, phases, slots, groups, mark_position, 
                     key = str(group['id'])
                     for option in group['options']:
                         value = option['id']
-                        if value == cell['instructions'][key] or value and policy[value] != '0':
+                        # Where the role fixes the current value, taking it away would change nothing.
+                        if (value == cell['instructions'][key] or value and policy[value] != '0'
+                                or not value and policy[cell['instructions'][key]] == '3'):
                             continue
                         if (value == 34 and mark_player is None) or (value == 35 and not mark_position):
                             continue
@@ -128,13 +131,13 @@ def candidates(app, scenario, side, kind, phases, slots, groups, mark_position, 
                                'cell': change, 'adjustments': []}
 
 
-def orient(app, scenario, reverse):
+def orient(app, scenario, reverse, began=False):
     if reverse:
         teams = scenario['teams']
         scenario['teams'] = [app.transplant_team(teams[1], 0), app.transplant_team(teams[0], 1)]
         if 'experimental_execution' in scenario:
             scenario['experimental_execution'].reverse()
-    return app.validate_scenario(scenario)
+    return app.validate_scenario(scenario, began)
 
 
 def smallest_edit(team, change):
@@ -214,17 +217,26 @@ def best_mode():
     return desktop_best_mode
 
 
+def compare_mode():
+    import desktop_compare_mode
+    return desktop_compare_mode
+
+
 def planned(settings):
-    """Whether a plan decides the matches as it goes: the automatic labs and Find best tactic."""
-    return bool(settings.get('automatic') or 'best' in settings)
+    """Whether a plan decides the matches as it goes: the automatic labs, Find best tactic and a comparison."""
+    return bool(settings.get('automatic') or 'best' in settings or 'compare' in settings)
 
 
 def planner(settings):
+    if 'compare' in settings:
+        return compare_mode().compare
     return best_mode().best if 'best' in settings else sampling_plan
 
 
 def own_label(settings, context):
-    """The label of the user's own tactic in a context."""
+    """The label of the user's own tactic in a context; of the first tactic in a comparison."""
+    if 'compare' in settings:
+        return compare_mode().label_for(settings, context)
     return best_mode().own_label(settings, context) if 'best' in settings else sampling_plan.cell_label((), context)
 
 
@@ -232,6 +244,8 @@ def design_digest(app, settings):
     """What a resume must reproduce, or None where the plan has nothing to check."""
     if 'best' in settings:
         return best_mode().digest(app, settings)
+    if 'compare' in settings:
+        return compare_mode().compare.design_digest(settings)
     return sampling_plan.design_digest(settings) if settings['plan']['mode'] == 'pooled' else None
 
 
@@ -239,6 +253,8 @@ def progress(settings, table):
     """(stage text, matches at most, matches projected), counted as the table counts its matches."""
     if 'best' in settings:
         return best_mode().stage_text(table), table['at_most'], table['projected']
+    if 'compare' in settings:
+        return compare_mode().stage_text(table), table['at_most'], table['projected']
     stage = f'组合初筛 · 第 {table["round"]} 轮' if table['stage'] == 'screen' else '独立复测'
     return stage, table['at_most'], table['projected']
 
@@ -251,8 +267,9 @@ def copied(value):
 class PlannedScenarios:
     """Builds the match input behind any label of an automatic plan."""
 
-    def __init__(self, app, settings, bases):
+    def __init__(self, app, settings, bases, began=False):
         self.app, self.settings, self.bases = app, settings, bases
+        self.began = began  # the experiment is older than the check of its tactics, see desktop_legality.refuse
         self.ready, self.written = {}, set()
         self.lock = threading.Lock()
 
@@ -269,30 +286,36 @@ class PlannedScenarios:
         team = scenario['teams'][side]
         if 'best' in self.settings:
             best_mode().build(self.app, self.settings, team, active)
+        elif 'compare' in self.settings:
+            compare_mode().build(self.app, self.settings, team, active)
         else:
             for index in active:
                 apply_edit(team, self.settings['options'][index])
-        scenario = orient(self.app, scenario, where['reverse'])
+        scenario = orient(self.app, scenario, where['reverse'], self.began)
         baseline = self.ready.get(own_label(self.settings, context))
         return shared_copy(scenario, baseline) if baseline else scenario
 
 
 _screens = {}
+_screens_lock = threading.Lock()
 
 
 def screen_by_matchup(settings, screen, rounds, matchup):
     """The finished screen fitted again on one matchup's matches."""
     key = settings['design_key'], matchup, hash(tuple(sorted(screen.items())))
-    if key not in _screens:
+    found = _screens.get(key, _screens)
+    if found is _screens:
         contexts = settings['contexts']
         part = [row for row in sampling_plan._collect(settings, rounds, screen)
                 if contexts[row[1]]['matchup'] == matchup]
         fit = sampling_plan.fit_screen(settings, part)
-        while len(_screens) >= 12:
-            _screens.pop(next(iter(_screens)))
-        _screens[key] = [effect and {**{name: effect[name] for name in ('delta', 'error', 'matches')}, 'df': fit['df']}
-                         for effect in fit['effects']] if fit else None
-    return _screens[key]
+        found = [effect and {**{name: effect[name] for name in ('delta', 'error', 'matches')}, 'df': fit['df']}
+                 for effect in fit['effects']] if fit else None
+        with _screens_lock:  # several experiments may play at once
+            while len(_screens) >= 12:
+                _screens.pop(next(iter(_screens)))
+            _screens[key] = found
+    return found
 
 
 def retest_by_matchup(settings, option, base, matchup):
@@ -339,6 +362,8 @@ def supported(settings):
     """Whether this version can read the experiment's sampling plan."""
     if 'best' in settings:
         return best_mode().supported(settings)
+    if 'compare' in settings:
+        return settings['compare'] == compare_mode().compare.VERSION
     return settings.get('automatic') in (None, sampling_plan.VERSION)
 
 
@@ -443,6 +468,8 @@ def automatic_table(runs, settings, app=None):
         raise ValueError('由早期版本生成，此版本无法显示')
     if 'best' in settings:
         return best_mode().table(app, runs, settings)
+    if 'compare' in settings:
+        return compare_mode().table(runs, settings)
     screen, cells = sampling_plan.split_runs(settings, runs)
     pooled = settings['plan']['mode'] == 'pooled'
     progress = sampling_plan.replay_screen(settings, screen) if pooled else None
@@ -470,15 +497,17 @@ def add_goals(table, settings, runs, claims):
     matches for the same certainty. A running option uses every match so far, as its running
     estimate does. A stopped one keeps the matches of its last check: the user's own tactic
     goes on being played for the other options, and those later matches are not its evidence.
+    Goals conceded, draws and cards follow the same matches, for the limits set on the results page.
     """
     inverse_step, first = pow(settings['seed_step'], -1, 1 << 32), settings['plan']['screen']
-    scores = {}
+    scores, figures, contexts = {}, {}, len(settings['contexts'])
     for run in runs:
         if run.get('verified') and run['variant'][0] == 'C':
             cell, context = sampling_plan.parse_label(settings, run['variant'])
             side, score = settings['contexts'][context]['side'], run['result']['score']
             index = ((run['seed'] - settings['seed_start']) * inverse_step) % (1 << 32) - first
             scores.setdefault(cell, {})[index] = score[side] - score[1 - side]
+            figures.setdefault(cell, {})[index] = match_figures(run, side)
 
     def average(cell, count):
         played = scores.get(cell, {})
@@ -486,6 +515,14 @@ def add_goals(table, settings, runs, claims):
         if not goals or count is None and len(goals) < sampling_plan.LIVE_MINIMUM:
             return None
         return sum(goals) / len(goals), sum(3 if x > 0 else int(x == 0) for x in goals) / len(goals)
+
+    def recorded(cell, count, place):
+        """One figure's values by opponent and venue, from the matches that have it."""
+        played, groups = figures.get(cell, {}), [[] for _ in range(contexts)]
+        for index in sorted(played) if count is None else range(count):
+            if index in played and played[index][place] is not None:
+                groups[index % contexts].append(played[index][place])
+        return groups if count is not None or sum(map(len, groups)) >= sampling_plan.LIVE_MINIMUM else []
 
     counts = {claim['id']: claim.get('counts') for claim in claims if claim['kind'] == 'option' and claim['state'] != 'running'}
     for index, option in enumerate(table['options']):
@@ -495,6 +532,55 @@ def add_goals(table, settings, runs, claims):
         tested, base = average((index,), used.get((index,))), average((), used.get(()))
         if tested and base:
             option['retest'].update(goals=tested[0] - base[0], points=tested[1] - base[1])
+        option['retest']['figures'] = {
+            name: compared(recorded((index,), used.get((index,)), place), recorded((), used.get(()), place))
+            for place, name in enumerate(FIGURES)}
+
+
+FIGURES = 'conceded', 'draws', 'yellow', 'red'
+
+
+def match_figures(run, side):
+    """One team's goals conceded, draw, yellow and red cards in a match, in the order of FIGURES.
+
+    Cards are None where the match has no record of them that agrees with the game's own totals.
+    A second yellow card is one yellow and one red.
+    """
+    score, events = run['result']['score'], run.get('events') or {}
+    yellow = red = None
+    if events.get('collected') and events.get('cards_verified_against_native_totals') is not False:
+        shown = [card['card'] for card in events.get('cards', ()) if card['player']['side'] == side]
+        yellow = sum(card in ('yellow', 'second_yellow') for card in shown)
+        red = sum(card in ('red', 'second_yellow') for card in shown)
+    return score[1 - side], int(score[0] == score[1]), yellow, red
+
+
+def compared(tested, base):
+    """An option's average, its standard error and its difference to the unchanged tactic.
+
+    Both come as groups of values. The error rests on the spread inside the groups, and is None where
+    the values do not vary: that says nothing about how far the average can be off.
+    """
+    count, unchanged = sum(map(len, tested)), sum(map(len, base))
+    if not count or not unchanged:
+        return None
+    value = math.fsum(map(math.fsum, tested)) / count
+    squares = math.fsum((x - math.fsum(part) / len(part)) ** 2 for part in tested for x in part)
+    df = count - sum(map(bool, tested))
+    return dict(value=value, delta=value - math.fsum(map(math.fsum, base)) / unchanged,
+                error=math.sqrt(squares / df / count) if df and squares > 1e-18 else None, df=df, n=count)
+
+
+def paired_figures(blocks):
+    """The same for one stage of the manual labs, where a seed counts once, as in their other figures."""
+    result = {}
+    for place, name in enumerate(FIGURES):
+        whole = [[(a[place], b[place]) for a, b in block] for block in blocks
+                 if all(match[place] is not None for pair in block for match in pair)]
+        base, tested = ([math.fsum(pair[side] for pair in block) / len(block) for block in whole] for side in (0, 1))
+        figure = compared([tested], [base])
+        result[name] = figure and dict(figure, n=sum(map(len, whole)))
+    return result
 
 
 def values(run, side):
@@ -568,18 +654,21 @@ def report(runs, settings):
             pairs = []
             seed_changes = []
             xg_changes = []
+            figures = []
             by_matchup = {name: [] for name in matchups}
             for seed in settings[f'{stage}_seeds']:
-                block = []
+                block, counted = [], []
                 for context in case['entries']:
                     base = indexed.get((context['baseline'], seed))
                     changed = indexed.get((context['variant'], seed))
                     if base is not None and changed is not None:
                         side = context['side']
                         block.append((values(base, side), values(changed, side)))
+                        counted.append((match_figures(base, side), match_figures(changed, side)))
                 # An incomplete opponent or venue block must not change its weight.
                 if len(block) == len(case['entries']):
                     pairs.extend(block)
+                    figures.append(counted)
                     seed_changes.append(mean(b[0] - a[0] for a, b in block))
                     xg_changes.append(math.fsum(b[2] - a[2] for a, b in block) / len(block))
                     for name, changes in by_matchup.items():
@@ -595,7 +684,7 @@ def report(runs, settings):
                               xg_delta=mean(b[2] - a[2] for a, b in pairs),
                               win_error=(1.96 * stdev(seed_changes) / len(seed_changes)**.5
                                          if len(seed_changes) > 1 and any(seed_changes) else None),
-                              xg_p=luck_chance(xg_changes))
+                              xg_p=luck_chance(xg_changes), figures=paired_figures(figures))
             row[stage] = result
             if len(matchups) > 1 and len(seed_changes) > 1:
                 row['matchups'] = {name: dict(stage=stage, delta=mean(changes), seeds=len(changes),

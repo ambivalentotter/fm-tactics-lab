@@ -41,7 +41,9 @@ async function environment(system,browser){
  assert.equal(translate('保持队形'),'Hold Shape');
  assert.equal(translate('有球阶段配置'),'In-possession phase Configuration');
  assert.equal(translate('导入客队战术池'),'Import into away tactic pool');
- assert.equal(translate('主队球员 01'),'Home Player 01');
+ assert.equal(translate('主队球员 01'),'Home player 01');
+ assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
+ assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');
@@ -50,6 +52,9 @@ async function environment(system,browser){
  assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
+ // What is said about a game platform that is not ready, with the ending of each place.
+ for(const reason of fs.readFileSync(path.join(ui,'../desktop_engine.py'),'utf8').match(/'[^'\n]*拥有 FM27 的账号。'/g))for(const end of ['已完成场次已保留，可继续未完成场次。','处理后请重试。'])
+  assert.match(translate(reason.slice(1,-1)+end),/^The [^\u3400-\u9fff]* the account that owns FM27\. (Finished matches are kept\. You can resume the rest|Then try again)\.$/);
  en.status.data='正在模拟 2 / 6';en.mutate(en.status);
  assert.equal(en.status.data,'Simulating 2 / 6');
  en.mutate(en.status);assert.equal(en.status.data,'Simulating 2 / 6');
@@ -127,13 +132,24 @@ async function environment(system,browser){
   }
   assert.deepEqual(left,[],`Missing translation in ${filename}`);
  }
+ // What the server says is a whole message too: word by word, English gets Chinese word order.
+ const server=path.join(ui,'..'),spoken=[];
+ // The calibration module speaks on the command line only.
+ for(const filename of fs.readdirSync(server).filter(f=>f.endsWith('.py')&&f!=='fm27_career_calibration.py'))
+  for(const [,quote,text,more] of fs.readFileSync(path.join(server,filename),'utf8').matchAll(/(?:ValueError\(|stage\(|'stage': ?|\['stage'\] ?= ?|stage=)f?(['"])((?:(?!\1).)*[\u3400-\u9fff](?:(?!\1).)*)\1(\s*\+)?/g)){
+   const said=value=>translate((text+(more?'{}':'')).replace(/\{[^{}]*\}/g,value));
+   // The rest of a longer message stands further on in the source.
+   const begins=text.replace(/\{[^{}]*\}/g,'{}');
+   if(['7','有球'].every(value=>/[\u3400-\u9fff]/.test(said(value)))&&!Object.keys(messages).some(key=>key.length>begins.length&&key.startsWith(begins)))spoken.push(filename+': '+text);
+  }
+ assert.deepEqual(spoken,[]);
  // Text built from values is only visible once rendered, so render a lab report.
  const report=en.context;
  Object.assign(report,{FM27I18n:report.window.FM27I18n,catalog:{attributes:[{label:'Passing'}],lab_matchups:[]},roles:()=>({Forward:{label:'Forward'}}),
   resultsView:()=>'',tacticsView:()=>'',bind:()=>{},poll:async()=>{},esc:String,$:()=>null});
  const pool=fs.readFileSync(path.join(ui,'tactic-pool.js'),'utf8');
  vm.runInContext(pool.slice(pool.indexOf('const labMatchupNames'),pool.indexOf('function labConditions(')),report);
- vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRandomPosition')),report);
+ vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRunbarHeight')),report);
  const results=fs.readFileSync(path.join(ui,'experiment-results.js'),'utf8');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),report);
  vm.runInContext(fs.readFileSync(path.join(ui,'attribute-analysis.js'),'utf8'),report);

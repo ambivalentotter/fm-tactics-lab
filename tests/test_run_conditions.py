@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
 import desktop_lab_conditions as lab
 import fm27_tactic_pool as pools
 
@@ -26,6 +26,7 @@ class RunTests(unittest.TestCase):
         required = patch.object(app.desktop_engine, 'require_available')
         required.start()
         self.addCleanup(required.stop)
+        self.addCleanup(stop_packing)
 
     def submitted(self, function, job, variants, seeds):
         self.variants = dict(variants)
@@ -73,8 +74,10 @@ class RunTests(unittest.TestCase):
         for entry, shape in zip(value['away_tactic_pool']['entries'], shapes):
             for cells in entry['tactic']['phases']:
                 for cell, position in zip(cells, shape):
-                    cell['position'] = position
-        value['rules'] = 'lab'
+                    cell.update(position=position, instructions=dict.fromkeys(cell['instructions'], 0))
+            for phase, cells in enumerate(entry['tactic']['phases']):
+                for cell in cells:
+                    app.role_duty.give(cell, app.role_options(cells, phase, cell['position'])[0])
         return value
 
     def test_mixed_opponents_are_automatic_and_the_tested_team_is_not_touched(self):
@@ -84,7 +87,7 @@ class RunTests(unittest.TestCase):
         for matchup, opponent_ca in ((None, 138), ('underdog', 169)):
             for home_away in (False, True):
                 with self.subTest(matchup=matchup, home_away=home_away):
-                    job = self.run_job(edited, reference=scenario('Other', 2, rules='lab'), home_away=home_away,
+                    job = self.run_job(edited, reference=scenario('Other', 2), home_away=home_away,
                                        **({'matchup': matchup} if matchup else {}))
                     self.assertEqual(job['run_conditions'].get('opponent_ca'), None if matchup else 138)
                     self.assertEqual(len(job['_pool_variants']), 4 if home_away else 2)
@@ -298,6 +301,23 @@ class RunTests(unittest.TestCase):
                                 a['teams'][side][field] = b['teams'][side][field]
                             self.assertEqual(app.encode_scenario(a), app.encode_scenario(b))
                             self.assertEqual(a, b)
+
+    def test_a_kept_setup_is_named_with_what_differs(self):
+        reference = self.other_reference()
+        job = self.run_job(reference=reference, setups={'kind': 'saved', 'saved_at': 1700000000000})
+        setups = app.JOBS[job['id']]['setups']
+        self.assertEqual((setups['kind'], setups['saved_at']), ('saved', 1700000000000))
+        found = {row['key'] for row in setups['differences']}
+        self.assertEqual(found, {row['key'] for row in app.experiment_context.setup_differences(
+            app.validate_scenario(reference), app.validate_scenario(scenario()))})
+        self.assertLessEqual({'mentality', 'attributes'}, found)
+        # With a team quality both have the same players, so only the rest can differ.
+        job = self.run_job(reference=reference, matchup='even', setups={'kind': 'saved'})
+        found = {row['key'] for row in app.JOBS[job['id']]['setups']['differences']}
+        self.assertIn('mentality', found)
+        self.assertFalse(found & {'squad', 'attributes'})
+        # Two tactics of the list are not setups.
+        self.assertNotIn('setups', app.JOBS[self.run_job(reference=reference)['id']])
 
     def test_team_quality_keeps_the_reference_duties_by_place(self):
         """Takers, captains and opposition instructions follow the shirt, not the player number."""

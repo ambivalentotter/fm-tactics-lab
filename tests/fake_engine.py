@@ -32,7 +32,9 @@ while True:
     if seed in rules.get('hang',()):(home/f'hanging_{seed}').write_text('');time.sleep(rules.get('hang_for',60))
     time.sleep(rules.get('match',{}).get(seed,.02))
     broken=home/f'damage_{seed}';text=''
-    if broken.exists():broken.unlink();text='{"event":"state","players":[1{"event":"exception"}\n,2]}\n'
+    # An exception row written inside another row: with the rest of that row missing, or whole.
+    if broken.exists():broken.unlink();text='{"event":"state","players":[1{"event":"exception","code":1}\n{"event":"next"}\n'
+    if(home/f'split_{seed}').exists():text='{"event":"state","players":[1{"event":"exception","code":1}\n,2]}\n'
     log.write_text('{"event":"host_icu_data_initialized"}\n{"event":"native_engine_bootstrap_returned"}\n'+text)
     done=Path(str(log)+'.tmp');done.write_text(json.dumps(dict(released=True,exit_code=0,index=index,pid=os.getpid())));done.replace(str(log)+'.worker_done')
 close(0 if index==expected else 184)

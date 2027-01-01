@@ -3,38 +3,44 @@ const baseRender=render,baseBind=bind;
 const PI_GROUPS=()=>Object.fromEntries(catalog.player_instructions.map(g=>[g.id,g]));
 function policyFor(c,p=phase,i=slot,s=side){const duty=c.duty??defaults.teams[s].phases[p][i].duty;return catalog.pi_policies[`${p}:${c.position}:${c.role}:${duty}`]?.[catalog.pi_policy_version]||'1'.repeat(43)}
 function allowedRoles(c,p=phase,s=side,cells=state.teams[s].phases[p]){const count=cells.filter(x=>positions()[x.position].mask&16).length,dm=cells.filter(x=>positions()[x.position].mask&128).length;return catalog.role_eligibility_context[`${count>=3?3:0}:${dm===1?1:0}`][c.position][p]}
-function retainedSourceCell(c,p,s){return state.teams[s].native_source_plan?.value?.phases?.[p]?.find(b=>['position','role','duty'].every(k=>b[k]===c[k]))}
-function harmonizeCell(c,p,i,s,cells=state.teams[s].phases[p]){
+// The rules of desktop_legality.py: an instruction the role fixes on may stay, and one the game offers only at other places. One the role fixes off here may not.
+function keptInstruction(c,p,value){
+ const here=policyFor(c,p)[value];
+ return here==='3'||here==='1'&&Object.keys(positions()).some(position=>['0','3'].includes(policyFor({...c,position},p)[value]));
+}
+// changed: the user gives this player another place or role. Then only what the game offers there stays.
+function harmonizeCell(c,p,i,s,cells=state.teams[s].phases[p],changed=false){
  if(state.rules!=='game')return;
  const allowed=allowedRoles(c,p,s,cells);
- if(!retainedSourceCell(c,p,s)&&!allowed.includes(c.role)){const preferred=fallbackRole(c.position,p);giveRole(c,allowed.includes(preferred)?preferred:allowed[0])}
+ if(!allowed.includes(c.role)&&!keepsLostRole(c,p)){const preferred=fallbackRole(c.position,p);giveRole(c,allowed.includes(preferred)?preferred:allowed[0]);changed=true}
  const policy=policyFor(c,p,i,s);
- const retained=retainedSourceCell(c,p,s);
- for(const g of catalog.player_instructions){const value=c.instructions[g.id];if(value&&(g.phase!==p||policy[value]!=='0')&&retained?.instructions[g.id]!==value)c.instructions[g.id]=0}
+ for(const g of catalog.player_instructions){const value=c.instructions[g.id];if(value&&(g.phase!==p||policy[value]!=='0'&&(changed||!keptInstruction(c,p,value))))c.instructions[g.id]=0}
 }
-function harmonizeAll(){state.teams.forEach((t,s)=>{t.phases.forEach((cells,p)=>cells.forEach((c,i)=>harmonizeCell(c,p,i,s)));if(teamConflict(t.instructions)&&JSON.stringify(t.native_source_plan?.value?.instructions)!==JSON.stringify(t.instructions))t.instructions[31]=catalog.team_instructions.find(g=>g.id===31).options.find(o=>o.native_bit===0).id})}
+function keepsLostRole(c,p){return catalog.lost_role==='note'&&Object.values(catalog.role_eligibility_context).some(places=>places[c.position][p].includes(c.role))}
+function harmonizeAll(changed=()=>false){state.teams.forEach((t,s)=>{t.phases.forEach((cells,p)=>cells.forEach((c,i)=>harmonizeCell(c,p,i,s,cells,changed(c))));if(teamConflict(t.instructions))t.instructions[31]=catalog.team_instructions.find(g=>g.id===31).options.find(o=>o.native_bit===0).id})}
 function teamConflict(instructions){const bits=new Set(catalog.team_instructions.map(g=>g.options.find(o=>o.id===instructions[g.id]).native_bit));return catalog.team_conflicting_bits.some(([a,b])=>bits.has(a)&&bits.has(b))}
 function teamRuleControls(){if(view!=='tactics')return;$$('[data-ti]').forEach(e=>{const g=+e.dataset.ti;[...e.options].forEach(o=>{o.disabled=teamConflict({...team().instructions,[g]:+o.value});o.title=o.disabled?'与另一项同侧内套／外套指令互斥':''});const old=e.onchange;e.onchange=event=>{if(teamConflict({...team().instructions,[g]:+event.target.value})){toast('同侧内套和外套不能同时启用');render();return}old?.(event);render()}})}
 function policyControls(){
  if(view!=='tactics')return;
- const strict=state.rules==='game',c=current(),policy=policyFor(c),allowed=allowedRoles(c),retained=retainedSourceCell(c,phase,side);
- const selector=$('#slot-role');if(selector)selector.innerHTML=catalog.roles.filter(r=>allowed.includes(r.id)||(retained&&r.id===c.role)).map(r=>`<option value="${esc(r.id)}" ${r.id===c.role?'selected':''}>${esc(r.label)}</option>`).join('');
+ const strict=state.rules==='game',c=current(),policy=policyFor(c),allowed=allowedRoles(c);
+ const selector=$('#slot-role');if(selector)selector.innerHTML=catalog.roles.filter(r=>allowed.includes(r.id)||(r.id===c.role&&keepsLostRole(c,phase))).map(r=>`<option value="${esc(r.id)}" ${r.id===c.role?'selected':''}>${esc(r.label)}</option>`).join('');
  $$('[data-pi]').forEach(e=>{
   const g=PI_GROUPS()[e.dataset.pi],label=e.closest('label');label.hidden=strict&&g.phase!==phase;
   const forced=g.options.find(o=>o.id&&policy[o.id]==='3'),editable=g.options.some(o=>o.id&&policy[o.id]==='0');
-  e.disabled=strict&&(!!forced||!editable);
+  const own=c.instructions[g.id],noted=strict&&own&&g.phase===phase&&policy[own]==='1';
+  e.disabled=strict&&(!!forced||!editable)&&!noted;
   [...e.options].forEach(o=>{o.disabled=strict&&+o.value!==0&&policy[+o.value]!=='0'});
-  const retainedValue=c.instructions[g.id]&&retained?.instructions[g.id]===c.instructions[g.id];
-  if(strict&&forced&&!retainedValue)e.value=String(forced.id);
+  if(strict&&forced&&!noted)e.value=String(forced.id);
   const note=document.createElement('small');note.className='constraint-note';
-  if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
+  if(noted)note.textContent='游戏只在其他位置提供此选项';
+  else if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
   if(note.textContent)label.append(note);
  });
  if(c.duty==='0'&&selector&&!catalog.role_duties[c.role])selector.closest('label').insertAdjacentHTML('afterend',unknownDuty([c.role]));
  const count=$('.group-heading .tiny');if(count)count.textContent=strict?`${phase?'无球':'有球'}阶段 · ${phase?4:13} 组`:'实验输入 · 17 组';
  const note=$('.instructions-note');if(note)note.textContent=strict?'位置可用角色和指令锁定由原生代码判定。显示“角色固定”的选项由角色自动执行，不作为额外覆盖项写入。':'实验输入允许提交被角色忽略的覆盖项；原生引擎仍按自身角色规则执行。';
- if(selector)selector.onchange=e=>{giveRole(c,e.target.value);harmonizeCell(c,phase,slot,side);save();render()};
- for(const id of ['#slot-position','#formation']){const element=$(id);if(element){const old=element.onchange;element.onchange=e=>{old?.(e);harmonizeAll();save();render()}}}
+ if(selector)selector.onchange=e=>{giveRole(c,e.target.value);harmonizeCell(c,phase,slot,side,undefined,true);save();render()};
+ for(const id of ['#slot-position','#formation']){const element=$(id);if(element){const old=element.onchange;element.onchange=e=>{const before=new Map(team().phases[phase].map(c=>[c,c.position+c.role]));old?.(e);harmonizeAll(c=>before.has(c)&&before.get(c)!==c.position+c.role);save();render()}}}
  const lineup=$('#lineup-player');if(lineup){const old=lineup.onchange;lineup.onchange=e=>{
   const ownSide=side,own=state.teams[ownSide],markers=state.teams[1-ownSide];
   const order=t=>t.lineup.concat(t.players.map((_,i)=>i).filter(i=>!t.lineup.includes(i)));
@@ -42,7 +48,6 @@ function policyControls(){
   old?.(e);const after=order(own);for(const [c,target]of targets)if(target!==null)c.target_player=after.indexOf(target);save();render();
  }}
 }
-function rulesControl(){const host=$('.toolbar-right');if(!host)return;const label=document.createElement('span');label.className='rules-toggle';label.textContent='🔒 原版位置／角色／指令约束';host.prepend(label);teamRuleControls()}
 const OI_OPTIONS={press:[{id:0,label:'默认'},{id:1,label:'从不'},{id:2,label:'总是'}],mark:[{id:0,label:'默认'},{id:1,label:'从不'},{id:2,label:'总是'}],tackle:[{id:0,label:'默认'},{id:1,label:'正常'},{id:2,label:'谨慎'},{id:3,label:'凶狠'}],foot:[{id:0,label:'不指定'},{id:1,label:'左脚'},{id:2,label:'右脚'},{id:3,label:'弱势脚'}]};
 let oiTab='players';
 function oiControls(row,kind,id){return ['press','mark','tackle','foot'].map(k=>`<td>${select(OI_OPTIONS[k],row[k],`data-oi="${k}" data-kind="${kind}" data-index="${id}"`)}</td>`).join('')}
@@ -56,7 +61,7 @@ function oiContext(){
  if(!selected)return {controls:picker,notice:'选择对手后可按球员设置，也可直接设置各位置的指令。'};
  const id=saveInfo.id,club=saveClub,key=selected.key,token=[id,club,key].join('/');
  const entry=oiPreviews.get(token);
- const controls='<label>当前对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
+ const controls='<label>对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
  if(!entry){
   oiPreviews.set(token,{});
   api('/api/save/preview',{id,club_uid:club,key,scenario:state}).then(async result=>{
@@ -103,10 +108,10 @@ function bindOpposition(){
  });
 }
 function setPiecesView(){const t=team();return `${toolbar()}<div class="card"><div class="card-head"><div><h2>队长优先顺序</h2><div class="subtitle">第一名在首发中的候选人作为本场队长；空列表由原生引擎选择</div></div><span class="tag">核对实际队长</span></div><div class="card-body"><div class="captain-list">${t.captains.length?t.captains.map((p,i)=>`<div class="captain-row"><span>${i+1}</span><strong>${esc(displayName(t.players[p]))}</strong><span class="muted tiny">${t.lineup.includes(p)?'首发':'替补'}</span><button class="button small" data-cap-up="${i}" ${i===0?'disabled':''}>↑</button><button class="button small" data-cap-down="${i}" ${i===t.captains.length-1?'disabled':''}>↓</button><button class="button small ghost" data-cap-remove="${i}">移除</button></div>`).join(''):'<p class="muted">原生自动选择</p>'}</div><div class="captain-add">${select([{id:'',label:'选择候选队长…'},...t.players.map((p,i)=>({id:i,label:displayName(p)})).filter(p=>!t.captains.includes(p.id))],'','id="captain-add"')}<button class="button small" id="captain-clear">恢复自动选择</button></div></div></div><div id="setpiece-routines"></div>`}
-render=function(){if(!['opposition','setpieces'].includes(view))return baseRender();$('#page-title').textContent=view==='opposition'?'针对对手，细化比赛计划':'定位球与比赛职责';$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#workspace').innerHTML=view==='opposition'?oppositionView():setPiecesView();bind()};
-bind=function(){baseBind();rulesControl();policyControls();$$('[data-oi-tab]').forEach(b=>b.onclick=()=>{oiTab=b.dataset.oiTab;render()});bindOpposition();$$('[data-cap-remove]').forEach(b=>b.onclick=()=>{team().captains.splice(+b.dataset.capRemove,1);save();render()});for(const [tag,diff]of [['up',-1],['down',1]])$$(`[data-cap-${tag}]`).forEach(b=>b.onclick=()=>{const i=+b.dataset[tag==='up'?'capUp':'capDown'],a=team().captains;[a[i],a[i+diff]]=[a[i+diff],a[i]];save();render()});if($('#captain-add'))$('#captain-add').onchange=e=>{if(e.target.value!==''){team().captains.push(+e.target.value);save();render()}};if($('#captain-clear'))$('#captain-clear').onclick=()=>{team().captains=[];save();render()}};
+render=function(){if(!['opposition','setpieces'].includes(view))return baseRender();$('#page-title').textContent=view==='opposition'?'针对性指令':'定位球与职责';$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#workspace').innerHTML=view==='opposition'?oppositionView():setPiecesView();bind()};
+bind=function(){baseBind();teamRuleControls();policyControls();$$('[data-oi-tab]').forEach(b=>b.onclick=()=>{oiTab=b.dataset.oiTab;render()});bindOpposition();$$('[data-cap-remove]').forEach(b=>b.onclick=()=>{team().captains.splice(+b.dataset.capRemove,1);save();render()});for(const [tag,diff]of [['up',-1],['down',1]])$$(`[data-cap-${tag}]`).forEach(b=>b.onclick=()=>{const i=+b.dataset[tag==='up'?'capUp':'capDown'],a=team().captains;[a[i],a[i+diff]]=[a[i+diff],a[i]];save();render()});if($('#captain-add'))$('#captain-add').onchange=e=>{if(e.target.value!==''){team().captains.push(+e.target.value);save();render()}};if($('#captain-clear'))$('#captain-clear').onclick=()=>{team().captains=[];save();render()}};
 const renderConstrained=render;render=function(){if(state){const before=JSON.stringify(state.teams.map(t=>[t.phases,t.instructions]));const legacy=state.rules!=='game';state.rules='game';harmonizeAll();if(legacy||before!==JSON.stringify(state.teams.map(t=>[t.phases,t.instructions]))){save();toast('已按位置与角色规则调整不适用的选项，保留球员属性与其他配置')}}return renderConstrained()};
-for(const [name,label,symbol]of [['opposition','针对性指令','◎'],['setpieces','定位球与职责','⚑']]){const b=document.createElement('button');b.dataset.view=name;b.innerHTML=`${symbol} <span>${label}</span>`;b.onclick=()=>{view=name;render();window.scrollTo(0,0)};$('.rail nav').insertBefore(b,$('[data-view="results"]'))}
+for(const [name,label,symbol]of [['opposition','针对性指令','◎'],['setpieces','定位球与职责','⚑']]){const b=document.createElement('button');b.dataset.view=name;b.innerHTML=`${symbol} <span>${label}</span>`;b.onclick=()=>{view=name;render();window.scrollTo(0,0)};$('.rail nav').insertBefore(b,$('[data-view="lab"]'))}
 const TAKER_TYPES=[['penalties','点球'],['corners','角球'],['direct_free_kicks','直接任意球'],['wide_free_kicks','边路任意球'],['deep_free_kicks','对方半场任意球'],['throw_ins','进攻界外球']];
 let takerType='penalties',takerFoot='left_foot';
 const takerByFoot=()=>['corners','wide_free_kicks'].includes(takerType);

@@ -3,41 +3,62 @@ const tacticalLabNames={role:'角色实验室',team:'球队指令实验室',play
 
 const automaticPromise=(confidence=.95)=>`在得到确认的选项中，平均至少 ${Math.round(confidence*100)}% 确有作用。`;
 function automaticEstimate(plan){
- const count=value=>value.toLocaleString('en-US'),lines=[`${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场`];
- lines.push(plan.mode==='pooled'?'先同时初筛全部选项，再单独复测有希望的选项':'逐项与原战术直接比较，提前得出结论时停止');
- lines.push(`最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）`);
- if(plan.pair_target)lines.push(`可发现 ${plan.pair_target.toFixed(2)} 或更大的两项组合效应`);
- return lines.map(line=>`<span class="lab-estimate-line">${line}</span>`).join('');
+ const count=value=>value.toLocaleString('en-US');
+ return `<span class="lab-estimate-line" title="最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）"><span>${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场</span>${labMinutes(plan.typical)}</span>`;
 }
+// How long this many matches take at the speed of the latest experiment.
+const labMinutes=matches=>{const speed=matchSpeed();return speed?` · <span>约 ${bestMinutes(matches/speed)}</span>`:'';};
+// The labs of one change take their tactic from the board, not from the ticks of the list.
+const labTests=side=>`<span>${saveMode==='save'?'测试：战术板上您的球队':side?'测试：战术板上的客队':'测试：战术板上的主队'}</span>${state.teams[side].tactic_name?` · <span translate="no">${esc(state.teams[side].tactic_name)}</span>`:''}`;
 
-// Every lab dialog has the same tabs, so each one can be reached from any other.
+// The Lab page: one row of tabs, Find best tactic first, and the chosen lab below it. A lab is an element with what
+// its code uses of a dialog: open, showModal(), close() and the close event. It is drawn anew with the page, and
+// labMemory brings its choices back.
+const labTabNames={best:'寻找最佳战术',role:'角色',position:'位置与角色',player:'个人指令',team:'球队指令',attribute:'属性'};
+let labKind='best',labPaneNow=null;
+function labPane(name){
+ const pane=document.createElement('section');
+ pane.className='lab-pane '+name;pane.open=false;
+ pane.showModal=()=>{labPaneNow=pane;pane.open=true;labSteps(pane);$('#lab-pane').replaceChildren(pane);};
+ pane.close=()=>{
+  if(!pane.open)return;
+  pane.open=false;if(labPaneNow===pane)labPaneNow=null;
+  pane.dispatchEvent(new Event('close'));
+ };
+ return pane;
+}
 function labTabs(active){
- return `<div class="segmented tactical-lab-tabs">${Object.entries({attribute:'属性实验室',...tacticalLabNames}).map(([kind,label])=>
-  `<button type="button" data-lab-kind="${kind}" aria-pressed="${kind===active}"${kind===active?' class="active"':''}>${label}</button>`).join('')}</div>`;
+ const button=kind=>`<button type="button" data-lab-kind="${kind}" aria-pressed="${kind===active}"${kind===active?' class="active"':''}>${labTabNames[kind]}</button>`;
+ const [best,...single]=Object.keys(labTabNames);
+ return `<div class="lab-tabs"><div class="segmented">${button(best)}</div><span class="tiny muted" id="lab-tabs-single">一次测试一项改动：</span><div class="segmented" role="group" aria-labelledby="lab-tabs-single">${single.map(button).join('')}</div><div id="lab-latest"></div></div>`;
 }
-// change(kind) returns true when this dialog shows that lab itself; otherwise its own dialog opens.
-function bindLabTabs(dialog,change){
- dialog.querySelectorAll('[data-lab-kind]').forEach(button=>button.onclick=()=>{
-  const kind=button.dataset.labKind;
-  if(button.getAttribute('aria-pressed')==='true'||change?.(kind))return;
-  dialog.close();
-  if(kind==='attribute')openAttributeScreen();else if(kind==='best')openBestTactic();else openTacticalLab(kind);
+// A lab's form in two steps like Find best tactic: what is tested, and next to it the opponents, matches and start.
+function labSteps(pane){
+ const form=pane.querySelector('form:not(.best-form)');if(!form||form.querySelector('.lab-step'))return;
+ const last=':is([data-lab-conditions],[data-screen-conditions],.tactical-lab-toggles,[data-lab-estimate],[data-screen-estimate],[data-screen-status],.dialog-actions)';
+ const parts=[...form.children],steps=['测试什么','对手、场数与开始'].map((title,index)=>{
+  const step=document.createElement('section');step.className='lab-step card';step.innerHTML=`<h2><i>${index+1}</i>${title}</h2>`;
+  step.append(...parts.filter(part=>part.matches(last)===!!index));
+  return step;
  });
+ form.classList.add('lab-form');form.append(...steps);
 }
-function markLabTab(dialog,kind){
- dialog.querySelectorAll('[data-lab-kind]').forEach(button=>{
+// change(kind) returns true when this lab shows that kind itself; otherwise the other lab takes its place.
+function bindLabTabs(pane,change){pane.change=change;}
+function markLabTab(pane,kind){
+ labKind=kind;
+ $$('.lab-tabs [data-lab-kind]').forEach(button=>{
   const on=button.dataset.labKind===kind;
   button.classList.toggle('active',on);button.setAttribute('aria-pressed',String(on));
  });
+ showTacticsButton();
 }
-// The keyboard starts on the open lab's tab, not on the first one.
-const focusLabTab=dialog=>dialog.querySelector('[data-lab-kind][aria-pressed="true"]').focus();
 
-// Choices made in the lab dialogs, kept until the app is closed: each dialog's own under its name,
+// Choices made in the labs, kept until the app is closed: each lab's own under its name,
 // and under "shared" the team, venues, opponents and team quality that every lab asks for.
 const labChoices={};
 const labBoard=()=>JSON.stringify(state.teams.map(team=>[team.name,team.lineup,team.phases.map(cells=>cells.map(cell=>cell.position))]));
-// prefix names the dialog's fields (data-<prefix>-...). extra saves and loads what is not a field; its load gets
+// prefix names the lab's fields (data-<prefix>-...). extra saves and loads what is not a field; its load gets
 // stale=true when the line-up, shape or tested team is no longer the one saved, so that places on the pitch are dropped.
 function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()=>({}),load(){}},skip=[]}){
  const marker=`data-${prefix}-`,get=name=>dialog.querySelector(`[${marker}${name}]`);
@@ -62,7 +83,7 @@ function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()
    for(const [name,element] of fields())if(Object.hasOwn(own.fields,name))write(element,own.fields[name]);
    extra.load(own.extra,own.board!==labBoard()||own.side!==get('side').value);
   },
-  // Runs once, as the dialog closes.
+  // Runs once, as the lab closes.
   save(){
    if(!keep)return;
    keep=false;
@@ -70,27 +91,44 @@ function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()
    const kept=career?{id:career,rows:opponents.get()}:labChoices.shared?.opponents;
    labChoices.shared={side:get('side').value,both:get('both').checked,conditions:conditions.choices(),...(kept?{opponents:kept}:{})};
   },
-  // Back to the defaults: forgets this dialog's choices and the shared ones, then opens the dialog again.
+  // Back to the defaults: forgets this lab's choices and the shared ones, then opens it again.
   reset(open){keep=false;delete labChoices[key];delete labChoices.shared;dialog.close();open();}
  };
- // Saved as the dialog is told to close, by Esc or by the page, so that the lab opened next already finds the choices.
- const close=dialog.close.bind(dialog);
+ // Saved before it closes, so that the lab opened next already finds the choices.
+ const close=dialog.close;
  dialog.close=()=>{memory.save();close();};
- dialog.addEventListener('cancel',()=>memory.save());
  return memory;
 }
 
+// The closed sampling block names its current choices: every field of it, or only those marked for it.
+function samplingLine(dialog){
+ const block=dialog.querySelector('[data-sampling]'),marked=block.querySelectorAll('label[data-summary]');
+ const show=()=>{
+  const labels=[...(marked.length?marked:block.querySelectorAll('label'))].filter(label=>!label.closest('[hidden]'));
+  block.querySelector('[data-sampling-line]').innerHTML=labels.map(label=>{
+   const input=label.querySelector('input,select');
+   if(input.type==='checkbox')return input.checked?label.textContent.trim():'';
+   const value=input.tagName==='SELECT'?input.selectedOptions[0]?.textContent||'':input.value;
+   // A figure needs its name; a choice in words speaks for itself.
+   return /^[\d.%]+$/.test(value)?label.firstChild.textContent.trim()+' '+value:value;
+  }).filter(Boolean).map(text=>`<span>${esc(text)}</span>`).join(' · ');
+ };
+ // After the page has reacted to the change itself.
+ const later=()=>setTimeout(show);
+ for(const type of ['input','change'])dialog.addEventListener(type,later);
+ later();
+ return later;
+}
+
 function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
- const dialog=document.createElement('dialog');
- dialog.className='save-dialog tactical-lab-dialog';
- dialog.setAttribute('aria-labelledby','tactical-lab-title');
+ const dialog=labPane('tactical-lab-dialog card');
  const career=saveMode==='save',saveId=saveInfo?.id,clubId=saveClub;
  if(career&&(!saveLoaded||saveLoaded.save_id!==saveId||saveLoaded.club_uid!==clubId)){
   toast('请先将所选球队载入战术板');return;
  }
  let snapshot=clone(state);const sides=editableTeamSides();
  let selected=career?saveOpponents.filter(row=>saveChosen.has(row.key)&&row.available):[];
- dialog.innerHTML=`<h2 id="tactical-lab-title">实验室</h2>${labTabs(initial)}
+ dialog.innerHTML=`<p class="lab-tests" data-lab-about></p>
  <form><div class="attribute-options">
  <label>分析球队 ${select(sides.map(id=>({id,label:snapshot.teams[id].name})),sides.includes(side)?side:sides[0],'data-lab-side')}</label>
  <label>阶段 ${select([{id:'0',label:'有球阶段'},{id:'1',label:'无球阶段'},{id:'both',label:'有球与无球'}],String(phase),'data-lab-phase')}</label>
@@ -100,9 +138,11 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label data-lab-player-wrap>指定盯防球员 <select data-lab-player></select></label>
  </div>
  <fieldset class="attribute-slot-picker" data-lab-positions hidden><legend>要测试的位置</legend><div class="pitch lab-pitch" data-lab-pitch></div>
- <p class="tiny muted">每个所选位置都会测试全部角色。</p></fieldset>
+ <label>每个位置测试的角色 ${select([{id:'one',label:'一个角色（场次最少）'},{id:'all',label:'全部角色'}],'one','data-lab-roles')}</label>
+ <p class="tiny muted" data-lab-roles-note></p><div class="lab-place-roles" data-lab-role-list></div></fieldset>
  ${career?`<button type="button" class="button" data-lab-pick>选择存档对手</button> <span data-lab-opponent-count></span><p class="tiny muted" data-lab-opponent-names translate="no"></p>`:''}
  <div data-lab-conditions></div>
+ <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
  <div class="attribute-options">
  <label>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
  </div>
@@ -117,14 +157,15 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required></label>
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
- <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div>
- <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label></div>
+ <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div></details>
+ <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label>
+ <label><input type="checkbox" data-lab-events>记录红黄牌（红黄牌上限需要）</label></div>
  <p data-lab-estimate role="status"></p>
- <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button><button type="button" class="button" data-lab-close>取消</button>
- <button type="submit" class="button primary" disabled>开始战术实验</button></div></form>`;
+ <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button>
+ <button type="submit" class="button primary" data-starts disabled>开始</button></div></form>`;
  const get=name=>dialog.querySelector('[data-lab-'+name+']'),form=dialog.querySelector('form');
  const submit=form.querySelector('[type=submit]');
- const chosenPositions=new Set();
+ const chosenPositions=new Set(),chosenRoles=new Map(); // place -> the role the user picked instead of the suggested one
  // A career opponent on the board is not the one being played.
  const experimentTeams=()=>career?[snapshot.teams[0]]:snapshot.teams;
  let kind=initial,estimateTimer,requestNumber=0,starting=false;
@@ -134,13 +175,14 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   return {scenario:snapshot,kind,side:Number(get('side').value),phases:phases(),
    slots:kind==='team'?[0]:selectedSlot==='all'?Array.from({length:11},(_,i)=>i):[Number(selectedSlot)],
    groups:!['team','player'].includes(kind)||get('group').value==='all'?[]:[Number(get('group').value)],
-   ...(kind==='position'?{positions:[...chosenPositions]}:{}),mark_position:Number(get('mark').value),
+   ...(kind==='position'?{positions:[...chosenPositions],place_roles:get('roles').value==='all'?'all':Object.fromEntries([...chosenRoles].filter(([id])=>chosenPositions.has(id)))}:{}),mark_position:Number(get('mark').value),
    ...(!get('player-wrap').hidden&&get('player').value!==''?{mark_player:Number(get('player').value)}:{}),
    ...(career?{save_id:saveId,club_uid:clubId,opponents:selected.map(row=>row.key)}:{}),...conditions.payload(),
    seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value),
    exploration_count:Number(get('discovery').value),validation_count:Number(get('verification').value),
    home_away:get('both').checked,validate_all:get('all').checked,plan:get('plan').value,
-   target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value};
+   target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value,
+   event_details:get('events').checked};
  }
  function estimate(){
   get('promise').textContent=automaticPromise(Number(get('confidence').value));
@@ -155,9 +197,9 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    try{
     const result=await api('/api/tactical-screen/estimate',payload());
     if(current!==requestNumber||!dialog.open)return;
+    drawRoles(result.place_roles||[]);
     const line=text=>`<span class="lab-estimate-line">${text}</span>`;
     get('estimate').innerHTML=(result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
-     +line(`${career?selected.length:conditions.opponentCount()} 个对手 × ${conditions.matchupCount()} 种对阵 × ${get('both').checked?2:1} 个场地 = ${result.contexts} 组条件`)
      +(squadNote=>squadNote?line(squadNote):'')(conditions.squadNote(experimentTeams(),get('both').checked))
      +result.left_out.map(row=>line(leftOutPosition(row))).join('');
     submit.disabled=false;
@@ -184,7 +226,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    .map(g=>`<option value="${g.id}">${esc(g.label)}</option>`).join('');
   if([...get('group').options].some(o=>o.value===group))get('group').value=group;
   get('mark-wrap').hidden=kind!=='player'||!phases().includes(1);
-  get('player-wrap').hidden=get('mark-wrap').hidden||career||conditions.payload().opponents.join()!=='current';
+  get('player-wrap').hidden=get('mark-wrap').hidden||career||String(conditions.payload().opponents)!=='current';
   const opponent=snapshot.teams[1-s],player=get('player').value;
   // Each starter listed after the kept squad takes the place of the last kept substitute.
   const size=conditions.squadSize(snapshot.teams,1-s,get('both').checked);
@@ -192,12 +234,27 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   const order=opponent.lineup.concat(bench);
   get('player').innerHTML='<option value="">无需指定</option>'+order.map((index,i)=>`<option value="${i}">${esc(displayName(opponent.players[index]))}</option>`).join('');
   if([...get('player').options].some(o=>o.value===player))get('player').value=player;
-  markLabTab(dialog,kind);
+  markLabTab(dialog,kind);get('about').innerHTML=labTests(Number(get('side').value));
   estimate();
+ }
+ // One line per place: the role that will be tested there, and where the suggestion comes from.
+ function drawRoles(rows){
+  const html=rows.map(row=>`<label><span>${esc(desktopPositionNames[row.position])}</span> ${select(row.roles,row.role,`data-role-for="${row.position}"`)} <small class="muted">${row.role===row.guess?'建议：'+row.reason:'自选'}</small></label>`).join('');
+  const list=get('role-list');
+  if(list.dataset.shown===html)return; // keeps the keyboard on the menu just used
+  const focused=list.contains(document.activeElement)?document.activeElement.dataset.roleFor:null;
+  list.dataset.shown=html;list.innerHTML=html;
+  list.querySelectorAll('[data-role-for]').forEach(menu=>{
+   if(menu.dataset.roleFor===focused)menu.focus();
+   menu.oninput=()=>{const row=rows.find(row=>row.position===menu.dataset.roleFor);if(menu.value===row.guess)chosenRoles.delete(row.position);else chosenRoles.set(row.position,menu.value);};
+  });
  }
  function drawPitch(cells,team){
   get('positions').hidden=kind!=='position';
   if(kind!=='position')return;
+  const one=get('roles').value==='one';
+  get('roles-note').textContent=one?'先用一个角色找出合适的位置，再对表现好的位置测试全部角色。建议的角色只是起点，并未证明优于其他角色。当前位置仍测试全部角色。':'每个所选位置都会测试全部角色。';
+  if(!one||!chosenPositions.size)drawRoles([]);
   const moved=Number(get('slot').value),holder=new Map(cells.map((cell,i)=>[cell.position,i]));
   for(const id of [...chosenPositions])if(holder.has(id)&&holder.get(id)!==moved)chosenPositions.delete(id);
   get('pitch').innerHTML=`<div class="pitch-lines"><div class="halfway"></div><div class="centre-circle"></div><div class="box top"></div><div class="box bottom"></div><div class="six-yard top"></div><div class="six-yard bottom"></div></div>`+catalog.positions.map(p=>{
@@ -207,12 +264,13 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   get('pitch').querySelectorAll('[data-lab-position]').forEach(button=>button.onclick=()=>{
    const id=button.dataset.labPosition,on=!chosenPositions.delete(id);
    if(on)chosenPositions.add(id);
+   if(!chosenPositions.size)drawRoles([]);
    button.setAttribute('aria-pressed',String(on));estimate();
   });
  }
- const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);}});
+ const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);chosenRoles.clear();}});
  // The conditions block reports its own changes.
- form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('plan'),get('both')].includes(event.target))redraw();else estimate();};
+ form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot')].includes(event.target))chosenRoles.clear();if([get('side'),get('phase'),get('slot'),get('plan'),get('both'),get('roles')].includes(event.target))redraw();else estimate();};
 
  function limitPhases(){
   const both=get('phase').querySelector('[value=both]');both.disabled=kind==='position';
@@ -251,18 +309,19 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   starting=true;submit.disabled=true;
   try{
    const response=await api('/api/run-tactical-screen',payload());
-   dialog.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
+   dialog.close();await startedExperiment(response.id);
   }catch(error){get('estimate').textContent=error.message;submit.disabled=false;starting=false;}
  };
- get('close').onclick=()=>dialog.close();
  const memory=labMemory('lab',dialog,'lab',{conditions,career:career&&saveId+'/'+clubId,opponents:{get:()=>selected,set:rows=>{selected=rows;showCount();}},
-  extra:{save:()=>({kind,positions:[...chosenPositions]}),load:(saved,stale)=>{chosenPositions.clear();if(!stale)saved.positions.forEach(id=>chosenPositions.add(id));}}});
+  extra:{save:()=>({kind,positions:[...chosenPositions],roles:[...chosenRoles]}),load:(saved,stale)=>{
+   chosenPositions.clear();chosenRoles.clear();if(stale)return;
+   saved.positions.forEach(id=>chosenPositions.add(id));saved.roles.forEach(([id,role])=>chosenRoles.set(id,role));}}});
  get('reset').onclick=()=>memory.reset(()=>openTacticalLab(kind));
  dialog.onclose=()=>{clearTimeout(estimateTimer);dialog.remove();};
- document.body.append(dialog);dialog.showModal();
+ dialog.showModal();
  // Twice: the first pass sets the fields that decide what the other menus offer.
  for(let pass=0;pass<2;pass++){memory.restore();limitPhases();redraw();}
- focusLabTab(dialog);
+ samplingLine(dialog);
 }
 
 const leftOutPosition=row=>`未测试 ${desktopPositionNames[row.position]}：${esc(row.player)} 的角色 ${esc(row.role)} 在新阵型中不可用`;
@@ -285,8 +344,100 @@ const rowText=(row,option)=>FM27I18n.instruction(row.slot===null?'team':'player'
 const optionTitle=(row,kind)=>kind==='position'?`${desktopPositionNames[row.position]} · ${row.option}`:(row.slot===null||kind==='player'?rowText(row)+' · ':'')+rowText(row,row.option);
 const baselineTitle=row=>(row.baseline_position?desktopPositionNames[row.baseline_position]+' · ':'')+rowText(row,row.baseline_option);
 
+// Limits and weights are a way to look at the results table, the same for every lab experiment. The
+// experiment knows nothing of them: its matches, its retests and its verdicts stay as they are.
+const LAB_LIMITS='fm27-lab-limits';
+// Figure, label, factor and decimals of the number shown, highest limit and step of the arrows.
+const labFigures=[['conceded','场均失球',1,2,10,.1],['draws','平局（%）',100,1,100,1],['yellow','每场黄牌',1,2,20,.1],['red','38 场红牌',38,1,100,.5]];
+// Change from the unchanged tactic, label, and whether more of it is better.
+const labWeights=[['points','积分',1],['xg','净 xG',1],['yellow','黄牌',-1],['conceded','失球',-1],['draws','平局',-1]];
+const labPresets={balanced:{points:1,xg:.35,yellow:.25,conceded:.25,draws:.2},defensive:{points:1,xg:.25,yellow:.2,conceded:.6,draws:0}};
+const labView=(()=>{
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(LAB_LIMITS))||{};}catch{}
+ const numbers=(names,values,highest)=>Object.fromEntries(names.filter(name=>typeof values?.[name]==='number'&&values[name]>=0&&values[name]<=highest(name)).map(name=>[name,values[name]]));
+ return {limits:numbers(labFigures.map(row=>row[0]),saved.limits,name=>labFigures.find(row=>row[0]===name)[4]),
+  preset:Object.hasOwn(labPresets,saved.preset)||saved.preset==='custom'?saved.preset:'none',
+  weights:numbers(labWeights.map(row=>row[0]),labPresets[saved.preset]||saved.weights||{points:1,xg:.35},()=>100),columns:saved.columns===true};
+})();
+let labPanel=null; // the panel on the page, kept while the page around it is redrawn
+function labWeighted(){return labView.preset!=='none'&&Object.values(labView.weights).some(weight=>weight>0);}
+const labLimited=()=>Object.keys(labView.limits).length>0;
+const labSortKey=key=>key==='score'||key.startsWith('shown.');
+function labLimitsPanel(){
+ const off=labView.preset==='none'?' hidden':'',field=(kind,name,label,value,highest,step,more='')=>`<label${more}>${label}<input type="number" min="0" max="${highest}" step="${step}" value="${value??''}" data-${kind}="${name}"></label>`;
+ return `<details class="lab-limits" data-fold-key="lab-limits"><summary>上限与权重 <span class="tag" data-lab-limits-on${labLimited()||labWeighted()?'':' hidden'}>已启用</span></summary>
+ <p class="tiny muted">只改变下表的显示和顺序。比赛、复测和结论都不受影响。留空表示没有上限。</p>
+ <div class="lab-limits-grid">${labFigures.map(([name,label,,,highest,step])=>field('limit',name,`<span>${label}</span><small>上限</small>`,labView.limits[name],highest,step)).join('')}</div>
+ <div class="lab-limits-grid"><label><span>评分</span><small>权重方案</small><select data-weight-preset>${Object.entries({none:'不评分',balanced:'均衡',defensive:'重视防守',custom:'自定义'}).map(([id,label])=>`<option value="${id}"${id===labView.preset?' selected':''}>${label}</option>`).join('')}</select></label>
+ ${labWeights.map(([name,label])=>field('weight',name,`<span>${label}</span><small>权重</small>`,labView.weights[name]??0,100,.05,' data-weight-field'+off)).join('')}</div>
+ <p class="tiny muted" data-weight-field${off}>分数是与原战术相比的每场变化乘以权重：积分和净 xG 加分，黄牌、失球和平局减分。积分已经包含平局和失球的影响。</p>
+ <label class="lab-limits-columns"><input type="checkbox" data-lab-columns${labView.columns?' checked':''}>显示失球、平局和红黄牌列</label></details>`;
+}
+// Takes over what was changed in the panel. A weight that is changed makes the choice of weights the user's own.
+function labReadLimits(panel,changed){
+ const number=input=>{const value=input.value===''?NaN:Number(input.value);return value>=Number(input.min)&&value<=Number(input.max)?value:null;};
+ const preset=panel.querySelector('[data-weight-preset]'),weights=[...panel.querySelectorAll('[data-weight]')],before=labWeighted();
+ if(changed===preset){
+  const chosen=labPresets[preset.value];
+  if(chosen)for(const input of weights)input.value=chosen[input.dataset.weight];
+  labView.preset=preset.value;
+ }else if(changed.dataset.weight!==undefined)labView.preset=preset.value='custom';
+ const read=(inputs,key)=>Object.fromEntries(inputs.map(input=>[input.dataset[key],number(input)]).filter(([,value])=>value!==null));
+ labView.limits=read([...panel.querySelectorAll('[data-limit]')],'limit');
+ labView.weights=read(weights,'weight');
+ labView.columns=panel.querySelector('[data-lab-columns]').checked;
+ panel.querySelectorAll('[data-weight-field]').forEach(element=>element.hidden=labView.preset==='none');
+ panel.querySelector('[data-lab-limits-on]').hidden=!labLimited()&&!labWeighted();
+ if(labWeighted()&&!before)tacticalSort={key:'score',direction:-1};
+ if(tacticalSort&&(tacticalSort.key==='score'&&!labWeighted()||tacticalSort.key.startsWith('shown.')&&!labView.columns))tacticalSort=null;
+ try{localStorage.setItem(LAB_LIMITS,JSON.stringify(labView));}catch{}
+}
+// Over a limit only when the whole 95% range of the average is above it.
+function labLimitState(figure,limit,factor){
+ const above=value=>value*factor>limit+1e-9;
+ if(!above(figure.value))return 'within';
+ return figure.error&&above(abRange(figure.value,figure.error,figure.df)[0])?'over':'above';
+}
+// Rows in the chosen order with their score and limits, those over a limit last. basis(row) names the one stage
+// they rest on: the retest, or without one the matches before it.
+function labRows(rows,job,basis){
+ rows=rows.map(row=>{
+  const {retested,stage,figures,changes}=basis(row),change=name=>changes[name]??figures?.[name]?.delta;
+  const cards=name=>['yellow','red'].includes(name)&&(job.event_details===false||figures?.conceded);
+  const missing=name=>cards(name)?'没有红黄牌数据':job.tactical_screen.automatic?'没有复测数据':'还没有比赛';
+  const used=labWeights.filter(([name])=>labView.weights[name]>0),lacking=used.find(([name])=>change(name)==null);
+  const limits=labFigures.filter(([name])=>labView.limits[name]!==undefined).map(([name,label,factor,digits])=>{
+   const figure=figures?.[name],limit=labView.limits[name];
+   return figure?{state:labLimitState(figure,limit,factor),label,limit,value:(figure.value*factor).toFixed(digits)}:{state:'unknown',label,missing:missing(name)};
+  });
+  return {...row,retested,stage,figures,limits,missing,over:limits.some(limit=>limit.state==='over'),
+   score:labWeighted()&&!lacking?used.reduce((sum,[name,,sign])=>sum+sign*labView.weights[name]*change(name),0):null,lacking:lacking&&missing(lacking[0]),
+   shown:Object.fromEntries(labFigures.map(([name])=>[name,figures?.[name]?.value]))};
+ });
+ rows=sortTacticalRows(rows);
+ return [...rows.filter(row=>!row.over),...rows.filter(row=>row.over)];
+}
+const labRowClass=row=>row.over?' class="lab-over"':'';
+const labLimitLines=row=>row.limits.map(({state,label,value,limit,missing})=>`<small class="lab-limit ${state}">${
+ {over:`${label}：${value}，超出上限 ${limit}`,above:`${label}：${value}，高于上限 ${limit}，但不确定`,within:`${label}：${value}，在上限 ${limit} 以内`,unknown:`${label}：${missing}`}[state]}</small>`).join('');
+const labSigned=(value,digits)=>(value>0?'+':'')+value.toFixed(digits);
+const labScoreHeader=(attributes='')=>labWeighted()?tacticalHeader('score','分数',`class="lab-score" ${attributes}`):'';
+const labScoreCell=row=>labWeighted()?`<td class="lab-score">${row.score==null?`—<small>${row.lacking}</small>`:`${labSigned(row.score,2)}<small>${row.stage}</small>`}</td>`:'';
+const labFigureHeaders=(attributes='')=>labView.columns?labFigures.map(([name,label])=>tacticalHeader('shown.'+name,label,attributes)).join(''):'';
+const labFigureCells=row=>labView.columns?labFigures.map(([name,,factor,digits])=>{
+ const figure=row.figures?.[name];
+ if(!figure)return `<td class="lab-figures">—<small>${row.missing(name)}</small></td>`;
+ const shown=value=>(value*factor).toFixed(digits),[low,high]=abRange(figure.value,figure.error,figure.df);
+ return `<td class="lab-figures">${shown(figure.value)}${figure.error?`<small>95% 区间 ${shown(Math.max(0,low))} ～ ${shown(name==='draws'?Math.min(1,high):high)}</small>`:''}<small>与原战术相比 ${labSigned(figure.delta*factor,digits)}</small><small>${row.stage}</small><small>${figure.n.toLocaleString('en-US')} 场</small></td>`;
+}).join(''):'';
+const labNotice=job=>job.event_details===false&&(labView.columns||['yellow','red'].some(name=>labView.limits[name]!==undefined)||labWeighted()&&labView.weights.yellow>0)
+ ?'<p class="notice">此实验没有记录红黄牌。需要红黄牌数据时，请在开始实验前勾选“记录红黄牌”。</p>':'';
+const labOrderNote=()=>labLimited()||labWeighted()?'<p class="tiny muted">顺序按你自己的上限和权重排列。这不说明差异已得到证实。</p>':'';
+
 // Kept outside the table so the order survives refreshes during a run.
-let tacticalSort=null;
+// Weights that are on sort by their score until another heading is chosen.
+let tacticalSort=labWeighted()?{key:'score',direction:-1}:null;
 const tacticalColumns=[['win_rate','胜率'],['win_delta','胜率变化'],['points','场均积分'],['xg_delta','净 xG 变化'],['xg_p','偶然概率']];
 const luckHelp='仅凭运气出现这么大变化的概率。小字：按同时测试多个选项校正。';
 function nextTacticalSort(key){
@@ -300,7 +451,10 @@ function sortTacticalRows(rows){
  const {key,direction}=tacticalSort,[sample,field]=key.split('.');
  const name=row=>FM27I18n.translate(row.baseline_position?desktopPositionNames[row.position]:rowText(row))+' '+FM27I18n.translate(rowText(row,row.option));
  const value=row=>key==='option'?name(row):field?row[sample]?.[field]:row[sample];
+ // A retest and what came before it are different matches, so their order together would be partly luck.
+ const apart=labSortKey(key);
  return rows.map(row=>({row,value:value(row)})).sort((a,b)=>{
+  if(apart&&a.row.retested!==b.row.retested)return b.row.retested-a.row.retested;
   // Options without a result stay last in both directions.
   if(a.value==null||b.value==null)return (a.value==null)-(b.value==null);
   return direction*(key==='option'?a.value.localeCompare(b.value,FM27I18n.language):a.value-b.value);
@@ -323,6 +477,8 @@ const automaticColumns=[['verdict','结论'],['screen.delta','净 xG 变化'],['
 // current guess, which moves as options stop.
 function jobProgress(job){
  const count=value=>Number(value).toLocaleString('en-US');
+ // The proof of a tactic search can end before the last match of the plan.
+ if(job.open_total&&job.status!=='complete')return `${count(job.completed)} / 最多 ${count(job.total)}`;
  if(!job.tactical_screen?.automatic||job.earlier_version||job.status==='complete'||job.projected==null)return `${count(job.completed)} / ${count(job.total)}`;
  // Two figures are as much as the guess is worth.
  const step=10**Math.max(0,Math.floor(Math.log10(Math.max(1,job.projected)))-1);
@@ -353,7 +509,8 @@ function automaticReport(job){
  ${option.baseline_option?`<small>原方案 · ${esc(baselineTitle(option))}</small>`:''}
  ${option.adjustments.length?`<small>恢复角色预设 · ${option.adjustments.map(esc).join('、')}</small>`:''}`;
  let rows=settings.options.map((option,index)=>{const entry=state.options[index]||{},r=entry.retest;return {...option,...entry,entry,...(r?{retest:{...r,delta:r.live?r.live.delta:r.delta,adjusted:r.delta!=null?r.adjusted:null}}:{}),verdict:verdicts[judge(entry)][1]};});
- rows=tacticalSort?sortTacticalRows(rows):rows.sort((a,b)=>a.verdict-b.verdict||(a.retest?.adjusted??2)-(b.retest?.adjusted??2)||(a.screen?.p??2)-(b.screen?.p??2));
+ if(!tacticalSort||labSortKey(tacticalSort.key))rows.sort((a,b)=>a.verdict-b.verdict||(a.retest?.adjusted??2)-(b.retest?.adjusted??2)||(a.screen?.p??2)-(b.screen?.p??2));
+ rows=labRows(rows,job,row=>row.retest?{retested:true,stage:'复测',figures:row.retest.figures,changes:{points:row.retest.points,xg:row.retest.delta}}:{retested:false,stage:'初筛',changes:{xg:row.screen?.delta}});
  const header=([key,label])=>tacticalHeader(key,label,automaticHelp[key]?`title="${automaticHelp[key]}"`:'');
  const tall=column=>header(column).replace('<th','<th rowspan="2"');
  const rounds=state.screen_rounds||[],round=rounds[rounds.length-1],progress={screen:round?`第 1 步，共 2 步 · 组合初筛 · 第 ${rounds.length} 轮（最多 ${state.rounds_limit} 轮）· 本轮 ${count(round.matches)} 场，${round.options} 个选项`:'第 1 步，共 2 步 · 组合初筛',retest:`${pooled?'第 2 步，共 2 步 · ':''}独立复测 · 第 ${state.look+1}/${state.retest_sizes?.looks??5} 次检查`,done:'分析完成'}[state.stage];
@@ -367,13 +524,13 @@ function automaticReport(job){
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>${tacticalLabNames[settings.kind]}</h3>
  <div class="subtitle">${progress}</div></div></div>
  <div class="card-body"><p>目标净 xG 差异 ${settings.target.toFixed(2)} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
- ${labConditionsSummary(settings)}${labLeftOut(settings)}
- <div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}</tr>
+ ${labConditionsSummary(settings)}${labLeftOut(settings)}${labLimitsPanel()}
+ <div data-lab-table>${labNotice(job)}<div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${columns.slice(1).map(header).join('')}${matchupHeaders(settings)}</tr>`:
  // One group needs no group header; the columns span the matchup rows when there are any.
- matchupGroup(settings)?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${columns.map(tall).join('')}${matchupGroup(settings)}</tr><tr>${matchupHeaders(settings)}</tr>`:
- `<tr>${tacticalHeader('option','位置与选项')}${columns.map(header).join('')}</tr>`}</thead>
- <tbody>${rows.map(row=>`<tr><td>${title(row)}</td>${cells(row.entry)}${matchupCells(row.entry,settings)}</tr>`).join('')}</tbody></table></div>${pairs}</div></section>`;
+ matchupGroup(settings)?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${columns.map(tall).join('')}${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr><tr>${matchupHeaders(settings)}</tr>`:
+ `<tr>${tacticalHeader('option','位置与选项')}${labScoreHeader()}${columns.map(header).join('')}${labFigureHeaders()}</tr>`}</thead>
+ <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td>${title(row)}${labLimitLines(row)}</td>${labScoreCell(row)}${cells(row.entry)}${matchupCells(row.entry,settings)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}${pairs}</div></div></section>`;
 }
 
 function tacticalReport(job){
@@ -381,10 +538,13 @@ function tacticalReport(job){
  const format=(value,decimals=2)=>value==null?'—':value.toFixed(decimals);
  const percent=value=>value==null?'—':format(value*100,1)+'%';
  const delta=(value,scale=1)=>value==null?'—':(value>0?'+':'')+format(value*scale,scale===100?1:2);
- const rows=sortTacticalRows((job.tactical_report||[]).slice().sort((a,b)=>
+ const rows=labRows((job.tactical_report||[]).slice().sort((a,b)=>
   a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
   (b.validation.pairs>0)-(a.validation.pairs>0)||
-  (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1)));
+  (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1)),job,row=>{
+  const retested=row.validation.pairs>0,sample=retested?row.validation:row.exploration;
+  return {retested,stage:retested?'复测':'探索',figures:sample.figures,changes:{points:sample.points_delta,xg:sample.xg_delta}};
+ });
  const chance=value=>value<.001?'&lt;0.1%':percent(value);
  const cells=(row,sample)=>{
   const total=job.tactical_screen[sample+'_seeds'].length;
@@ -396,37 +556,76 @@ function tacticalReport(job){
   <td title="${luckHelp}">${metric.xg_p==null?'—':chance(metric.xg_p)}<small>${metric.xg_q==null?'':'校正后 '+chance(metric.xg_q)}</small></td>`;
  };
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div>
- <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}<div class="table-scroll"><table>
- <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}<th colspan="5">探索</th><th colspan="5">独立复测</th>${matchupGroup(job.tactical_screen)}</tr>
+ <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}${labLimitsPanel()}<div data-lab-table>${labNotice(job)}<div class="table-scroll"><table>
+ <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}<th colspan="5">探索</th><th colspan="5">独立复测</th>${matchupGroup(job.tactical_screen)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${['exploration','validation'].map(sample=>tacticalColumns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,field==='xg_p'?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
- <tbody>${rows.map(row=>`<tr><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
+ <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
  ${row.player?` · <span translate="no">${esc(row.player)}</span>`:''}</small><b>${esc(optionTitle(row,job.tactical_screen.kind))}</b>
  ${row.baseline_option?`<small>原方案 · ${esc(baselineTitle(row))}</small>`:''}
- ${row.adjustments.length?`<small>恢复角色预设 · ${row.adjustments.map(esc).join('、')}</small>`:''}</td>
- ${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}</tr>`).join('')}</tbody></table></div></div></section>`;
+ ${row.adjustments.length?`<small>恢复角色预设 · ${row.adjustments.map(esc).join('、')}</small>`:''}${labLimitLines(row)}</td>
+ ${labScoreCell(row)}${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}</div></div></section>`;
 }
 
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('[data-tactical-sort]');
  if(!button||!selectedJob?.tactical_screen)return;
- const key=button.dataset.tacticalSort,section=button.closest('.tactical-lab-results'),left=section.querySelector('.table-scroll').scrollLeft;
+ const key=button.dataset.tacticalSort;
  tacticalSort=nextTacticalSort(key);
- section.outerHTML=tacticalReport(selectedJob);
- $('.tactical-lab-results .table-scroll').scrollLeft=left;
+ redrawLabTable();
  $(`[data-tactical-sort="${key}"]`).focus({preventScroll:true});
 });
 
+// Only the table is written again: the section stays folded or open, and the field in use keeps the keyboard.
+function redrawLabTable(){
+ const table=$('.tactical-lab-results [data-lab-table]'),left=table.querySelector('.table-scroll').scrollLeft,fresh=document.createElement('template');
+ fresh.innerHTML=tacticalReport(selectedJob);
+ table.replaceChildren(...fresh.content.querySelector('[data-lab-table]').childNodes);
+ table.querySelector('.table-scroll').scrollLeft=left;
+}
+document.addEventListener('input',event=>{
+ const panel=event.target.closest?.('.lab-limits');
+ if(!panel||!selectedJob?.tactical_screen)return;
+ labReadLimits(panel,event.target);
+ redrawLabTable();
+});
+
+// A live update writes the page again. The panel in use outlives it, with half-typed numbers, its open state
+// and the keyboard on its field; the table stays scrolled to the same place.
+let labKept={};
+const labScroll=()=>$('.tactical-lab-results .table-scroll');
 const tacticalResultsPrevious=resultsView;
 resultsView=function(){
+ const active=document.activeElement;
+ labKept={left:labKept.job===selectedJob?.id?labScroll()?.scrollLeft:0,field:labPanel?.contains(active)?active:null};
  const html=tacticalResultsPrevious();
  if(!selectedJob?.tactical_screen)return html;
  // Settings and progress come first, then the results table.
  const report=tacticalReport(selectedJob),marker='<!--after-batch-status-->';
  return html.includes(marker)?html.replace(marker,()=>report):report+html;
 };
+function openLab(kind){
+ labPaneNow?.close();
+ markLabTab(null,kind);
+ if(saveMode==='save'&&(!saveLoaded||saveLoaded.save_id!==saveInfo?.id||saveLoaded.club_uid!==saveClub)){
+  $('#lab-pane').innerHTML='<div class="empty"><h2>请先将所选球队载入战术板</h2></div>';return;
+ }
+ if(kind==='attribute')openAttributeScreen();else if(kind==='best')openBestTactic();else openTacticalLab(kind);
+}
+function labPage(){return `${labTabs(labKind)}<div id="lab-pane"></div>`;}
 const tacticalBindPrevious=bind;
 bind=function(){
  tacticalBindPrevious();
- const button=$('#run-attribute-screen');
- if(button){if(button.textContent!=='实验室')button.textContent='实验室';button.onclick=()=>openTacticalLab();}
+ const panel=$('.tactical-lab-results .lab-limits'),box=labScroll();
+ if(panel&&labPanel)panel.replaceWith(labPanel);else if(panel)labPanel=panel;
+ if(panel)labKept.field?.focus({preventScroll:true});
+ if(box&&labKept.left)box.scrollLeft=labKept.left;
+ labKept={job:selectedJob?.id};
+ // The page was drawn anew: a lab that was open saves its choices and is drawn again with what is on the board now.
+ labPaneNow?.close();
+ if(view!=='lab')return;
+ $$('.lab-tabs [data-lab-kind]').forEach(button=>button.onclick=()=>{
+  const kind=button.dataset.labKind;
+  if(kind!==labKind&&!labPaneNow?.change?.(kind))openLab(kind);
+ });
+ openLab(labKind);
 };

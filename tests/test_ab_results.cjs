@@ -2,10 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('experiment-results.js'),labs=read('tactical-analysis.js');
-const c=vm.createContext({isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
+const select=(options,value,attributes)=>`<select ${attributes}>${options.map(o=>`<option>${o.label}</option>`).join('')}</select>`;
+const c=vm.createContext({select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
- +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen',c);
+ +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality',c);
 const near=(got,want)=>{assert.equal(got.length,want.length);got.forEach((value,index)=>assert.ok(Math.abs(value-want[index])<.0006,`${got} v ${want}`));};
 // Opponent 0: B minus A in net xG is .2 .4 .6 .0; opponent 1: -.5 -.5 -.3 -.3.
 const deltas=[[.2,.4,.6,0],[-.5,-.5,-.3,-.3]],runs=[];
@@ -20,6 +21,8 @@ const job={mode:'comparison',runs,schedule,tactic_snapshots:{A:{name:'Old'},B:{n
 const {matches}=c.abMatches(job),total=c.abRow(matches),rows=c.abOpponents(matches);
 assert.deepEqual([total.a.n,total.b.n,total.d.n,total.d.paired],[8,8,8,true]);
 assert.deepEqual([total.a.wins,total.a.draws,total.b.wins,total.b.points,total.d.points,total.d.gd,total.d.wins],[0,8,8,3,2,1,8]);
+// Every match ended alike: points have no known spread, so no range.
+assert.deepEqual([total.a.pointsRange,total.b.pointsRange,total.d.pointsRange],[null,null,null]);
 near([total.a.xg,total.a.xga,total.a.xgd,total.b.xgd],[1.15,1,.15,.1]);
 near(total.a.range,[.15-2.365*.119523/Math.sqrt(8),.15+2.365*.119523/Math.sqrt(8)]);
 near([rows[0].d.xgd,...rows[0].d.range],[.3,-.1108,.7108]);
@@ -30,17 +33,35 @@ near([c.abRow(rows[0].part.filter(m=>m.venue==='A')).d.xgd],[.2]);
 // Different seeds: unpaired, Welch.
 const apart=c.abDifference(matches.filter(m=>m.key==='0').map(m=>({...m,seed:m.seed+(m.group==='B'?100:0)})));
 assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]<0&&apart.range[1]>.6);
+// Points ranges by hand. A gets 3 1 0 0, B gets 3 3 1 0 on the same seeds: means 1 and 1.75, and B minus A is 0 2 1 0.
+{
+ const game=(group,seed,points)=>({group,seed,venue:'H',key:'0',quality:undefined,qualities:1,gf:points===3?1:0,ga:points?0:1,xg:1,xga:1});
+ const made=[[3,1,0,0],[3,3,1,0]].flatMap((list,g)=>list.map((points,seed)=>({...game('AB'[g],seed,points),...(points===1?{gf:1,ga:1}:{})})));
+ const {a,b,d}=c.abRow(made),sa=Math.sqrt(2/4),sb=Math.sqrt(2.25/4),sd=Math.sqrt(2.75/3/4);
+ near([a.points,b.points,d.points],[1,1.75,.75]);
+ near(a.pointsRange,[0,3]);near(b.pointsRange,[0,3]); // 1 +- 3.182 x .71 and 1.75 +- 3.182 x .75, kept within 0 to 3
+ near(d.pointsRange,[.75-3.182*sd,.75+3.182*sd]);
+ // Unpaired: Welch on the two means.
+ const loose=c.abDifference(made.map(m=>({...m,seed:m.seed+(m.group==='B'?100:0)})));
+ const freedom=(sa**2+sb**2)**2/((sa**4+sb**4)/3);
+ near(loose.pointsRange,[.75-c.abCritical(freedom)*Math.hypot(sa,sb),.75+c.abCritical(freedom)*Math.hypot(sa,sb)]);
+ // Inside 0 to 3 nothing is cut off: 40 matches, 20 won and 20 lost.
+ const many=c.abTactic(Array.from({length:40},(_,seed)=>game('B',seed,seed%2?3:0))),error=Math.sqrt(40*2.25/39/40);
+ near(many.pointsRange,[1.5-2.0227*error,1.5+2.0227*error]);
+ // Points need no xG: matches without statistics have their range as well.
+ assert.ok(c.abTactic(Array.from({length:40},(_,seed)=>({...game('B',seed,seed%2?3:0),xg:undefined}))).pointsRange);
+}
 // Critical values against published t tables.
 near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,1.984,1.962]);
-assert.match(c.abVerdict({range:[.1,.3]}),/B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
+assert.match(c.abVerdict({range:[.1,.3]}),/净 xG：B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
 assert.match(c.abVerdict({range:[-.1,.3]}),/没有明确差别/);assert.match(c.abVerdict({range:null}),/太少/);
 const order=()=>{const html=c.abReport(job);return html.indexOf('>Press<')<html.indexOf('>Block<');};
 c.setSort({key:'d.xgd',direction:1});assert.equal(order(),false);
 c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),true);
 c.setSort({key:'name',direction:1});assert.equal(order(),false);c.setSort(null);assert.equal(order(),true);
-assert.doesNotMatch(c.abReport(job),/ab-venue/);
-c.open.add('0');assert.equal(c.abReport(job).match(/ab-venue/g).length,2);
-assert.doesNotMatch(c.abReport(job),/NaN|undefined|null/);
+// One team quality: an opponent has nothing to unfold, and home and away are never listed.
+c.open.add('0');assert.doesNotMatch(c.abReport(job),/ab-toggle|ab-sub|ab-venue|[>][主客]</);
+assert.doesNotMatch(c.abReport(job),/NaN|undefined|null/);c.open.clear();
 // Quick runs without statistics, one venue, one opponent.
 const plain={mode:'comparison',runs:['A','B'].map(variant=>({variant,seed:1,result:{score:[1,0]}}))};
 assert.doesNotMatch(c.abReport(plain),/NaN|undefined|ab-toggle|tfoot/);
@@ -53,19 +74,18 @@ const statistics=(mode,rows)=>{
 };
 const made=[['A',[1,0],team(1,10,4,400,300,.5),team(.5,5,1,400,320,.5)],['A',[0,2],team(2,20,5,600,500,.6),team(1.5,15,5,400,280,.4)],
  ['B',[1,0],team(1.2,8,4,500,450,.55),team(.4,8,2,300,180,.45)],['B',[2,0],team(1.6,12,6,500,400,.65),team(.6,12,3,300,240,.35)]];
+// Each line: your team's A, B and B minus A, then the opponent's.
 const both=statistics('comparison',made);
-assert.deepEqual(both['失球'],['1.00','0.00','-1.00']);
-assert.deepEqual(both['对手 xG'],['1.00','0.50','-0.50']);
-assert.deepEqual(both['被射正次数'],['3.00','2.50','-0.50']);
-assert.deepEqual(both['每次被射门 xG'],['0.100','0.050','-0.050']);
-assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp']);
-assert.deepEqual(both['对手传球成功率'],['75.0%','70.0%','-5.0 pp']);
-assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp']);
-assert.deepEqual(both['控球率'],['55.0%','60.0%','+5.0 pp']);
-assert.doesNotMatch(c.matchStatistics({mode:'comparison',runs:made.map(([variant,score,...teams],seed)=>({variant,seed,result:{score},statistics:{teams}}))}),/的对手/);
+assert.deepEqual(both['进球'],['0.50','1.50','+1.00','1.00','0.00','-1.00']);
+assert.deepEqual(both['xG'],['1.50','1.40','-0.10','1.00','0.50','-0.50']);
+assert.deepEqual(both['射正'].slice(3),['3.00','2.50','-0.50']);
+assert.deepEqual(both['每次射门 xG'].slice(3),['0.100','0.050','-0.050']);
+assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp','50.0%','0.0%','-50.0 pp']);
+assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp','75.0%','70.0%','-5.0 pp']);
+assert.deepEqual(both['控球率'].slice(0,3),['55.0%','60.0%','+5.0 pp']);
 const single=statistics('single',made.slice(2));
-assert.deepEqual(single['零封率'],['100.0%','0.0%']);assert.deepEqual(single['xG'],['1.40','0.50']);
-assert.equal(Object.keys(single).length,19);
+assert.deepEqual([single['零封率'],single['xG'],single['进球'],single['成功传球']],[['100.0%','0.0%'],['1.40','0.50'],['1.50','0.00'],['425.00','210.00']]);
+assert.equal(Object.keys(single).length,11);
 assert.match(c.matchStatistics(plain),/没有球队统计/);
 assert.doesNotMatch(c.matchStatistics(job),/NaN|undefined/);
 
@@ -95,23 +115,75 @@ assert.equal(c.abDifference(c.abMatches(many({...strata,even:[]})).matches).rang
 // Pairs never cross qualities.
 const crossed=all.filter(m=>m.group==='A'?m.quality==='even':m.quality==='favourite');
 assert.equal(c.abDifference(crossed).paired,false);
-// Report: a row per quality and the combined row; the opponent table only with a mix.
+// Report: a row per quality and the combined row; the opponent table only with several opponents.
 const report=c.abReport(three);
 for(const text of ['劣势','势均力敌','优势','合计','+0.35','+1.20','-0.05','+0.50'])assert.ok(report.includes(text),text);
-assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,3);
+assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,2);
 assert.doesNotMatch(report,/NaN|undefined|null/);
-const table=c.matchStatistics(three);
-assert.equal(table.match(/colspan="3"/g).length,4);assert.match(table,/colspan="13"/);
-const xg=[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(table)[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
-assert.deepEqual(xg,['2.00','2.50','+0.50','1.00','1.35','+0.35','2.00','3.20','+1.20','3.00','2.95','-0.05']);
+// More statistics stays one narrow table: a team quality is chosen, not listed beside the others.
+const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
+assert.deepEqual(xg(),['2.00','2.50','+0.50','1.00','1.00','0.00']);
+c.statQuality.set('q','even');assert.deepEqual(xg(),['2.00','3.20','+1.20','1.00','1.00','0.00']);
+assert.match(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics(job),/data-stat-quality/);
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
-assert.match(c.matchStatistics(one),/colspan="9"/);assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
+assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
 assert.equal(c.qualityReport(one).match(/<tr>/g).length,5);assert.doesNotMatch(c.qualityReport(one),/NaN|undefined|null/);
+assert.match(c.qualityReport(one),/场均积分/);
+// A mix adds a table by opponent, also for one tactic.
+const mixed={...job,mode:'single',runs:runs.filter(r=>r.variant[0]==='B')};
+assert.match(c.qualityReport(mixed),/各对手战术的结果.*对手战术[^]*Press[^]*Block/);
 assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/labMatchup|劣势/);
+// Unfolding: team quality by opponent, on two venues, against a direct calculation on the same matches.
+{
+ const names=['Press','Block','Wide'],made=[];
+ ids.forEach((quality,q)=>names.forEach((opponent,entry)=>[0,1,2].forEach(seed=>['H','A'].forEach((venue,v)=>['A','B'].forEach(group=>{
+  const xg=1+q/3+(group==='B')*(entry-1+seed/10+v/20+q*entry/7);
+  made.push({variant:`${group}_${q}_${entry}_${venue}`,group,venue,quality,entry,seed,xg});
+ })))));
+ const crossed={mode:'comparison',tactic_pool:{enabled:true},run_conditions:{matchups:ids.map(id=>({id,tested_ca:138,opponent_ca:119}))},
+  schedule:Object.fromEntries(made.map(m=>[m.variant,{group:m.group,venue:m.venue,tested_side:+(m.venue==='A'),opponent_key:'x',matchup:m.quality}])),
+  runs:made.map(m=>{const teams=[team(m.xg,10,5,500,400,.5),team(1,10,5,500,400,.5)];if(m.venue==='A')teams.reverse();
+   return {variant:m.variant,seed:m.seed,tactic_pool_entry:{index:m.entry,name:names[m.entry],probability:1/3},result:{score:[1,1]},statistics:{teams}};})};
+ // Opponent e at quality q: both venues pooled, a block per venue and seed.
+ const direct=(q,entry)=>{
+  const deltas=made.filter(m=>m.group==='B'&&m.quality===ids[q]&&m.entry===entry).map(m=>m.xg-(1+q/3));
+  const mean=deltas.reduce((x,y)=>x+y)/6,error=Math.sqrt(deltas.reduce((s,x)=>s+(x-mean)**2,0)/5/6);
+  return [mean,mean-2.571*error,mean+2.571*error];
+ };
+ const signed=x=>(x>=.005?'+':'')+(Math.abs(x)<.005?0:x).toFixed(2);
+ const expected=(q,entry)=>{const [mean,low,high]=direct(q,entry);return [signed(mean),`${signed(low)} ～ ${signed(high)}`];};
+ // The lines under one row of one table: [label, change, range].
+ const under=(html,key)=>{
+  const from=html.indexOf(`data-ab-open="${key}"`),rest=html.slice(html.indexOf('</tr>',from)+5);
+  const block=/^(?:\s*<tr class="ab-sub">.*?<\/tr>)*/.exec(rest)[0];
+  return [...block.matchAll(/<th scope="row">(.*?)<\/th><td[^>]*>.*?<\/td><td>.*?<\/td><td[^>]*>(.*?)<\/td><td>(.*?)<\/td>/g)].map(x=>[x[1].replace(/<[^>]*>/g,'').split(' ')[0],x[2],x[3]]);
+ };
+ c.setSort(null);c.open.clear();
+ let html=c.abReport(crossed);
+ assert.equal(html.match(/ab-toggle/g).length,6);assert.doesNotMatch(html,/ab-sub/);
+ assert.doesNotMatch(html,/data-ab-open="(quality-)?total"/);
+ c.open.add('quality-even');c.open.add('2');html=c.abReport(crossed);
+ assert.deepEqual(under(html,'quality-even'),names.map((name,entry)=>[name,...expected(1,entry)]));
+ assert.deepEqual(under(html,'2'),['劣势','势均力敌','优势'].map((name,q)=>[name,...expected(q,2)]));
+ assert.equal(html.match(/ab-sub/g).length,6);assert.doesNotMatch(html,/NaN|undefined|null|ab-venue|[>][主客]</);
+ const order=()=>under(c.abReport(crossed),'quality-even').map(line=>line[0]).join();
+ c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),'Wide,Block,Press');
+ c.setSort({key:'name',direction:1});assert.equal(order(),'Block,Press,Wide');
+ assert.deepEqual(under(c.abReport(crossed),'2').map(line=>line[0]),['劣势','势均力敌','优势']);
+ c.setSort(null);assert.equal(order(),'Press,Block,Wide');
+ // One opponent: the team qualities have nothing to unfold, and no table repeats them.
+ c.open.add('0');
+ const lone=c.abReport({...crossed,runs:crossed.runs.filter(r=>r.tactic_pool_entry.index===0)});
+ assert.doesNotMatch(lone,/data-ab-open="quality-/);assert.doesNotMatch(lone,/对手战术/);
+ // A quality without matches has no arrow.
+ const early=c.abReport({...crossed,runs:crossed.runs.filter(r=>!r.variant.includes('_2_'))});
+ assert.doesNotMatch(early,/data-ab-open="quality-favourite"/);assert.match(early,/data-ab-open="quality-even"/);
+ c.open.clear();
+}
 console.log('A/B summary, opponent table and ranges verified');
 // The combined range when some qualities have few finished matches. The old size is the number of seeds.
 {
- const old=vm.createContext({isComparison:()=>true,esc:String,fmt:String,pct:String,FM27I18n:{language:'en',translate:x=>x}});
+ const old=vm.createContext({comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,esc:String,fmt:String,pct:String,FM27I18n:{language:'en',translate:x=>x}});
  const part=source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'));
  const changed=part.replace('const n=Math.min(...[...parts.values()].map(part=>part.length));','const n=blocks.size;');
  assert.notEqual(changed,part);vm.runInContext(changed,old);

@@ -87,12 +87,60 @@ def _counts(events):
     return goals,cards
 
 
+def _name_goal_minutes(goals, registered):
+    """Give goals that only have a clock the minute and stoppage time of the final registry.
+
+    Both lists are in order, so a player's first goal is his first in the other."""
+    def key(goal):
+        return goal['side'], goal['own_goal'], goal['scorer']['side'], goal['scorer']['native_id']
+    named = {}
+    for goal in sorted(registered, key=lambda goal: (goal['nominal_minute'], goal['added_minute'])):
+        named.setdefault(key(goal), []).append(goal)
+    scored = {}
+    for goal in goals:
+        if goal['scorer']:
+            scored.setdefault(key(goal), []).append(goal)
+    for who, found in scored.items():
+        if len(found) == len(named.get(who, ())):
+            for goal, source in zip(found, named[who]):
+                goal.update(nominal_minute=source['nominal_minute'], added_minute=source['added_minute'])
+
+
+HALF = 45 * 240  # the match clock counts a quarter of a second
+
+
+def goal_minute(goal, match_minutes=90):
+    """The displayed minute of a goal without its stoppage time (45 for 45+2), or None if it cannot be told."""
+    if goal.get('nominal_minute') is not None:
+        return goal['nominal_minute']
+    clock, tick = goal.get('clock'), goal.get('tick')
+    if clock is None:
+        return None
+    if HALF <= clock < HALF + 10 * 240:
+        # The clock runs on in the first half's stoppage time and goes back to 45:00 for the second half,
+        # the tick does not: it is one ahead of the clock in the first half and further ahead after it.
+        if tick is None:
+            return None
+        if tick - clock <= 1:
+            return 45
+    minute = clock // 240 + 1
+    if minute <= 90 or match_minutes == 90:
+        return min(minute, 90)
+    # With extra time, a clock past 90:00 can be either.
+    return None
+
+
 def _match_health(rows, marker, registry, scenario):
     snapshots = [r for r in rows if r.get('event') == 'native_live_condition']
     if not snapshots:
         return {}
     names = _people(scenario)
     roster = {(p['side'], p['native_id']): p for p in marker['players']}
+    # The engine's final totals hold 20 players of a side; the rest of a longer bench is read from the kick-off.
+    for side in range(2):
+        for index, uid in enumerate([u for s, u, _ in snapshots[0]['players'] if s == side]):
+            if uid in names[side]:
+                roster.setdefault((side, uid), {'side': side, 'native_id': uid, 'roster_index': index})
     profiles = {key: {'side': key[0], 'native_id': key[1],
                       'name': names[key[0]].get(key[1], {}).get('name', str(key[1])),
                       'percent': []} for key in roster}
@@ -246,7 +294,9 @@ def collect(rows,scenario,position_names):
             registry_verified=True
             # Keep precise event-time positions and clock where the queue was
             # already complete. The final registry independently validates it.
-            if not events.get('scorers_verified_against_native_totals'):
+            if events.get('scorers_verified_against_native_totals'):
+                _name_goal_minutes(events['goals'],goals)
+            else:
                 events['provisional_queue_goals']=events['goals'];events['goals']=goals
                 events['goal_source']='original_final_incident_registry'
             events.update(collected=True,scorers_verified_against_native_totals=True,cards_verified_against_native_totals=True)

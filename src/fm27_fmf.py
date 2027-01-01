@@ -28,6 +28,8 @@ def tactics_archive(plan,title):
     payload=b''.join(chunks)
     return HEADER+struct.pack('<QQB',17+len(payload),17,3)+payload+HEADER+zstd_raw(toc)
 
+# A plan has about 2 KB. Repeated blocks can claim any size in a few bytes.
+FRAME_LIMIT=1<<20
 def _zstd_frame(value,start):
     if value[start:start+4]!=ZSTD_MAGIC:raise ValueError('战术归档缺少 Zstandard 数据')
     position=start+4
@@ -46,6 +48,7 @@ def _zstd_frame(value,start):
         if position+3>len(value):raise ValueError('Zstandard 块头越过归档边界')
         header=int.from_bytes(value[position:position+3],'little');position+=3
         last=header&1;kind=header>>1&3;size=header>>3
+        if len(result)+size>FRAME_LIMIT:raise ValueError('战术归档的内容过大')
         if kind==0:
             if position+size>len(value):raise ValueError('Zstandard 原始块越过归档边界')
             if declared is not None and len(result)+size>declared:raise ValueError('Zstandard 帧内容长度与声明不符')
@@ -118,19 +121,22 @@ def tactics_plan(payload):
 
 SP_HANDLERS=['DEFEND_CORNER','DEFEND_FREE_KICK','DEFEND_ID_WIDE_FREE_KICK','DEFEND_ID_DEEP_FREE_KICK','DEFEND_LONG_THROW_IN','ATTACK_CORNER','ATTACK_FREE_KICK','ATTACK_ID_WIDE_FREE_KICK','ATTACK_ID_DEEP_FREE_KICK','THROW_IN']
 SP_EXTENSIONS=['.dcspr','.dfkspr','.dfkspr','.dfkspr','.tispr','.acspr','.afkspr','.afkspr','.afkspr','.tispr']
-def setpiece_archive(kind,routine):
-    extra=bytes(routine.get('throw_in_variant_bytes', ())) if kind==9 else b''
-    ext=SP_EXTENSIONS[kind];magic=(ext[1:4][::-1]+'.').encode('ascii');payload=bytearray(bytes([3,1])+magic+struct.pack('<H',61 if extra else 60))
-    payload+=extra
+def routine_bytes(routine):
+    payload=bytearray()
     for key in ['swing','strategy']:
         if routine[key]!=255:payload.append(routine[key])
     for group,values in enumerate(routine['groups']):payload+=bytes([group,len(values)]+values)
     payload+=bytes([len(routine['priority'])]+routine['priority'])
     backups=[(g,i,v)for g,values in enumerate(routine['backups'])for i,v in enumerate(values)if v]
     payload+=bytes([len(backups)])+b''.join(bytes(x)for x in backups)
-    title=routine['name'];payload+=string(title)+bytes([routine['frequency']])+struct.pack('<I',0x4e554c4c)+bytes([routine.get('opaque_flags',0)])
-    details=bytes.fromhex('03016d6f612e0400')+string(SP_HANDLERS[kind]+'_ROUTINE_TYPE_HANDLER')+string(title)+string('FM27 tactics editor')+bytes(6)+bytes([255])*16+string('FM27 Tactics')+bytes.fromhex('020001000281490d03010010')+uuid.uuid4().bytes[:10]
-    chunks=[zstd_raw(bytes(payload)),zstd_raw(details)];now=int(time.time())
+    return bytes(payload+string(routine['name'])+bytes([routine['frequency']])+struct.pack('<I',0x4e554c4c)+bytes([routine.get('opaque_flags',0)]))
+def setpiece_archive(kind,routine):
+    extra=bytes(routine.get('throw_in_variant_bytes', ())) if kind==9 else b''
+    ext=SP_EXTENSIONS[kind];content=bytes([3,1])+(ext[1:4][::-1]+'.').encode('ascii')+struct.pack('<H',61 if extra else 60)+extra+routine_bytes(routine)
+    return archive(routine['name'],ext,content,SP_HANDLERS[kind]+'_ROUTINE_TYPE_HANDLER')
+def archive(title,ext,payload,handler):
+    details=bytes.fromhex('03016d6f612e0400')+string(handler)+string(title)+string('FM27 tactics editor')+bytes(6)+bytes([255])*16+string('FM27 Tactics')+bytes.fromhex('020001000281490d03010010')+uuid.uuid4().bytes[:10]
+    chunks=[zstd_raw(payload),zstd_raw(details)];now=int(time.time())
     def entry(name,extension,offset,stored,raw):return string(name)+string(extension)+struct.pack('<QQQqq',offset,stored,raw,now,now)
     toc=string(title)+struct.pack('<I',1)+entry(title,ext,0,len(chunks[0]),len(payload))+struct.pack('<I',1)+string('_data')+struct.pack('<I',1)+entry('details','.aom',len(chunks[0]),len(chunks[1]),len(details))+struct.pack('<I',0)
     body=b''.join(chunks);return HEADER+struct.pack('<QQB',17+len(body),17,3)+body+HEADER+zstd_raw(toc)

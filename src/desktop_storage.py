@@ -212,3 +212,26 @@ def publish_summary(directory, name='summary'):
             return False
         raise
     return True
+
+
+# Run from source, two servers can share a data folder: only what is this old is certainly left over.
+LEFT_OVER_SECONDS = 3600
+
+
+def left_over(path):
+    try:
+        return time.time()-path.stat().st_mtime > LEFT_OVER_SECONDS
+    except OSError:
+        return False
+
+
+def remove_file(path, removed, kind):
+    """Delete one file and count it in ``removed`` under its kind, or as failed."""
+    try:
+        size = path.stat().st_size
+        path.unlink()
+    except OSError:
+        removed['failed'] += 1
+    else:
+        removed[kind] += 1
+        removed['bytes'] += size
