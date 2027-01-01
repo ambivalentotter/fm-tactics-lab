@@ -5,6 +5,8 @@ import json
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -88,6 +90,31 @@ class HistoryTests(HistoryCase):
         self.assertEqual(self.start(), [])
         self.assertEqual(self.get('/api/jobs?brief=1'), first)
         self.assertTrue(all('runs' not in job and '_page_runs' not in job for job in app.JOBS.values()))
+
+    def test_every_experiment_is_listed_and_older_ones_do_not_hold_up_the_first_start(self):
+        for number in range(45):
+            self.save(f'one_{number:02}', created=number)
+        entered, released, read = threading.Event(), threading.Event(), storage.read_summary
+
+        def slow(path):
+            if threading.current_thread() is not threading.main_thread():
+                entered.set()
+                released.wait(30)
+            return read(path)
+        self.addCleanup(released.set)
+        with patch.object(storage, 'read_summary', slow):
+            app.initialize_service()
+            self.assertTrue(entered.wait(30))
+            self.assertEqual([row['id'] for row in self.get('/api/jobs?brief=1')], [f'one_{number:02}' for number in range(5, 45)])
+            released.set()
+            end = time.time() + 30
+            while len(app.JOBS) < 45 and time.time() < end:
+                time.sleep(.01)
+        listed = [f'one_{number:02}' for number in range(45)]
+        self.assertEqual([row['id'] for row in self.get('/api/jobs?brief=1')], listed)
+        # From then on all of them are there at once.
+        self.assertEqual(self.start(), [])
+        self.assertEqual([row['id'] for row in self.get('/api/jobs?brief=1')], listed)
 
     def test_opening_reads_the_matches_and_sends_no_evidence(self):
         folder, job = self.save()
