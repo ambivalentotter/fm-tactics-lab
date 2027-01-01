@@ -401,6 +401,7 @@ window.FM27EnglishMessages = {
  "{} 场/分钟 · 最多还剩 {} 分钟": "{}/min · at most {} min left",
  "{} 场/分钟 · 最多还剩 {} 小时 {} 分钟": "{}/min · at most {} h {} min left",
  "一套战术的比赛": "Plays one tactic",
+ "有一场比赛的日志无法读取。已完成的场次已保留。": "The log of one match could not be read. Finished matches are kept.",
  "{} 套战术对相同的对手": "{} tactics against the same opponents",
  "测试对一套战术的改动": "Tests changes to one tactic",
  "测试球员属性的改动": "Tests changes to player attributes",
