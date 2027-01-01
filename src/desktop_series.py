@@ -265,6 +265,7 @@ def overview(app, key):
             table = last.get('tactical_report')
             value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
                                  tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
+                                 home=not any(row['reverse'] for row in last['tactical_screen']['contexts']),
                                  table={name: value for name, value in table.items() if name not in ('needs', 'groups')}
                                  if isinstance(table, dict) and 'tactics' in table else None)
         return copy.deepcopy(value)

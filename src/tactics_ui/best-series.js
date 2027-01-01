@@ -80,7 +80,7 @@ function seriesRow(row,selected){
  <td>${row.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${row.id}">打开</button>`} ${row.result?`<button type="button" class="button small" data-best-save="${row.id}">${row.result.verdict==='better'?'保存新战术':'导出试过的战术'}</button>`:''}</td></tr>`;
 }
 // The final round as the comparison page understands it.
-const seriesFinalJob=view=>({id:'series-'+view.id,status:view.last.status==='complete'?'shown':view.last.status,tactical_report:{dropped:[],...view.last.table},tactical_screen:{tactics:view.last.tactics.map(name=>({name}))}});
+const seriesFinalJob=view=>({id:'series-'+view.id,status:view.last.status==='complete'?'shown':view.last.status,tactical_report:{dropped:[],...view.last.table},tactical_screen:{contexts:view.last.home?[{reverse:0}]:[],tactics:view.last.tactics.map(name=>({name}))}});
 function seriesRanking(view){
  const model=compareModel(seriesFinalJob(view));
  return {...model,key:'series',rows:model.rows.map(row=>({...row,unfolds:false}))};
