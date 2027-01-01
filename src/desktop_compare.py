@@ -229,7 +229,7 @@ class Cells:
     def _scored(self, weight):
         """{cell: (matches, averages, (variances, covariance))} of the points estimate of a match from its two sides."""
         if weight not in self.scores:
-            found = self.scores[weight] = {}
+            found = {}
             for cell, rows in self.matches.items():
                 if len(rows) < 2:
                     continue
@@ -241,6 +241,7 @@ class Cells:
                     means[turned] = math.fsum(values) / count
                     offs[turned] = [value - means[turned] for value in values]
                 found[cell] = count, means, [sum(map(mul, offs[one], offs[two])) / (count - 1) for one, two in ((0, 0), (1, 1), (0, 1))]
+            self.scores[weight] = found     # only when complete: several requests can ask for the same figures at once
         return self.scores[weight]
 
     def complete(self, tactic, contexts):
