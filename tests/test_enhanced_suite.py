@@ -11,7 +11,6 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 import fm27_fmf
 import fm27_fmf_offline
-import desktop_tactical_analysis as ta
 import desktop_enhanced_analytics as ea
 import desktop_season_suite as ss
 import fm27_season as rules
@@ -76,46 +75,6 @@ class TestOfflineFmf(unittest.TestCase):
                 self.assertEqual(decoded['phases'][ph][i]['position'], team['phases'][ph][i]['position'])
                 self.assertEqual(decoded['phases'][ph][i]['role'], team['phases'][ph][i]['role'])
                 self.assertEqual(decoded['phases'][ph][i]['instructions'], team['phases'][ph][i]['instructions'])
-
-
-class TestConstraints(unittest.TestCase):
-    def _fake_run(self, variant, seed, score, xg_pair, yellows_side0):
-        cards = [{'card': 'yellow', 'player': {'side': 0, 'name': f'P{i}'}} for i in range(yellows_side0)]
-        return {
-            'variant': variant, 'seed': seed, 'verified': True,
-            'result': {'score': score},
-            'statistics': {'teams': [{'xg': xg_pair[0]}, {'xg': xg_pair[1]}]},
-            'events': {'collected': True, 'cards': cards, 'goals': []},
-        }
-
-    def test_hard_and_soft_constraints(self):
-        runs = [
-            self._fake_run('B', 1, [1, 1], (1.2, 1.0), 1),
-            self._fake_run('V0', 1, [2, 1], (1.8, 1.0), 4),  # wins, but 4 yellow cards!
-            self._fake_run('V1', 1, [2, 1], (1.7, 0.9), 1),  # wins with only 1 yellow card!
-        ]
-        settings = {
-            'exploration_seeds': [1], 'validation_seeds': [],
-            'cases': [
-                {'phase': 1, 'slot': None, 'group': '铲抢', 'option': '凶狠', 'entries': [{'baseline': 'B', 'variant': 'V0', 'side': 0, 'opponent': 'Opp'}]},
-                {'phase': 1, 'slot': None, 'group': '铲抢', 'option': '标准', 'entries': [{'baseline': 'B', 'variant': 'V1', 'side': 0, 'opponent': 'Opp'}]},
-            ],
-            'constraints': {
-                'hard': {'max_yellow_per_match': 2.0},
-                'soft': {'points': 1.0, 'xg_diff': 0.35, 'yellow_penalty': 0.5, 'ga_penalty': 0.0, 'draw_penalty': 0.0},
-            },
-        }
-        rows = ta.report(runs, settings)
-        self.assertFalse(rows[0]['constraint_status']['passed'])
-        self.assertTrue(rows[1]['constraint_status']['passed'])
-        self.assertGreater(rows[1]['constraint_status']['composite_score'], rows[0]['constraint_status']['composite_score'])
-        # Without constraints, shortlist uses pure points/xG; with constraints, passing candidate beats violating candidate
-        picked = ta.shortlist(rows, settings['constraints'])
-        self.assertIn(1, picked)
-        # Multiple hard constraints (GA & draw rate)
-        rows_ga = ta.evaluate_constraints(rows, {'hard': {'max_goals_against': 0.5, 'max_draw_rate': 50.0}})
-        self.assertFalse(rows_ga[0]['constraint_status']['passed'])
-        self.assertTrue(any('场均失球' in v for v in rows_ga[0]['constraint_status']['violations']))
 
 
 class TestEnhancedAnalytics(unittest.TestCase):

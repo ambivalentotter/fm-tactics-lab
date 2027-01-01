@@ -124,30 +124,5 @@ function loadContext() {
  assert.match(saveHtml, /展开主客场扩展指标分层/);
  assert.match(saveHtml, /测试二号球员/);
 
- // 4. Tactical lab report sorts passing constraint rows above failing rows & renders badges
- const tacJob = {
-  id: 't1', status: 'complete', completed: 12, total: 12,
-  tactical_screen: { kind: 'role', exploration_seeds: [1, 2, 3, 4], validation_seeds: [5, 6] },
-  tactical_report: [
-   {
-    phase: 0, slot: 10, position: 'ST', player: 'Forward X', group: '角色实验室', option: '抢点前锋', baseline_option: '中锋', adjustments: [],
-    exploration: { pairs: 4, seeds: 4, win_rate: 0.75, baseline_win_rate: 0.5, win_delta: 0.25, win_error: 0.1, points: 2.25, xg_delta: 0.3, goals_against: 2.1, draw_rate: 0.0, yellow_cards: 3.0, yellow_delta: 1.5 },
-    validation: { pairs: 0, seeds: 0 },
-    constraint_status: { passed: false, violations: ['场均黄牌 3.00 > 1.50'], composite_score: 1.1 },
-   },
-   {
-    phase: 0, slot: 10, position: 'ST', player: 'Forward X', group: '角色实验室', option: '拖后前锋', baseline_option: '中锋', adjustments: [],
-    exploration: { pairs: 4, seeds: 4, win_rate: 0.5, baseline_win_rate: 0.5, win_delta: 0.0, win_error: 0.1, points: 1.75, xg_delta: 0.2, goals_against: 1.0, draw_rate: 0.25, yellow_cards: 1.0, yellow_delta: -0.5 },
-    validation: { pairs: 2, seeds: 2, win_rate: 0.5, baseline_win_rate: 0.5, win_delta: 0.0, win_error: 0.1, points: 2.0, xg_delta: 0.25, goals_against: 1.0, draw_rate: 0.5, yellow_cards: 1.0, yellow_delta: -0.5 },
-    constraint_status: { passed: true, violations: [], composite_score: 1.95 },
-   },
-  ],
- };
- ctx.selectedJob = tacJob;
- const tacHtml = ctx.resultsView();
- assert.match(tacHtml, /满足约束 · 1\.95/);
- assert.match(tacHtml, /超出约束：场均黄牌 3\.00 &gt; 1\.50/);
- assert.ok(tacHtml.indexOf('拖后前锋') < tacHtml.indexOf('抢点前锋'), 'Passing constraint candidate must sort before violating candidate');
-
- console.log('Enhanced UI tests passed: season button, running throttle, multi-dim analytics, time-bands, player table, and constraint sorting verified');
+ console.log('Enhanced UI tests passed: season button, running throttle, multi-dim analytics, time-bands and player table verified');
 })().catch(err => { console.error(err); process.exitCode = 1; });

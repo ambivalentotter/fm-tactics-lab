@@ -1665,7 +1665,7 @@ def execute(job,scenarios,seeds):
             runner.run(pending_tasks(discovery), result, progress)
             if not runner.stop.is_set() and not job['failures']:
                 rows = tactical_analysis.report(job['runs'], settings)
-                selected = set(range(len(rows))) if settings['validate_all'] else tactical_analysis.shortlist(rows, settings.get('constraints'))
+                selected = set(range(len(rows))) if settings['validate_all'] else tactical_analysis.shortlist(rows)
                 labels = {entry[key] for i in selected for entry in settings['cases'][i]['entries']
                           for key in ('baseline', 'variant')}
                 validation = pending_tasks(set(settings['validation_seeds']), labels)
@@ -2245,10 +2245,9 @@ class TacticsApi:
                 if path == '/api/run-tactical-screen':
                     with IMPORT_LOCK:
                         variants,tactical_details,scenario,seed_mode,seeds,total=prepare_tactical_screen(data,scenario)
-                    if isinstance(data.get('constraints'), dict):
-                        tactical_details['constraints'] = data['constraints']
                     reference = None
-                    event_details = bool(data.get('event_details', False))
+                    # Cards are recorded only when asked for. Find best tactic has no use for them.
+                    event_details = data.get('event_details', False) and 'best' not in tactical_details
                     require_space(RUNS,additional_bytes=total*256*1024)
                 elif path=='/api/run-attribute-screen' and data.get('seed_mode')=='random':
                     seed_count=integer(data.get('count'),6,300,'总种子数')
