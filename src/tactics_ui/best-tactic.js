@@ -42,6 +42,8 @@ function bestReport(job){
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
  const rest=['rest','again_rest'].includes(offer?.kind);
  const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术最多约有 3.9% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
+ // Matches of this proof are still to come, also where the rest of an ended one is played: no final words yet.
+ const live=abPlaying(job)&&(!done||/rest$/.test(settings.more?.at(-1))),proven=proof?.verdict==='better'&&!live;
  const checking=table.stage==='again'?again:proof;
  // A finished table on a run that is queued or running: matches were added and the finished ones are being checked again.
  const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
@@ -56,14 +58,15 @@ function bestReport(job){
  else if(measured){
   const played=proof.matches.own+proof.matches.new,matches=bestCount(played);
   // Why the range is wider than that of a full proof.
-  const over=bestCount(played+(proof.unusable||0)),full=bestCount(proof.total),early=!done||!proof.early||!proof.won?'':`<p>${proof.early==='clear'?`验证提前结束：已赛 ${over} / ${full} 场，结果已经明确。因此区间较宽，真实差异可能小于估计。`:`验证提前结束：已赛 ${over} / ${full} 场，新战术没有领先。因此区间较宽。`}</p>`;
-  // Only a proven gain is a recommendation. Until the proof ends, the estimate is a progress figure.
+  const over=bestCount(played+(proof.unusable||0)),full=bestCount(proof.total),early=!done||live||!proof.early||!proof.won?'':`<p>${proof.early==='clear'?`验证提前结束：已赛 ${over} / ${full} 场，结果已经明确。因此区间较宽，真实差异可能小于估计。`:`验证提前结束：已赛 ${over} / ${full} 场，新战术没有领先。因此区间较宽。`}</p>`;
+  // Only a proven gain is a recommendation. Until the proof ends, the page gives the state so far.
   // Versions up to 18 judged by xG: their verdict stands, without figures in points.
   verdict=(!proof.won?`<p class="best-verdict ${proof.verdict}">${{better:'早期版本按净 xG 判断：已证实更好。',worse:'早期版本按净 xG 判断：已证实更差。',unclear:'早期版本按净 xG 判断：未能证实。'}[proof.verdict]}</p>`
+   :live?`<p class="best-verdict ${proof.verdict}" title="还会变化：验证结束后才有最终结论。"><span>${{better:'目前估计积分：新战术领先',worse:'目前估计积分：新战术落后',unclear:'目前估计积分没有明确差别：'}[proof.verdict]}</span> <span>每场约 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）</span></p>`
    :proof.verdict==='better'&&(table.result||table.stopped)?.small?`<p class="best-verdict better">已证实更好，但提升可能很小：每场估计积分 ${bestSigned(proof.low)} 至 ${bestSigned(proof.high)}（95% 区间，估计值 ${bestSigned(proof.gain)}）。</p>`
-   :proof.verdict==='better'?`<p class="best-verdict better">已证实更好：新战术每场估计积分比原战术高 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}），共 ${matches} 场新比赛。</p>`:running&&!done?`<p class="best-verdict unclear">验证进行中。目前估计积分差 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`
+   :proof.verdict==='better'?`<p class="best-verdict better">已证实更好：新战术每场估计积分比原战术高 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}），共 ${matches} 场新比赛。</p>`
    :`<p class="best-verdict ${proof.verdict}">${proof.verdict==='worse'?`已证实更差：请保留原战术。估计积分差 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`:`未能证实：请保留原战术。估计积分差 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`}</p>`)
-   +(proof.won?.against&&!running?'<p class="notice">实得积分与这个估计相悖，相差超出运气范围。</p>':'')
+   +(proof.won?.against&&!running&&!live?'<p class="notice">实得积分与这个估计相悖，相差超出运气范围。</p>':'')
    +(proof.won?`<p class="tiny muted">每场，原战术 → 新战术：实得积分 ${proof.won.own.toFixed(2)} → ${proof.won.new.toFixed(2)} · 净 xG ${bestSigned(proof.own)} → ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`
     :`<p class="tiny muted">原战术净 xG ${bestSigned(proof.own)} · 新战术净 xG ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`)
    +early+(done&&proof.earlier==='better'&&proof.verdict!=='better'?'<p>较早的一次检查曾证实它更好；完整的验证没有证实。</p>':'')+(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
@@ -71,14 +74,14 @@ function bestReport(job){
  }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
  // A tactic that was not proven better can still be exported, but is not put forward.
- const tried=measured&&proof.verdict!=='better'&&!running;
+ const tried=measured&&proof.verdict!=='better'&&!running&&!live;
  // While a second proof runs, the tactic is still one that was tried, not a proven one.
- const unproven=tried||!!again&&!(done&&second&&proof.verdict==='better');
+ const unproven=tried||!!again&&!(done&&second&&proven);
  const changes=best?.options.length?`<h4>${table.stage==='search'?'目前最佳战术的改动':unproven?'试过的改动':'新战术的改动'}（${bestChanges(best).length}）</h4>
  <p class="tiny muted">一起测试，没有逐项测试。</p>
  <div class="table-scroll"><table class="best-changes"><thead><tr><th>阶段</th><th>球员</th><th>改为</th><th>原方案</th></tr></thead>
  <tbody>${bestChanges(best).map(change=>bestChange(...change.map(index=>settings.options[index]))).join('')}</tbody></table></div>`:'';
- const buttons=[best?.options.length?`<button type="button" class="button${proof?.verdict==='better'?' primary':''}" data-best-save="${job.id}">${proof?.verdict==='better'?'保存新战术':unproven?'导出试过的战术':'导出此战术'}</button>`:'',
+ const buttons=[best?.options.length?`<button type="button" class="button${proven?' primary':''}" data-best-save="${job.id}">${proven?'保存新战术':unproven?'导出试过的战术':'导出此战术'}</button>`:'',
   running&&measured&&(!again||second)?`<button type="button" class="button" data-best-stop="${job.id}">停止并保留此结果</button>`:''].join('');
  const against=measured?bestOpponents(proof.blocks,settings.contexts):[],several=new Set(against.map(row=>row.matchup)).size>1;
  const blocks=against.length>1?`<details data-fold-key="best-blocks"><summary>各对手净 xG</summary><div class="table-scroll"><table><thead><tr><th>对手</th>${several?'<th>球队实力</th>':''}<th>原战术净 xG</th><th>新战术净 xG</th><th>差异</th><th>场数</th></tr></thead>

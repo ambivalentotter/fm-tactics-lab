@@ -93,7 +93,7 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 **Three or more tactics.** They are ranked by estimated points.
 
 - Every row gives the difference to a reference, at first the leading tactic, with its 95% range. You can choose another reference.
-- A tactic marked **Behind** is clearly worse than the first. Those not marked may still be as good as it.
+- A tactic marked **Behind** is clearly worse than the first. Those not marked may still be as good as it. During a run the page says which tactic leads so far and which are **Behind so far**; this can still change.
 - Open a row to see its figures by team quality and opponent.
 - Below the ranking, one table gives every tactic's matches, points won, xG difference, xG and xG against at each team quality. The best value of a column is marked.
 - The last table gives the xG difference by opponent, one column per tactic: green for positive, red for negative. Point at a value for its range and number of matches.
@@ -198,7 +198,7 @@ With fewer matches the formula has not been checked, and luck is larger than mos
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
-- The 5% holds for the final verdict, when all matches are played. What an A/B comparison says so far is off more often: with two equal tactics it showed a false lead at some point between matches 10 and 99 per tactic in 30% of simulated runs.
+- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations.
 - The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
 - The middle is the best estimate, but every value in the range is possible.
 - With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.
@@ -288,6 +288,7 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 - **Proven better:** the whole range is above 0. If it begins just above 0, the page adds that the gain may be small.
 - **Not proven: keep your tactic.** The range contains 0. The new tactic may still be better, but these matches do not show it.
 - **Proven worse: keep your tactic.**
+- **Ahead so far** or **behind so far:** the proof is still being played, and this can change.
 - **Nothing found in this search.** No proof was played. This does not show that your tactic is already the best.
 
 If the points really won speak against the estimate by more than luck explains, the page says so. Be careful with such a result. Matches without figures for goals, shots or shots on target are left out, and the page counts them.

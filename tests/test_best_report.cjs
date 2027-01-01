@@ -13,7 +13,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
  await context.window.FM27I18n.ready;
  vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false;',context);
- vm.runInContext(read('tactical-analysis.js'),context);
+ vm.runInContext(read('tactical-analysis.js')+read('experiment-results.js').match(/^const abPlaying=.*$/m)[0],context);
  // The other labs' reports, before the new mode is loaded, to compare below.
  const other={id:'o',status:'running',completed:10,total:900,projected:500,tactical_screen:{kind:'team',automatic:2,target:.3,confidence:.9,direction:'improve',
   plan:{mode:'direct',typical:900,maximum:6000},options:[{phase:0,slot:null,group:'Tempo',option:'Higher',baseline_option:'Standard',adjustments:[],factor:0}]},
@@ -69,7 +69,10 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.doesNotMatch(view.html,/data-best-stop|best-verdict/);
  // After a check the range is shown and the run may be stopped with it.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)});
- assert.match(view.text,/Proven better: the new tactic beats yours by \+0\.35 estimated points per match \(95% range \+0\.05 to \+0\.65\), over 480 fresh matches\./);
+ assert.match(view.text,/The new tactic is ahead so far on estimated points:\nabout \+0\.35 per match \(95% range \+0\.05 to \+0\.65\)\n/);
+ assert.match(view.html,/<p class="best-verdict better" title="还会变化：验证结束后才有最终结论。">/);
+ assert.equal(context.window.FM27I18n.translate('还会变化：验证结束后才有最终结论。'),'Can still change: the final verdict comes when the proof has ended.');
+ assert.doesNotMatch(view.text,/Proven|Save the new tactic/);assert.doesNotMatch(view.html,/button primary/);
  assert.match(view.text,/\+0\.20[^]*\+0\.55/);
  assert.match(view.html,/data-best-stop="j1"/);
  assert.match(view.text,/Stop and keep this result/);
@@ -80,9 +83,14 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  {const contexts=settings.contexts;context.labMatchupNames={underdog:'劣势',even:'势均力敌'};settings.contexts=contexts.map((row,index)=>({...row,opponent:'Rovers',matchup:index<2?'underdog':'even'}));
   assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.20[^]*Rovers\nEvenly matched\n-0\.03/);
   settings.contexts=contexts;}
- // While the proof runs, the measured difference is progress, not advice.
+ // While the proof runs or is paused, the page gives the state so far, and no advice.
+ for(const status of ['queued','running','paused']){
+  view=show(status,{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'worse',-.3,-.6,-.05)});
+  assert.match(view.text,/The new tactic is behind so far on estimated points:\nabout -0\.30 per match \(95% range -0\.60 to -0\.05\)\n/);
+  assert.match(view.html,/best-verdict worse" title=/);assert.doesNotMatch(view.text,/Proven|keep your tactic|tried/);
+ }
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'unclear',.1,-.2,.4)});
- assert.match(view.text,/Proof in progress\. Estimated points per match so far \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);
+ assert.match(view.text,/No clear difference so far in estimated points:\nabout \+0\.10 per match \(95% range -0\.20 to \+0\.40\)\n/);
  assert.match(view.text,/Changes in the new tactic \(2\)/);assert.doesNotMatch(view.text,/keep your tactic|tried/);
  view=show('cancelled',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'unclear',.1,-.2,.4)});
  assert.match(view.text,/Not proven: keep your tactic\. Estimated points per match \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);
@@ -146,7 +154,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Export tried tactic\nChanges that were tried \(2\)/);
  assert.doesNotMatch(view.text,/Export this tactic|Changes in the new tactic|Stop and keep this result/);
  view=show('running',{stage:'again',round:6,rounds:6,best,history:[],proof:firstProof,again:proof(1,'unclear',.06,-.5,.6)});
- assert.match(view.text,/Second proof · Check 2 of 4\nProof in progress\. Estimated points per match so far \+0\.06[^]*Export tried tactic\nStop and keep this result\nChanges that were tried \(2\)/);
+ assert.match(view.text,/Second proof · Check 2 of 4\nNo clear difference so far in estimated points:\nabout \+0\.06[^]*Export tried tactic\nStop and keep this result\nChanges that were tried \(2\)/);
  // Matches were just added: the old result stays, but the page does not call the analysis complete while it goes on.
  view=show('queued',{stage:'done',round:6,rounds:6,best,history:[],proof:firstProof,result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}});
  assert.match(view.text,/Find best tactic\nChecking the finished matches, then continuing\n/);assert.doesNotMatch(view.text,/Analysis complete/);assert.doesNotMatch(view.html,/data-best-more/);
@@ -177,7 +185,12 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   for(const forecast of [/redict/,/expect/i,/likely/i])assert.doesNotMatch(view.text,forecast);
   // While the rest is played the total is certain; afterwards the whole plan was played and nothing says "early".
   view=shown('running',{...base,stage:'proof',open_total:false,total:5000,proof:{...proof(1,'better',.8,.2,1.4),early:null}},{more:['rest']});
-  assert.match(view.text,/Check 2 of 4[^]*5,000 matches in all: 4,040 to search, 960 to prove/);assert.doesNotMatch(view.text,/ended early|including those added/);
+  assert.match(view.text,/Check 2 of 4[^]*5,000 matches in all: 4,040 to search, 960 to prove/);assert.doesNotMatch(view.text,/ended early|including those added|Proven/);
+  assert.match(view.text,/The new tactic is ahead so far on estimated points:\nabout \+0\.80/);
+  // So does a proof that had ended, from the moment its rest is added.
+  view=shown('queued',ended('better','clear',1,.8,.2,1.4),{more:['rest']});
+  assert.match(view.text,/ahead so far/);assert.doesNotMatch(view.text,/Proven|ended early|Save the new tactic/);
+  assert.match(shown('complete',ended('better','clear',1,.8,.2,1.4)).text,/Proven better/);
   view=shown('complete',{...base,stage:'done',matches:5000,total:5000,open_total:false,proof:{...proof(4,'unclear',.1,-.1,.3),early:null},result:{verdict:'unclear',offer:null}},{more:['rest']});
   assert.match(view.text,/Not proven[^]*5,000 matches in all/);assert.doesNotMatch(view.text,/ended early|Play the rest/);
   // The whole proof takes back what an earlier check had proven: the page says so, and only then.

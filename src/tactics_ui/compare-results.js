@@ -19,8 +19,8 @@ function compareShown(job){
 }
 const compareFigures=(table,values)=>values&&Object.fromEntries(table.columns.map((name,index)=>[name,values[index]]));
 const compareName=(settings,tactic)=>`<span translate="no">${esc(settings.tactics[tactic].name)}</span>`;
-// Who is behind is judged when the matches are done; looking again and again while they are played would mislead.
-const compareBehind=table=>table.stage==='done'?table.behind||[]:[];
+// Who is behind: the verdict when the matches are done, before that the state so far.
+const compareBehind=table=>table.behind||[];
 const compareNet=(table,tactic)=>compareFigures(table,table.tactics[tactic].figures)?.net;
 // What ranks the tactics: their estimated points against the leader, once the server could work them out, otherwise the net xG.
 const compareEstimated=table=>table.tactics.every(row=>row.estimate!=null);
@@ -65,7 +65,7 @@ function compareModel(job,table=compareShown(job).table){
   rows:compareOrder(table).map(tactic=>{
    const figures=compareFigures(table,table.tactics[tactic].figures),dropped=table.dropped?.[tactic];
    return {id:String(tactic),name:settings.tactics[tactic].name,figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),
-    mark:part?'':tactic===table.leader?'第一':dropped?`第 ${dropped} 轮后淘汰`:compareBehind(table).includes(tactic)?'落后':'',
+    mark:part?'':tactic===table.leader?'第一':dropped?`第 ${dropped} 轮后淘汰`:compareBehind(table).includes(tactic)?table.stage==='done'?'落后':'目前落后':'',
     lead:more?`<input type="checkbox" data-compare-tick="${tactic}" ${view.ticked.has(tactic)?'checked':''} aria-label="继续比赛">`:'',
     unfolds:!!figures,lines:view.open.has(String(tactic))?compareLines(job,table,tactic):null};
   })};
@@ -126,7 +126,7 @@ function compareVerdict(job){
  const view=compareView(job),chosen=view.reference!==''&&Number(view.reference)!==table.leader;
  const level=compareOrder(table).filter(tactic=>tactic!==table.leader&&!compareBehind(table).includes(tactic));
  const short=compareShort(table)?' <span>估计积分需要每套至少 100 场。</span>':'';
- if(table.stage!=='done')return `<div class="best-verdict unclear"><span>${compareEstimated(table)?'目前估计积分最高：':'目前净 xG 最高：'}</span> <b>${compareName(settings,table.leader)}</b></div>
+ if(table.stage!=='done')return `<div class="best-verdict ${level.length?'unclear':'better'}"${abPlaying(job)?' title="还会变化：全部比赛完成后才有最终结论。"':''}><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'目前估计积分领先。':'目前净 xG 领先。'}</span></div>
   <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}${short}</p>`;
  return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'估计积分最高。':'净 xG 最高。'}</span>
  ${level.length?`<span title="任何战术被误判为落后的机会不超过 5%，已计入所有战术和轮次。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>

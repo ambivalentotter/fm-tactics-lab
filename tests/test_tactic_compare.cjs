@@ -55,10 +55,17 @@ assert.doesNotMatch(html,/NaN|undefined|null/);assert.doesNotMatch(html,/共同�
 assert.match(text(html),/Press 净 xG 最高。 未明显落后（1 套）： Block/);
 const order=html=>[...html.split('compare-split')[0].matchAll(/class="tactic-name"[^>]*>(\w+)/g)].map(x=>x[1]).join();
 assert.equal(order(html),'Press,Block,Wing');
-// Behind is said only when all matches are done, and nothing can be added before.
+// Behind is the verdict when all matches are done; nothing can be added before.
 assert.equal(html.match(/>落后</g).length,1);assert.match(html,/继续比赛（2）/);assert.equal(html.match(/data-compare-tick="\d" checked/g).length,2);
 const playing=c.tacticalReport(job('search','running'));
-assert.doesNotMatch(playing,/落后|data-compare-more/);assert.match(text(playing),/目前净 xG 最高： Press/);
+assert.doesNotMatch(playing,/>落后<|data-compare-more/);assert.equal(playing.match(/>目前落后</g).length,1);assert.doesNotMatch(html,/目前|还会变化/);
+assert.match(playing,/best-verdict unclear" title="还会变化：全部比赛完成后才有最终结论。">/);assert.match(text(playing),/Press 目前净 xG 领先。/);
+// The colour of the headline says that all others are behind so far. A dropped tactic is marked as dropped; a stopped run no longer changes.
+{
+ const live=job('play','paused');live.tactical_report.behind=[0,2];live.tactical_report.dropped=[1,null,null];const shown=c.tacticalReport(live);
+ assert.match(shown,/best-verdict better" title=/);assert.match(shown,/第 1 轮后淘汰/);assert.equal(shown.match(/>目前落后</g).length,1);
+ const stopped=c.tacticalReport(job('play','cancelled'));assert.match(stopped,/目前落后/);assert.doesNotMatch(stopped,/还会变化/);
+}
 // A page opened while it played ticks the right tactics once it is done.
 const same={...done,id:'later'};c.tacticalReport({...job('search','running'),id:'later'});assert.match(c.tacticalReport(same),/继续比赛（2）/);
 // A difference has the sign of the row, whichever tactic is the reference.
