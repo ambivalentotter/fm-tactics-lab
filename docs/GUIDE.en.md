@@ -187,18 +187,18 @@ All numbers are made up; the results were worked out with the app's own formula.
 | Goal score | 1.756 | 1.934 | +0.178 | 8.4% |
 | Calm score | 1.811 | 1.910 | +0.099 | 91.6% |
 
-xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match, 95% range −0.027 to +0.238. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.031 to +0.189.
+xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match. With the usual luck of matches its 95% range is −0.05 to +0.26. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.05 to +0.21.
 
 ### At least 100 matches per tactic
 
 With fewer matches the formula has not been checked, and luck is larger than most gaps between tactics. Below 100 matches per tactic the xG difference decides, and the page says "Estimated points need 100 matches each". With three or more tactics, xP takes over once every one of them has 100 matches. The labs are an exception, see [below](#where-it-is-used).
 
-100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500.
+100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500. At home only the same numbers found it in 76% to 80%.
 
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
-- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations.
+- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations, and between matches 100 and 500 in about 20%.
 - The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
 - The middle is the best estimate, but every value in the range is possible.
 - With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.
