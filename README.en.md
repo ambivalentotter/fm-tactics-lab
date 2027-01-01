@@ -202,6 +202,12 @@ Use A/B when more than the tactic changes. In the **What to run** window of the 
 
 With a team quality chosen, A and B use the same standard players, so different players do not count. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
 
+### Record of a tactic
+
+Experiment results has two tabs. **One experiment** shows the experiments one by one; its list can be narrowed by tactic and by opponent. **Tactic record** shows how one tactic fared against every other, over all experiments. Choose a tactic, then the experiments it was in (all at first). The list shows tactics with more than 200 matches, a limit you can change beside the search box. Each opponent tactic has one row with matches, wins, draws, losses, points and xG difference per match with 95% ranges, and xG for and against. Opening a row shows the same figures by team quality, venue, familiarity, experiment, and players, set pieces or engine, wherever they differ. The last row is the total of the rows in the table and shows what it is made of.
+
+A tactic is its mentality, team instructions, positions, roles, player instructions and opposition instructions, whatever its name. Other players, another line-up, or other set pieces, takers and captains are another setup of the same tactic, so A and B of a comparison that differ only in these count for one tactic and are told apart in the open row. Every match counts from the tactic's own side, also where it was the opponent, and a match that two experiments played counts once. Changed versions that a lab or search only tried are left out unless you add them.
+
 ### Testing one change at a time
 
 The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).

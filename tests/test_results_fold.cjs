@@ -115,6 +115,11 @@ for(const type of ['lab with a screen','lab without a screen','earlier version']
 assert.ok(fold.batchFirst(pages.single).indexOf('experiment-conditions')<fold.batchFirst(pages.single).indexOf('match-statistics'));
 
 // A choice is kept per kind of section and survives a redraw; the redrawn section has current content.
+// The tabs, then the filters, stand above everything on every result type.
+for(const html of Object.values(pages)){
+ const plain=fold.batchFirst(html),tabs='<div class="result-tabs" role="tablist"><button>x</button></div>',filters='<div class="result-filters" id="result-filters"><label>y</label></div>';
+ assert.equal(fold.batchFirst(filters+tabs+html),tabs+filters+plain);
+}
 const draw=()=>{const root=new Element('div');root.innerHTML=fold.batchFirst(pages.single);return [root,fold.apply(root)];};
 let [root,found]=draw();
 const panel=found.find(element=>element.classList.contains('match-statistics'));

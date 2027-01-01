@@ -574,7 +574,7 @@ function historicalConditions(job){
 }
 function careerOpponentTable(j){
  const totalScope=careerResultScope(j,true);
- const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
+ const rows=Object.entries(j.opponent_metrics||{}).filter(([key])=>typeof resultFilters!=='object'||resultOpponentShown(Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent)).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
  return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th><th>场数</th><th>场均积分</th><th>预期进球／预期失球</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;

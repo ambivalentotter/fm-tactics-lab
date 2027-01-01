@@ -8,6 +8,7 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 | --- | --- |
 | Comparison of two tactics over whole matches | `src/tactics_ui/experiment-results.js` |
 | Comparison of several tactics | `src/desktop_compare.py` |
+| Record of a tactic | `src/desktop_combined_results.py` |
 | Labs, manual match counts | `src/desktop_tactical_analysis.py` |
 | Labs, automatic plan | `src/desktop_sampling_plan.py` |
 | Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py`, `src/desktop_series.py` |
@@ -26,6 +27,12 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 - The range of a difference to the leader uses the same limit, because the leader was picked for being highest. So it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. The leader's own net xG is on average somewhat too high for the same reason.
 - "Drop weak tactics early" tests after a quarter and after half of the matches. Tactics that are behind leave, and their remaining matches go to the others, so the total stays the same.
 - Simulated with 2 to 24 tactics, equal and unequal, with and without dropping, shared matches and up to six additions: the best tactic was called behind in at most 4.1% of cases at any look, and the ranges to the leader covered the true difference in 94% to 99.8%. After additions that were chosen by the result the ranges are approximate.
+
+## Record of a tactic
+
+- Figures are plain averages over the matches, so the total depends on how many matches of each kind were played. It shows its make-up.
+- The 95% range uses the spread within groups of matches with the same opponent, circumstances and venue, so differences between circumstances do not count as luck. Matches that share a seed can move together; the larger of the two errors counts. Degrees of freedom are Welch's, at most the number of seeds less one.
+- The range for points is at least as wide as with one more win, draw and defeat. A single match has no range.
 
 ## Labs: manual match counts
 

@@ -69,6 +69,8 @@ EXECUTION_EXPERIMENT_DLLS = {
 EXECUTION_COMPONENTS = ('understanding', 'buy_in', 'opposition', 'ability')
 
 
+APP_VERSION = 'v1216'
+
 def event_telemetry_requested(data,event_details,allowed=True):
     requested=data.get('event_telemetry',False)
     if type(requested)is not bool:raise ValueError('逐事件导出开关必须为布尔值')
@@ -1343,6 +1345,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
         stem = best_mode.file_stem if 'best' in settings else str
         if 'best' in settings:
             best_mode.index_files(directory, {label for label, _ in needs})
+        made = []
         def prepare(task):
             # Several engines may ask at once, also for the same tactic.
             with planned.lock:
@@ -1354,6 +1357,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                         raise ValueError('保存的战术输入已改变')
                     config.write_bytes(encoded)
                     planned.written.add(label)
+                    made.append((label, label, task['scenario']))
         # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
         later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
         for label, seed in needs:
@@ -1377,6 +1381,9 @@ def play_automatic_plan(job, runner, settings, result, progress):
                     active, context = sampling_plan.parse_label(settings, label)
                     mixes[label] = [len(active), context]
         runner.run(tasks, result, progress)
+        if made:
+            import desktop_combined_results
+            desktop_combined_results.record_safe(sys.modules[__name__], job, made)
 
 
 def tactical_table(runs, settings):
@@ -1777,6 +1784,13 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 if not runner.stop.is_set() and not job['failures']:job['stage']='正在核对已完成比赛'
             unsound=check.finish(cancelled=runner.stop.is_set() and check.error is None);owed=check.done<len(check.later)
+        # Saved while the experiment still counts as running, so that nothing else touches its folder.
+        # A plan's tactics are saved as they are made (play_automatic_plan).
+        if not job.get('episode_settings') and not tactical_analysis.planned(job.get('tactical_screen', {})):
+            import desktop_combined_results
+            desktop_combined_results.record_safe(sys.modules[__name__], job,
+                [(label,f'{label}_pool{index}',item)for label,items in pool_variants.items()for index,item in enumerate(items)]
+                if pool_variants else [(label,label,item)for label,item in scenarios])
         with LOCK:
             # A stop that comes after the last match changes nothing, unless finished matches still have to be checked.
             finished=not runner.stop.is_set()or job['completed']>=job['total']and not owed
@@ -1976,7 +1990,7 @@ class TacticsApi:
         if path=='/api/tactic-list':return self.send(tactic_list())
         if path=='/api/defaults':return self.send(DEFAULT)
         if path=='/api/phase-defaults':return self.send(phase_inputs.pack(DEFAULT,CATALOG))
-        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
+        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':APP_VERSION,'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
         if path=='/api/save/status':
             query=parse_qs(urlparse(self.path).query)
             try: return self.send(SAVE_LIBRARY.status(query.get('id',[None])[0]))
@@ -2083,6 +2097,9 @@ class TacticsApi:
     def answer(self, data):
         try:
             path=urlparse(self.path).path
+            if path=='/api/combined':
+                import desktop_combined_results
+                return self.send(desktop_combined_results.request(sys.modules[__name__],data))
             retest_fixture = None
             retest_source = None
             if path=='/api/jobs/retest':
@@ -2504,7 +2521,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
+        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'combined-results.js', 'result-filters.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):

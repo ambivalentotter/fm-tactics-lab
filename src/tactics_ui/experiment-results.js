@@ -225,7 +225,8 @@ const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.transla
 // An opponent unfolds to its result at each team quality, when more than one was played.
 function abOpponentTable(job,matches){
  const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
- return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
+ const shown=typeof resultFilters==='object'?abOpponents(matches).filter(row=>resultOpponentShown(row.name)):abOpponents(matches);
+ return abBreakdown(matches,shown,'对手战术',abOpponentName,true,lines);
 }
 // One tactic per line: points and xG difference with their ranges first, then what they are made of.
 const abLineHead=first=>`<thead><tr><th>${first}</th><th>场数</th><th>场均积分</th><th>95% 区间</th><th>场均净 xG</th><th>95% 区间</th><th>xG</th><th>对手 xG</th><th>场均净胜球</th><th>胜 / 平 / 负</th></tr></thead>`;
@@ -360,7 +361,8 @@ function experimentOverview(job){
 
 function openExperimentPicker(baseline){
  const id=selectedJob.id;
- const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
+ const jobs=(baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history)
+  .filter(job=>typeof resultExperimentShown!=='function'||resultExperimentShown(job));
  const choice=historyBaselines.get(id);
  const dialog=document.createElement('dialog');
  dialog.className='experiment-picker';

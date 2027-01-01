@@ -6,9 +6,9 @@
 const FM27Fold=(()=>{
  const STORE='fm27-fold';
  // Blocks that are not sections: the page heading, one-line messages and empty states.
- const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','small-note'];
+ const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','result-tabs','result-filters','small-note'];
  // Blocks that only lay out the sections inside them.
- const LAYOUT=['result-layout','result-columns','dual-boards'];
+ const LAYOUT=['result-layout','result-columns','dual-boards','combined-view'];
  // Headings a section may already have, in order of preference.
  const HEADS=['card-head','board-title','section-label','group-heading'];
  const HEAD_TAGS=['SUMMARY','H2','H3','H4'];
@@ -89,8 +89,8 @@ const FM27Fold=(()=>{
   return found;
  }
  function set(element,isOpen){state[element.dataset.foldKey]=isOpen;show(element,isOpen);}
- // The experiment's name comes first and the Batch simulation panel straight after it,
- // whatever each result type has put above them.
+ // The tabs and filters of the results page come first, then the experiment's name and straight
+ // after it the Batch simulation panel, whatever each result type has put above them.
  function block(html,open){
   const start=html.indexOf(open);
   if(start<0)return ['',html];
@@ -102,11 +102,12 @@ const FM27Fold=(()=>{
   return end<0?['',html]:[html.slice(start,end),html.slice(0,start)+html.slice(end)];
  }
  function batchFirst(html){
-  const [name,rest]=block(html,'<div class="card experiment-heading">'),[panel,body]=block(rest,'<div class="card batch-status">');
+  const [tabs,view]=block(html,'<div class="result-tabs"'),[filters,page]=block(view,'<div class="result-filters"');
+  const [name,rest]=block(page,'<div class="card experiment-heading">'),[panel,body]=block(rest,'<div class="card batch-status">');
   // A lab's page reads verdict first, then what it was measured under, as the A/B page does.
   const conditions=body.match(/<p class="experiment-conditions[\s\S]*?<\/p>/)?.[0],report=body.indexOf('tactical-lab-results'),end=Math.max(body.indexOf('<div class="result-head">'),body.indexOf('<!--result-head-->'));
-  if(conditions&&report>body.indexOf(conditions)&&end>report)return name+panel+body.slice(0,end).replace(conditions,'')+conditions+body.slice(end);
-  return name+panel+body;
+  if(conditions&&report>body.indexOf(conditions)&&end>report)return tabs+filters+name+panel+body.slice(0,end).replace(conditions,'')+conditions+body.slice(end);
+  return tabs+filters+name+panel+body;
  }
  return {apply,sections,set,save,key,batchFirst,state:()=>state};
 })();
