@@ -262,6 +262,19 @@ function latestRound(second){
  const {matches,stage}=c.abMatches(job);
  return [stage.name,c.abDifference(matches).gd,c.abDifference(matches).n];
 }
+test('only a finished generation of real tactics is reported as one',async()=>{
+ for(const [last,said] of [[{status:'complete',count:2,variant_count:3},/2 队 \/ 3 套/],[{status:'error',stage:'no answer'},/失败：no answer/],[{status:'idle',total:0,done:0},null]]){
+  const answers=[{status:'reading',done:0,total:2},last],toasts=[];let loaded=0;
+  const c=context({libraryRealToken:1,librarySave:{id:'save'},libraryLeague:'1',libraryRealProgress:null,libraryRefresh(){},
+   loadLibraryLeague:async()=>{loaded++;},toast:text=>toasts.push(text),setTimeout:done=>done(),api:async()=>answers.shift()});
+  vm.runInContext(fragment('tactic-library.js','async function pollLibraryReal','async function importLibraryPool'),c);
+  await c.pollLibraryReal(1,'save','1');
+  assert.equal(c.libraryRealProgress,null);
+  assert.equal(loaded,last.status==='error'?0:1);
+  if(said)assert.match(toasts[0],said);
+  assert.equal(toasts.length,said?1:0);
+ }
+});
 test('A/B results use only the retest once it starts',()=>assert.deepEqual(latestRound(true),['Retest',-2,1]));
 test('A/B results use the first round before the retest starts',()=>assert.deepEqual(latestRound(false),['First round',10,1]));
 

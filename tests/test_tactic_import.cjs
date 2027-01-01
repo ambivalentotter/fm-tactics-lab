@@ -78,6 +78,16 @@ const before=JSON.stringify(board().context.state);
   assert.deepEqual([page.calls.length,page.context.state.teams[target].tactic_name,page.context.saveLoaded,page.shown.saved,page.shown.drawn],[1,'New',null,1,0]);
  }
 
+ // A tactic without a name is called by its file, and the server is told so.
+ for(const change of [{},{saveMode:'free'}]){
+  const nameless=JSON.parse(before);nameless.teams[0].tactic_name='';
+  page=board(change,{'/api/import-fmf':{scenario:nameless,report:{}}});
+  await page.open(0,'Counter 4231.FMF');
+  assert.equal(page.calls.at(-1)[1].scenario.teams[0].tactic_name,change.saveMode?'Old':'Counter 4231');
+  assert.equal(page.context.state.teams[0].tactic_name,'Counter 4231');
+  assert.match(page.shown.toasts[0],/：Counter 4231$/);
+ }
+
  // Files that cannot be a tactic are not sent, and a file read without the engine says so.
  for(const [name,size,reason] of [['tactic.json',4,/请选择比赛战术 FMF 文件/],['tactic.fmf',4*1024*1024+1,/超过 4 MB/]]){
   page=board();

@@ -118,17 +118,20 @@ class SaveLibrary:
         return bool(self.active or self.real_active or self.real_generation_lock.locked())
 
     def fail(self, progress, state):
-        """Keep the error of a reading for the pages that wait for it; on disk nothing is left to block another one."""
-        self.failed[progress]=(state,time.monotonic())
+        """Keep the error of a reading until a page has asked for it; on disk nothing is left to block another one."""
+        self.failed[progress]=(state,None)
         try:progress.unlink(missing_ok=True)
         except OSError:pass
 
     def failure(self, progress):
-        """The error, for every page that asks within FAILED_SECONDS. After that a request starts again."""
-        state,since=self.failed.get(progress,(None,0))
-        if state is not None and time.monotonic()-since<self.FAILED_SECONDS:return state
-        self.failed.pop(progress,None)
-        return None
+        """The error, however late it is asked for, and for FAILED_SECONDS more for other pages. Then a request starts again."""
+        state,shown=self.failed.get(progress,(None,None))
+        if state is None:return None
+        if shown is None:self.failed[progress]=(state,time.monotonic())
+        elif time.monotonic()-shown>=self.FAILED_SECONDS:
+            self.failed.pop(progress,None)
+            return None
+        return state
 
     def folder(self, key):
         if not isinstance(key, str) or not re.fullmatch('[0-9a-f]{16}', key):

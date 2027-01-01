@@ -61,6 +61,8 @@ class LeftoverTests(unittest.TestCase):
                     self.put(name+'.json', left)
                     self.assertEqual(ask()['status'], 'reading')
                     self.finish()
+                    # A hidden window may ask only once a minute: the error waits for it.
+                    self.now += 60
                     for page in range(2):
                         self.assertEqual(ask(), {'status': 'error', 'stage': 'reading failed'})
                     self.assertFalse((self.folder/(name+'.json')).exists())
@@ -81,6 +83,7 @@ class LeftoverTests(unittest.TestCase):
         self.assertTrue(self.lib.busy())
         self.lib._real_finish('a', progress, {'status': 'error', 'stage': 'failed', 'done': 0, 'total': 2})
         self.assertFalse(self.lib.busy())
+        self.now += 60
         self.assertEqual([ask()['stage'], ask()['stage']], ['failed', 'failed'])
         self.now += self.lib.FAILED_SECONDS
         self.assertEqual(ask()['status'], 'idle')

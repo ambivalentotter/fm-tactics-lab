@@ -249,7 +249,7 @@ async function pollLibraryReal(token,id,league){
   if(value.status==='error'){libraryRealProgress=null;libraryRefresh();toast('真实战术生成失败：'+(value.stage||'未知错误'));return}
   libraryRealProgress=null;
   await loadLibraryLeague();
-  toast(`真实AI战术已生成 ${value.count||0} 队 / ${value.variant_count||0} 套`);
+  if(value.status==='complete')toast(`真实AI战术已生成 ${value.count||0} 队 / ${value.variant_count||0} 套`);
   return;
  }
 }

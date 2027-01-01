@@ -31,12 +31,13 @@ class FedEngines(unittest.TestCase):
     def tasks(self,seeds):
         return [dict(path=self.runs/f'{s}.jsonl',config=self.root/'c.bin',seed=s,scenario={},variant='B',event_details=False,key=str(s))for s in seeds]
     def engines(self):return [tuple(map(int,p.name.split('_')[1:]))for p in self.home.glob('started_*')]
-    def gone(self,within=0):
+    def gone(self,within=10):
         # The stand-in's second process outlives a killed first one until its sleep ends; the real host's does not.
         end=time.time()+within
-        while time.time()<end and any(alive(p)for pair in self.engines()for p in pair):time.sleep(.1)
-        self.assertEqual([p for pair in self.engines()for p in pair if alive(p)],[])
-        self.assertEqual([t.name for t in threading.enumerate()if t.name.startswith('fm27-desktop')],[])
+        engines=lambda:[p for pair in self.engines()for p in pair if alive(p)]
+        threads=lambda:[t.name for t in threading.enumerate()if t.name.startswith('fm27-desktop')]
+        while time.time()<end and(engines()or threads()):time.sleep(.1)
+        self.assertEqual((engines(),threads()),([],[]))
 
     def test_rounds_share_their_engines_and_none_is_left(self):
         runner=self.runner();results=[]

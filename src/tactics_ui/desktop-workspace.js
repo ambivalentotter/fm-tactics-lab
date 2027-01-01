@@ -32,7 +32,8 @@ async function importMatchTactic(file,target){
  let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
  const club=savedClub(),ours=target===0&&club!==null,loaded=ours&&`${saveLoaded?.save_id} ${saveLoaded?.club_uid}`===club;
  const result=await api('/api/import-fmf',{side:target,scenario:state,file_base64:btoa(binary)});
- const name=result.scenario.teams[target].tactic_name||file.name;
+ // A tactic without a name is called by its file, also by the server when it adds the squad.
+ const tactic=result.scenario.teams[target],name=tactic.tactic_name||=file.name.replace(/\.fmf$/i,'');
  // The selected team is not on the board yet: its players take the place of the board's.
  const bound=ours&&!loaded&&saveRoster&&savedClub()===club?await api('/api/save/load',{id:saveInfo.id,club_uid:saveClub,tactic_index:'board',
   lineup:saveRoster.manualSelection?saveRoster.picks:null,
