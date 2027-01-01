@@ -126,7 +126,7 @@ They change only how the results table is shown and ordered. Matches, retests, v
 
 ### 1. Search
 
-The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
+The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. What a match counts for is its calm score in points: the points that its chances, with a small part of its goals, bring on average (`src/desktop_points.py`). It has less luck than the goals or the points themselves. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
 
 The search makes no claim, and its own figures are not shown: the best of many candidates looks better than it is. Only the proof measures a gain. Without it the page says that no gain was measured.
 

@@ -13,7 +13,7 @@ different search can change how good the tactic is but never whether the claim h
       best                      {'options': [...], 'changes': [...]}: tactic to recommend;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
                                 two players who swap places are one change of two options
-      noise                     spread of xG difference between like matches
+      noise                     spread of the measure between like matches
   describe(settings, matches)   figures for the depth display
 
 ``options`` is a sorted tuple with at most one option per setting, and
@@ -43,8 +43,9 @@ import math
 import random
 from math import sumprod
 
-VERSION = 11
+VERSION = 12
 SD = 1.32               # xG difference per match within a block
+UNIT = {'xg': 1., 'points': .624}   # settings['measure']: what one xG is worth in it. Every figure below is in xG
 MAX_OPTIONS = 2500
 FIRST = .4              # first round, as a share of the search
 ROUND = 250             # least wanted size of a later round: each round waits for its slowest match
@@ -485,7 +486,7 @@ def first_rows(settings, size, valid):
 
 
 class learn:
-    """Bayesian regression of xG difference on blocks and shared features."""
+    """Bayesian regression of what the matches measured on blocks and shared features."""
 
     def __init__(self, settings, matches, sizes, valid):
         self.settings, self.valid, self.number = settings, valid, len(sizes)
@@ -501,10 +502,11 @@ class learn:
             told.append(bool(known))
             usual.append(known[0] if known else USUAL.get(kind, 0.))
             spread.append(max(known[1], 1e-3) if known else space.size(name))
-        self.usual = usual
+        self.usual, unit = usual, UNIT[settings.get('measure', 'xg')]
         gram, right, total = [[0.] * size for _ in range(size)], [0.] * size, 0.
         groups = {}
         for row, context, value in matches:
+            value /= unit
             cells = groups.setdefault(row, {}).setdefault(context, [0, 0.])
             cells[0] += 1
             cells[1] += value
@@ -576,7 +578,7 @@ class learn:
         self.parts, self.weights = [self.parts[i] for i in keep], [self.weights[i] for i in keep]
         self.weights = [w / sum(self.weights) for w in self.weights]
         self.effects = [sum(w * part[1][i] for w, part in zip(self.weights, self.parts)) for i in range(size)]
-        self.noise = SD * math.sqrt(sum(w * part[3] for w, part in zip(self.weights, self.parts)))
+        self.noise = unit * SD * math.sqrt(sum(w * part[3] for w, part in zip(self.weights, self.parts)))
         self._pieces, self._columns, self._products = {}, [{} for _ in self.parts], [{} for _ in self.parts]
         chosen = self._cautious(self._pick(self.effects))
         self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])

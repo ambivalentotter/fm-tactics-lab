@@ -20,7 +20,7 @@ from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_event_telemetry
 import fm27_player_state
-from desktop_engine import activation_failure, readable_rows
+from desktop_engine import CHECK_LIMIT, activation_failure, readable_rows
 import desktop_match_files as match_files
 from desktop_storage import require_space, write_json_atomic as save
 from desktop_execution import verify_execution_player, execution_receipts
@@ -561,7 +561,7 @@ class DesktopWarmRunner(BatchRunner):
         self.host_sha256=sha(self.host)
         if self.host_sha256 not in self._capabilities_cache:
             result=subprocess.run([str(self.host),'--worker-capabilities'],
-                capture_output=True,timeout=10,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                capture_output=True,timeout=CHECK_LIMIT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             try:value=json.loads(result.stdout)if result.returncode==0 else {}
             except (ValueError,UnicodeError):value={}
             self._capabilities_cache[self.host_sha256]=value

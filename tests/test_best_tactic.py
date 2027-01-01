@@ -298,6 +298,26 @@ class Flow(unittest.TestCase):
         s['start'] = {'role|0|Winger': [.1, .05]}
         self.assertNotEqual(best.design_digest(s), before)
 
+    def test_the_measure_the_search_learns_from(self):
+        for s in (self.s, {**self.s, 'measure': 'xg'}, {**self.s, 'measure': 'points'}):
+            label, seed = best.evaluate(s, {}, {})['needs'][0]
+            side = s['contexts'][best.parse_label(s, label)[1]]['side']
+            teams = [dict(xg=.9, shots=8, shots_on_target=3), dict(xg=.9, shots=8, shots_on_target=3)]
+            teams[side] = dict(xg=2.1, shots=15, shots_on_target=7)
+            score = [1, 1]
+            score[side] = 2
+            run = dict(variant=label, seed=seed, verified=True, statistics={'teams': teams}, result={'score': score})
+            value = best.split_runs(s, [run])[0][0][2]
+            if s.get('measure') == 'points':
+                self.assertEqual(value, points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
+                for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
+                    self.assertRaises(ValueError, best.split_runs, s, [{**run, 'result': broken}])
+                del teams[side]['shots']
+                self.assertRaises(ValueError, best.split_runs, s, [run])
+            else:
+                self.assertAlmostEqual(value, 1.2)
+        self.assertEqual(len({best.design_digest(s) for s in (self.s, {**self.s, 'measure': 'points'})}), 2)
+
     def test_design_digest(self):
         self.assertEqual(best.design_digest(self.s), best.design_digest(json.loads(json.dumps(self.s, sort_keys=True))))
         self.assertNotEqual(best.design_digest(self.s), best.design_digest(make(key='other')))

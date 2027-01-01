@@ -125,6 +125,9 @@ def table(runs, settings):
     return compare.evaluate(settings, runs)
 
 
+split = compare.split
+
+
 def stage_text(table):
     return f'比较战术 · 第 {table["round"]}/{table["rounds"]} 轮' if table['rounds'] > 1 else '比较战术'
 

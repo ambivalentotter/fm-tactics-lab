@@ -19,7 +19,7 @@ async function page(language='en',stored={}){
  const app=read('app.js'),results=read('experiment-results.js'),labs=read('tactical-analysis.js');
  vm.runInContext('var FM27I18n=window.FM27I18n;'+part(app,'const esc=','\nconst pct=')+'\n'+/const pct=.*/.exec(app)[0],context);
  vm.runInContext(part(labs,'function sortHeader','const automaticHelp')+part(results,'const abT95','function experimentOverview')+part(app,'function isComparison','function variantLabel')
-  +read('enhanced-analytics.js')+';Object.assign(globalThis,{detailedAnalysis,abMatches,abTactic,abPoints,detailsShown})',context);
+  +read('enhanced-analytics.js')+';Object.assign(globalThis,{detailedAnalysis,abMatches,abTactic,abPoints,detailsShown,abFilters})',context);
  return context;
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -71,6 +71,13 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  c.bind();c.resultsView();assert.equal(c.requests.length,2);
  analysis.choose('retry:1');assert.equal(c.requests.length,3);
  c.requests[2].resolve(answer());await settle();assert.match(c.box.innerHTML,/己方球员/);
+
+ // The filter above the tables of two tactics holds here as well.
+ {
+ const away=await page();away.abFilters.set('one',{quality:'',venue:'A'});away.selectedJob=job();toggle(away,true);
+ assert.equal(away.requests[0].url,'/api/jobs/one/analytics?venue=A');away.requests[0].resolve(answer());await settle();
+ assert.match(away.box.innerHTML,/<tbody><tr><th scope="row">[^<]*<\/th><td>8<\/td>/);assert.doesNotMatch(away.box.innerHTML,/比赛地点/);
+ }
 
  // The totals are those of the A/B card: with several qualities of unequal size, and with two rounds.
  const uneven=job({schedule:Object.fromEntries(['A','B'].flatMap(team=>['even','underdog'].map((matchup,i)=>[`${team}_${i}_H`,{group:team,tested_side:0,venue:'H',opponent_key:'opponent',matchup}]))),

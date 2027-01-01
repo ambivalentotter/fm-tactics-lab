@@ -163,6 +163,9 @@ test('the workers of what plays: a number of their own, applied by a button or E
  p.server.set(playing('a'),playing('b'));await p.run('readQueue()');field.value='1';field.oninput();apply.onclick();await settle();assert.deepEqual([field.told,sent()],[true,[4,40]]);
  p.server.rows=[];p.server.workers={number:0,now:0,changing:false,resizable:false};await p.run('readQueue()');assert.equal(part.hidden,true);
 });
+test('the workers field reads right with one worker too',()=>{
+ assert.match(read('queue.js'),/<label>进行中的并行数<input id="queue-workers"[^>]*><\/label>/);assert.match(read('i18n-messages.js'),/"进行中的并行数": "Running workers"/);
+});
 test('a greyed-out button of the queue does not light up under the mouse',()=>assert.match(read('queue.css'),/\.queue \.button:disabled \{ pointer-events: none; \}/));
 test('after opening, the queue shows before the rest is loaded and follows nothing until then',async()=>{
  const p=page();p.server.held=true;p.server.set(waiting('a'),paused('b'));
