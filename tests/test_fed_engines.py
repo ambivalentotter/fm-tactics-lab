@@ -45,8 +45,12 @@ class FedEngines(unittest.TestCase):
 
     def test_rounds_share_their_engines_and_none_is_left(self):
         runner=self.runner();results=[]
+        def both(task):
+            # One engine could play these matches before the other has started.
+            end=time.time()+60
+            while len(self.engines())<2 and time.time()<end:time.sleep(.02)
         with runner.hold_engines():
-            for seeds in (range(6),range(6,12),range(12,14)):runner.run(self.tasks(seeds),results.append)
+            for seeds in (range(6),range(6,12),range(12,14)):runner.run([{**task,'prepare':both}for task in self.tasks(seeds)],results.append)
             self.assertEqual(len(self.living()),4)
         self.assertEqual(sorted(r['seed']for r in results),list(range(14)))
         self.assertEqual(len(self.engines()),2);self.gone()
