@@ -188,5 +188,11 @@ async function environment(system,browser){
  const shown=html.split(/<[^>]*>/).filter(piece=>/[\u3400-\u9fff]/.test(piece)).map(piece=>translate(piece));
  assert.ok(shown.length>10);
  assert.deepEqual(shown.filter(piece=>/[\u3400-\u9fff]/.test(piece)),[]);
+ // The guide is fully translated and names only the filter the results have.
+ const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),guide=app.match(/function guideView\(\)\{return `([^`]*)`/)[1]
+  .split(/<[^>]*>/).filter(piece=>/[\u3400-\u9fff]/.test(piece)).map(piece=>translate(piece.trim()));
+ assert.ok(guide.length>10);
+ assert.deepEqual(guide.filter(piece=>/[\u3400-\u9fff]/.test(piece)),[]);
+ assert.match(guide.join(' '),/Above the tables you can filter by team quality\./);
  console.log('OS language, dynamic rendering, native values, names and transition labels verified');
 })().catch(error=>{console.error(error);process.exitCode=1;});
