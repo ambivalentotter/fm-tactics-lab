@@ -260,8 +260,9 @@ def _value(run, side):
     return value
 
 
-def _calm_score(run, side):
+def _calm_score(run, context):
     """Calm score of one match for the user's side: points, with the least luck in them."""
+    side = context['side']
     _value(run, side)
     try:
         ours, theirs = run['statistics']['teams'][side], run['statistics']['teams'][1 - side]
@@ -272,7 +273,7 @@ def _calm_score(run, side):
         figures = [math.nan]
     if not all(math.isfinite(value) and value >= 0 for value in figures):
         raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid goals or shots')
-    return desktop_points.measures(*figures)[2]
+    return desktop_points.QUALITY[context.get('matchup') or 'even'] * desktop_points.measures(*figures)[2]
 
 
 def split_runs(settings, runs):
@@ -286,7 +287,7 @@ def split_runs(settings, runs):
     inverse = pow(settings['seed_step'], -1, SEEDS)
     plan, layout, search, proof = settings['plan'], _layout(settings), {}, {}
     contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
-    measured = {'xg': _value, 'points': _calm_score}[settings.get('measure', 'xg')]
+    points = {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
         if not run.get('verified'):
             continue
@@ -307,8 +308,9 @@ def split_runs(settings, runs):
             fits = label[0] == 'T' and at == context and 0 <= number < (layout['again_block'] if later else plan['per_block'])
         if not fits or context >= contexts:
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
-        side = settings['contexts'][context]['side']
-        value = (options, context, measured(run, side)) if place is search else _value(run, side)
+        where = settings['contexts'][context]
+        value = _calm_score(run, where) if points and place is search else _value(run, where['side'])
+        value = (options, context, value) if place is search else value
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
     return search, proof
