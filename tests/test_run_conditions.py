@@ -302,6 +302,23 @@ class RunTests(unittest.TestCase):
                             self.assertEqual(app.encode_scenario(a), app.encode_scenario(b))
                             self.assertEqual(a, b)
 
+    def test_a_kept_setup_is_named_with_what_differs(self):
+        reference = self.other_reference()
+        job = self.run_job(reference=reference, setups={'kind': 'saved', 'saved_at': 1700000000000})
+        setups = app.JOBS[job['id']]['setups']
+        self.assertEqual((setups['kind'], setups['saved_at']), ('saved', 1700000000000))
+        found = {row['key'] for row in setups['differences']}
+        self.assertEqual(found, {row['key'] for row in app.experiment_context.setup_differences(
+            app.validate_scenario(reference), app.validate_scenario(scenario()))})
+        self.assertLessEqual({'mentality', 'attributes'}, found)
+        # With a team quality both have the same players, so only the rest can differ.
+        job = self.run_job(reference=reference, matchup='even', setups={'kind': 'saved'})
+        found = {row['key'] for row in app.JOBS[job['id']]['setups']['differences']}
+        self.assertIn('mentality', found)
+        self.assertFalse(found & {'squad', 'attributes'})
+        # Two tactics of the list are not setups.
+        self.assertNotIn('setups', app.JOBS[self.run_job(reference=reference)['id']])
+
     def test_team_quality_keeps_the_reference_duties_by_place(self):
         """Takers, captains and opposition instructions follow the shirt, not the player number."""
         self.run_job(reference=self.other_reference(), matchup='even')

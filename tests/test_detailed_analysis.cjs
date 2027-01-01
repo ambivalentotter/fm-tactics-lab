@@ -18,7 +18,7 @@ async function page(language='en',stored={}){
  context.api=url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}));
  const app=read('app.js'),results=read('experiment-results.js'),labs=read('tactical-analysis.js');
  vm.runInContext('var FM27I18n=window.FM27I18n;'+part(app,'const esc=','\nconst pct=')+'\n'+/const pct=.*/.exec(app)[0],context);
- vm.runInContext(part(labs,'function sortHeader','const automaticHelp')+part(results,'const abT95','function experimentOverview')
+ vm.runInContext(part(labs,'function sortHeader','const automaticHelp')+part(results,'const abT95','function experimentOverview')+part(app,'function isComparison','function variantLabel')
   +read('enhanced-analytics.js')+';Object.assign(globalThis,{detailedAnalysis,abMatches,abTactic,abPoints,detailsShown})',context);
  return context;
 }
@@ -122,13 +122,13 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  // The table: chosen columns, ranges beside points and net xG, no verdict and no colour for one.
  c.selectedJob=more;analysis.choose('preset:overview');
  let html=c.box.innerHTML;
- assert.equal(cells(html,'本次 B').length,8);assert.match(cells(html,'本次 B')[1],/^\d+\.\d <small>\d+\.\d ～ \d+\.\d<\/small>$/);
- assert.match(cells(html,'本次 B')[6],/^\+0\.\d\d <small>.* ～ .*<\/small>$/);
+ assert.equal(cells(html,'战术 B').length,8);assert.match(cells(html,'战术 B')[1],/^\d+\.\d <small>\d+\.\d ～ \d+\.\d<\/small>$/);
+ assert.match(cells(html,'战术 B')[6],/^\+0\.\d\d <small>.* ～ .*<\/small>$/);
  assert.doesNotMatch(html,/显著|标准差|赛季|ab-delta|NaN|undefined|null/);
  assert.match(html,/A 与 B 是否有差别，由“A\/B 对比”检验/);assert.match(html,/出现个别突出的行是正常的/);
  assert.match(html,/data-fold-key="analysis columns"/);
- analysis.choose('preset:all');assert.equal(cells(c.box.innerHTML,'对照 A').length,24);
- analysis.choose('team:gf',false);assert.equal(cells(c.box.innerHTML,'对照 A').length,23);
+ analysis.choose('preset:all');assert.equal(cells(c.box.innerHTML,'战术 A').length,24);
+ analysis.choose('team:gf',false);assert.equal(cells(c.box.innerHTML,'战术 A').length,23);
  assert.doesNotMatch(c.box.innerHTML,/data-analysis="preset:\w+" aria-pressed="true"/);
  // Players: sorting puts missing values last, the position filter works, the choice is kept.
  analysis.choose('sort:goals_90');
@@ -137,7 +137,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  assert.match(c.box.innerHTML,/只计首发，不算每 90 分钟数据/);
  analysis.choose('place:GK');assert.equal(order(),'One');analysis.choose('place:DEF');assert.match(c.box.innerHTML,/这个位置没有球员出场/);
  const again=await page('en',c.stored);again.selectedJob=job();toggle(again,true);again.requests[0].resolve(answer());await settle();
- assert.equal(cells(again.box.innerHTML,'对照 A').length,23);assert.match(again.box.innerHTML,/data-analysis="place:DEF" aria-pressed="true"/);
+ assert.equal(cells(again.box.innerHTML,'战术 A').length,23);assert.match(again.box.innerHTML,/data-analysis="place:DEF" aria-pressed="true"/);
  // Settings that cannot be read, or name columns that no longer exist, do not break the page.
  for(const value of ['{','null','{"team":["points_38_sd"],"player":3,"sort":{"key":"x"},"place":"X"}']){
   const other=await page('en',{'fm27-analysis':value});other.selectedJob=job();toggle(other,true);other.requests[0].resolve(answer());await settle();
@@ -148,7 +148,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  const quick=job();for(const run of quick.runs)run.events={collected:false,goals:[],cards:[]};
  const none=await page();none.selectedJob=quick;toggle(none,true);
  none.requests[0].resolve(answer({groups:{A:group({events:0,players:[]}),B:group({events:0,players:[]})}}));await settle();
- assert.equal(cells(none.box.innerHTML,'本次 B')[7],'—');
+ assert.equal(cells(none.box.innerHTML,'战术 B')[7],'—');
  assert.equal(none.box.innerHTML.match(/本实验没有记录球员事件/g).length,1);
  assert.doesNotMatch(none.box.innerHTML,/data-analysis-scroll="players"/);assert.match(none.box.innerHTML,/analysis-bands/);
 
@@ -168,7 +168,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
   strength:['top','middle','bottom'].map((id,i)=>({id,keys:['club-'+i],names:['Club '+i]}))}));await settle();
  partial.detailedAnalysis.choose('preset:all');
  const text=[c.resultsView(),none.box.innerHTML,partial.box.innerHTML].map(english).join('\n');
- for(const line of ['Points per 38 matches','Goals per 90 minutes','Current B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
+ for(const line of ['Points per 38 matches','Goals per 90 minutes','Tactic B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
   'Goals and assists come from 12 of 16 matches, cards from 14 of 16. The others were not recorded or failed the check.','2 goals are left out because their time is unclear.'])assert.ok(text.includes(line),line);
  english(c.resultsView());c.selectedJob=job({status:'running'});english(c.resultsView());
  // Names are neither translated nor taken as markup.

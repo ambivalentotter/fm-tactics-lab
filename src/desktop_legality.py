@@ -21,6 +21,7 @@ LOST_ROLE = 'illegal'
 MARK_PLAYER, MARK_PLACE, NOBODY = 34, 35, 255
 DUTIES = ('0', '2097152', '4194304', '8388608', '33554432', '67108864', '17179869184')
 PHASES = ('有球阶段', '无球阶段')
+PLAYED = 'played'  # see refuse()
 PLACES = {'GK': '门将', 'DR': '右后卫', 'DL': '左后卫', 'DC': '中后卫', 'DCR': '右中卫', 'DCL': '左中卫', 'WBR': '右翼卫',
           'WBL': '左翼卫', 'DMC': '后腰', 'DMR': '右后腰', 'DML': '左后腰', 'MR': '右边前卫', 'ML': '左边前卫', 'MC': '中场',
           'MCR': '右中前卫', 'MCL': '左中前卫', 'AMR': '右边锋', 'AML': '左边锋', 'AMC': '前腰', 'AMCR': '右前腰',
@@ -210,12 +211,13 @@ def refuse(named, forms_only=False, began=False):
 
     forms_only: for tactics that are only loaded or repaired; the match input is checked in full.
     began: for an experiment that began before this check. It may go on with a role that its search had kept
-    while another player moved.
+    while another player moved. PLAYED: only to read what has been played; then nothing is refused but a form that
+    cannot be read.
     """
     lines, findings = [], []
     for name, found in named:
         bad = [row for row in found if row['level'] == 'illegal' and (row['kind'] == 'form' or not forms_only)
-               and not (began and row['kind'] == 'lost')]
+               and not (began and (row['kind'] == 'lost' or began == PLAYED and row['kind'] != 'form'))]
         if bad:
             lines += [f'战术“{name}”不符合游戏规则' if name else '战术不符合游戏规则', *(row['text'] for row in bad)]
             findings += bad

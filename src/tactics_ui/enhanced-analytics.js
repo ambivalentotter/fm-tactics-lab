@@ -49,7 +49,8 @@ const detailedAnalysis=(()=>{
  };
  const PLACES=[['ALL','全部位置'],['GK','门将'],['DEF','后卫'],['DM','后腰'],['MID','中场'],['AM','前腰'],['WING','边锋'],['FWD','前锋']];
  const STRENGTH={top:'最强的三分之一',middle:'中间的三分之一',bottom:'最弱的三分之一',stronger:'较强的对手',weaker:'较弱的对手'};
- const GROUPS={A:'对照 A',B:'本次 B'};
+ // The names of the results page: the two sides of a comparison, or the one tactic played.
+ const groupName=(job,group)=>isComparison(job)?comparedName(job,group):'本次战术';
 
  const STORE='fm27-analysis',ids=(columns,chosen,preset)=>Array.isArray(chosen)?columns.map(([id])=>id).filter(id=>chosen.includes(id)):preset;
  let choice={};
@@ -97,7 +98,7 @@ const detailedAnalysis=(()=>{
  const show={count:value=>String(value),points:value=>value.toFixed(1),two:abNumber,signed:abSigned,percent:pct,condition:value=>value.toFixed(1)+'%'};
  const text=(format,value)=>value==null?'—':show[format](value);
  const button=(name,label,active)=>`<button type="button" class="button small ${active?'active':''}" data-analysis="${name}" aria-pressed="${active}">${label}</button>`;
- function teamTable({totals,groups},sections,group){
+ function teamTable(job,{totals,groups},sections,group){
   const columns=TEAM.filter(([id])=>choice.team.includes(id));
   const cell=(row,[id,,format])=>{
    const bounds=row.ranges[id],limits=id==='points'?bounds?.map(show.points).join(' ～ '):bounds&&abBounds(bounds);
@@ -106,8 +107,8 @@ const detailedAnalysis=(()=>{
   const line=(row,label,name)=>`<tr><th scope="row"${name?' translate="no"':''}>${label}</th>${columns.map(column=>cell(row,column)).join('')}</tr>`;
   const title=label=>`<tr class="stat-group"><th scope="rowgroup" colspan="${columns.length+1}">${label}</th></tr>`;
   return `<div class="table-scroll" data-analysis-scroll="team"><table class="ab-table"><thead><tr><th>分组</th>${columns.map(([,label])=>`<th>${label}</th>`).join('')}</tr></thead>
-   <tbody>${groups.map(key=>line(totals[key],GROUPS[key])).join('')}</tbody>
-   ${sections.map(section=>`<tbody>${title(`${GROUPS[group]} · ${section.title}`)}${section.rows.map(row=>line(row,row.name?esc(row.label):row.label,row.name)).join('')}</tbody>`).join('')}</table></div>`;
+   <tbody>${groups.map(key=>line(totals[key],groupName(job,key))).join('')}</tbody>
+   ${sections.map(section=>`<tbody>${title(`${groupName(job,group)} · ${section.title}`)}${section.rows.map(row=>line(row,row.name?esc(row.label):row.label,row.name)).join('')}</tbody>`).join('')}</table></div>`;
  }
  function goalTimes(bands,total){
   if(!bands.matches)return '<p class="tiny muted">这些比赛没有可用的进球时间。</p>';
@@ -137,14 +138,14 @@ const detailedAnalysis=(()=>{
   const group=tables.groups.includes(choice.group)?choice.group:tables.groups[0],part=data.groups[group],compare=tables.groups.length>1;
   const picker=(kind,title,columns)=>`<fieldset><legend>${title}</legend>${columns.map(([id,label])=>`<label><input type="checkbox" data-analysis="${kind}:${id}" ${choice[kind].includes(id)?'checked':''}>${label}</label>`).join('')}</fieldset>`;
   const sections=tables.sections(group);
-  return `<div class="analysis-choices">${compare?tables.groups.map(key=>button('group:'+key,GROUPS[key],key===group)).join('')+'<i></i>':''}${Object.entries(PRESETS).map(([id,[label]])=>button('preset:'+id,label,choice.preset===id)).join('')}</div>
+  return `<div class="analysis-choices">${compare?tables.groups.map(key=>button('group:'+key,groupName(job,key),key===group)).join('')+'<i></i>':''}${Object.entries(PRESETS).map(([id,[label]])=>button('preset:'+id,label,choice.preset===id)).join('')}</div>
    <details data-fold-key="analysis columns"><summary>选择显示的列</summary>${picker('team','球队数据',TEAM)}${picker('player','球员数据',PLAYER)}</details>
-   ${teamTable(tables,sections,group)}
-   ${compare?'<p class="tiny muted">这些行描述已进行的比赛。A 与 B 是否有差别，由“A/B 对比”检验。</p>':''}
+   ${teamTable(job,tables,sections,group)}
+   ${compare?'<p class="tiny muted">这些行描述已进行的比赛。A 与 B 是否有差别，由上方的对比表检验。</p>':''}
    <p class="tiny muted">小字为 95% 区间。${sections.length?'同时比较多行，出现个别突出的行是正常的。':''}</p>
    ${data.strength.length?`<details data-fold-key="analysis opponents"><summary>按实力分组的对手</summary>${data.strength.map(row=>`<p class="tiny"><b>${STRENGTH[row.id]}</b> <span translate="no">${row.names.map(esc).join(' · ')}</span></p>`).join('')}<p class="tiny muted">实力为首发十一人全部属性的平均值。</p></details>`:''}
-   <h4>${GROUPS[group]} · 进球时段</h4>${goalTimes(part.bands,part.matches)}
-   <h4>${GROUPS[group]} · 己方球员</h4>${playerTable(job,part)}`;
+   <h4>${groupName(job,group)} · 进球时段</h4>${goalTimes(part.bands,part.matches)}
+   <h4>${groupName(job,group)} · 己方球员</h4>${playerTable(job,part)}`;
  }
 
  // Loading and redrawing -----------------------------------------------------

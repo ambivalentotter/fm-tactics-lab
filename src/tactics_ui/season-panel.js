@@ -133,7 +133,7 @@
   function fillTactics(){
    let place=0;
    const group=(label,rows)=>rows.length?`<optgroup label="${esc(FM27I18n.translate(label))}">${rows.map(row=>`<option value="${place++}">${esc(row.label)}</option>`).join('')}</optgroup>`:'';
-   field.tactic.innerHTML=group('导入的文件',choices.file)+group('存档战术',choices.saved)+group('对手战术组合',choices.mix)||`<option value="">${esc(FM27I18n.translate('请先导入文件'))}</option>`;
+   field.tactic.innerHTML=group('导入的文件',choices.file)+group('存档战术',choices.saved)+group('战术列表中的对手',choices.mix)||`<option value="">${esc(FM27I18n.translate('请先导入文件'))}</option>`;
   }
   function draw(){
    const mode=field.mode.value,rule=field.rule.value,second=mode!=='off';

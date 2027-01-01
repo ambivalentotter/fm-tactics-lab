@@ -41,7 +41,7 @@ async function environment(system,browser){
  assert.equal(translate('保持队形'),'Hold Shape');
  assert.equal(translate('有球阶段配置'),'In-possession phase Configuration');
  assert.equal(translate('导入客队战术池'),'Import into away tactic pool');
- assert.equal(translate('主队球员 01'),'Home Player 01');
+ assert.equal(translate('主队球员 01'),'Home player 01');
  assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(translate('立刻反击'),'Counter-Attack');
@@ -149,7 +149,7 @@ async function environment(system,browser){
   resultsView:()=>'',tacticsView:()=>'',bind:()=>{},poll:async()=>{},esc:String,$:()=>null});
  const pool=fs.readFileSync(path.join(ui,'tactic-pool.js'),'utf8');
  vm.runInContext(pool.slice(pool.indexOf('const labMatchupNames'),pool.indexOf('function labConditions(')),report);
- vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRandomPosition')),report);
+ vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRunbarHeight')),report);
  const results=fs.readFileSync(path.join(ui,'experiment-results.js'),'utf8');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),report);
  vm.runInContext(fs.readFileSync(path.join(ui,'attribute-analysis.js'),'utf8'),report);

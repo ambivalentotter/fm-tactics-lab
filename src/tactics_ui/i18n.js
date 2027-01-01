@@ -103,7 +103,8 @@ window.FM27I18n = (() => {
   }
  }
  function translate(source, protectedNames = names) {
-  if (language !== 'en' || !/[\u3400-\u9fff]/.test(source)) return source;
+  if (language !== 'en') return source;
+  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ');
   // A message of several lines holds one statement per line.
   if (source.includes('\n') && !Object.hasOwn(messages, source.trim())) return source.split('\n').map(line=>translate(line, protectedNames)).join('\n');
   const whole = source.trim();
@@ -119,7 +120,7 @@ window.FM27I18n = (() => {
    }
   }
   text = text.replace(/[\u3400-\u9fff]+/g, word => dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `)
-   .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ')
+   .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
    .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);

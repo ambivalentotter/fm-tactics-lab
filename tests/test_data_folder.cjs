@@ -5,14 +5,15 @@ const html=fs.readFileSync(path.join(ui,'index.html'),'utf8');
 (async()=>{
  for(const desktop of [true,false]){
   const elements={},calls=[];let start,answer={errors:2,temporary:14,bytes:3250000,failed:0};
-  const element=id=>elements[id]??={hidden:/id="data-settings"[^>]*hidden/.test(html)&&id==='#data-settings',disabled:false,textContent:'',value:''};
+  const element=id=>elements[id]??={hidden:/id="data-settings"[^>]*hidden/.test(html)&&['#data-settings','#engine-settings'].includes(id),disabled:false,textContent:'',value:'',scrollIntoView(){}};
   const context=vm.createContext({window:{addEventListener:(_,action)=>start=action},document:{querySelector:element},localStorage:{'fm27-a':'1',other:'2'},
    desktopInvoke:desktop?async(name,value)=>{calls.push([name,value]);return 'D:\\Data';}:null,
    api:async(url,body)=>{calls.push([url,body]);if(answer instanceof Error&&body)throw answer;return url==='/api/data-directory'?{path:'D:\\Data'}:url==='/api/status'?{can_simulate:true,compatible:true}:answer;}});
   vm.runInContext(source,context);
   await start();
   const click=async id=>{await elements[id].onclick();return elements['#data-status'].textContent;};
-  assert.equal(elements['#data-settings'].hidden,false);
+  // Both folders are opened and closed from the File menu.
+  for(const hidden of [false,true,false]){elements['#open-folders'].onclick();assert.deepEqual([elements['#engine-settings'].hidden,elements['#data-settings'].hidden],[hidden,hidden]);}
   assert.equal(elements['#data-path'].value,'D:\\Data');
   // Only the desktop app can move its data.
   assert.equal(elements['#change-data-directory'].hidden,!desktop);

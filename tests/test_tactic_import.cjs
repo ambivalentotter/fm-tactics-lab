@@ -4,14 +4,14 @@ const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/desktop-work
 const script=source.slice(0,source.indexOf('// Document leases survive'));
 const team=(name,tactic_name,player)=>({name,tactic_name,players:[{name:player}]});
 function board(change={},answers={}){
- const calls=[],store={},shown={toasts:[],errors:[],notes:[],saved:0,drafts:0,drawn:0,compared:0};
+ const calls=[],store={},shown={toasts:[],errors:[],notes:[],saved:0,drafts:0,drawn:0};
  const input={},context=vm.createContext({
-  state:{teams:[team('Board club','Old','Board player'),team('Visitors','Theirs','Visitor')]},reference:'before',side:1,slot:0,view:'tactics',
+  state:{teams:[team('Board club','Old','Board player'),team('Visitors','Theirs','Visitor')]},side:1,slot:0,view:'tactics',
   saveMode:'save',saveInfo:{id:'save',status:'complete'},saveClub:7,saveLoaded:null,
   saveRoster:{picks:[1,2],bench:[3],manualSelection:true,tacticChoice:'0'},
-  toolbar:()=>'',bind(){},render(){},clearActionError(){},clone:structuredClone,btoa,esc:String,$$:()=>[],$:()=>input,
+  toolbar:()=>'<div class="toolbar-left">',bind(){},render(){},clearActionError(){},clone:structuredClone,btoa,esc:String,$$:()=>[],$:()=>input,
   toast:text=>shown.toasts.push(text),showRuleNotes:(name,notes)=>shown.notes.push([name,notes]),showActionError:(title,text)=>shown.errors.push(text),
-  save:()=>shown.saved++,saveModeDraft:()=>shown.drafts++,drawSaveMode:()=>shown.drawn++,storeComparisonReference:()=>shown.compared++,
+  save:()=>shown.saved++,saveModeDraft:()=>shown.drafts++,drawSaveMode:()=>shown.drawn++,
   localStorage:{setItem:(key,value)=>store[key]=value},
   api:async(url,data)=>{
    calls.push([url,structuredClone(data)]);
@@ -43,14 +43,13 @@ const before=JSON.stringify(board().context.state);
  assert.deepEqual([sent.id,sent.club_uid,sent.tactic_index,sent.lineup,sent.bench,sent.scenario.teams[0].tactic_name],['save',7,'board',[1,2],[3],'New']);
  assert.deepEqual([page.context.state.teams[0].tactic_name,page.context.state.teams[0].players[0].name,page.context.side],['New','Save player',0]);
  assert.deepEqual([page.context.saveLoaded.tactic_index,page.context.saveLoaded.tactic_name,page.context.saveRoster.tacticChoice],['board','New','board']);
- assert.equal(page.context.reference.teams[0].players[0].name,'Save player');
  assert.ok(page.store['fm27-career-original'].includes('Save player'));
- assert.deepEqual([page.shown.saved,page.shown.drafts,page.shown.drawn,page.shown.compared,page.shown.errors.length],[1,1,1,1,0]);
+ assert.deepEqual([page.shown.saved,page.shown.drafts,page.shown.drawn,page.shown.errors.length],[1,1,1,0]);
 
  // Either step fails, or the save, the club or the mode changes in between: the board stays as it was.
  const untouched=(page,reason)=>{
   assert.equal(JSON.stringify(page.context.state),before);
-  assert.deepEqual([page.context.reference,page.context.side,page.context.saveLoaded,page.context.saveRoster?.tacticChoice??'0',page.shown.saved,page.shown.drafts],['before',1,null,'0',0,0]);
+  assert.deepEqual([page.context.side,page.context.saveLoaded,page.context.saveRoster?.tacticChoice??'0',page.shown.saved,page.shown.drafts],[1,null,'0',0,0]);
   assert.equal(Object.keys(page.store).length,0);
   assert.equal(page.shown.toasts.length,0);
   assert.equal(page.shown.errors.length,1);
@@ -117,10 +116,10 @@ const before=JSON.stringify(board().context.state);
   page.read('updateMatchExportAvailability(false)');
   page.read('bind()');
   assert.deepEqual([button.disabled,rendered],[true,1]);
-  assert.match(page.read('toolbar()'),/<p class="tiny muted">导出需要比赛引擎，请先设置游戏目录<\/p>/);
+  assert.match(page.read('toolbar()'),/data-match-export="0" title="导出需要比赛引擎，请先设置游戏目录"/);
  }
- // The header's import button keeps its name after use.
+ // The File menu entry keeps its name after use.
  const app=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/app.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/index.html'),'utf8');
- assert.equal(app.match(/button\.disabled=false;button\.textContent='([^']+)'/)[1],html.match(/<button id="import"[^>]*>([^<]+)</)[1]);
+ assert.equal(app.match(/button\.disabled=false;button\.textContent='([^']+)'/)[1],html.match(/<button type="button" id="import"[^>]*>([^<]+)</)[1]);
  console.log('Tactic import keeps the board whole');
 })().catch(error=>{console.error(error);process.exitCode=1;});

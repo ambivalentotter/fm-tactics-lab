@@ -1,17 +1,25 @@
 'use strict';
 const formatDuration=s=>s==null?'估算中':s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒`;
+const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':j.preparing?'正在准备同联赛对手':'正在比赛';
+// What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
+const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
 const batchResultsView=resultsView,batchBind=bind;
 resultsView=function(){
  const html=batchResultsView(),j=selectedJob;if(!j?.batch_schema)return html;
- const resumable=(j.status==='paused'||['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total)&&!j.earlier_version;
+ const resumable=(j.status==='paused'||['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total)&&!j.earlier_version
+  // The bar offers the same for the experiment paused last.
+  &&!(j.status==='paused'&&barJob?.id===j.id);
  const busy=['queued','running'].includes(j.status),active=[...(j.active||[])].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));
  // One row per match in play, in a box whose height depends only on the worker count, so the page does not move as matches change.
- const rows=active.map((a,index)=>`<tr><td>${index+1}</td><td>${a.seed} · ${esc(scenarioLabel(a.variant,j))}${a.attempt>1?' · 重试':''}</td>${matchTactics(j,a.variant,a.tactic_pool_entry).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('');
- const playing=busy?`<details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（${active.length}）</summary><div class="batch-active-rows" style="height:${27*(Math.min(Math.max(j.workers||1,active.length),8)+1)}px"><table><thead><tr><th class="batch-row">#</th><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'';
- const about=`${j.experiment_type==='season'?'每场比赛的阵容由之前的比赛决定，各赛季同时逐轮进行':isComparison(j)?'同种子分别运行对照战术与本次战术':'单战术模拟，仅运行本次战术'}${['reused_native_worker','reused_execution_worker','reused_pool_execution_worker'].includes(j.runtime_mode)?'':j.experiment_type==='setpiece_episode'?'；定位球片段使用独立宿主':'；该记录使用逐场宿主'}。`;
+ const rows=active.map((a,index)=>`<tr><td>${index+1}</td><td>${[a.seed,esc(scenarioLabel(a.variant,j)),a.attempt>1?'重试':''].filter(Boolean).join(' · ')}</td>${matchTactics(j,a.variant,a.tactic_pool_entry).map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('');
+ const playing=active.length?`<details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（${active.length}）</summary><div class="batch-active-rows" style="height:${27*(Math.min(Math.max(j.workers||1,active.length),8)+1)}px"><table><thead><tr><th class="batch-row">#</th><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'';
+ const about=`${j.experiment_type==='season'?'每场比赛的阵容由之前的比赛决定，各赛季同时逐轮进行':isComparison(j)?'两套战术使用同一组种子':'单战术模拟，仅运行本次战术'}${['reused_native_worker','reused_execution_worker','reused_pool_execution_worker'].includes(j.runtime_mode)?'':j.experiment_type==='setpiece_episode'?'；定位球片段使用独立宿主':'；该记录使用逐场宿主'}。`;
  const duties=unknownDuty(j.duty_unknown||[])+(j.duty_missing?'<p class="notice">此实验改变的角色在比赛中没有职责值，结果不适用于职责正确的同一战术。</p>':'')
   +(j.rule_notes||[]).map(row=>`<div class="notice"><p>对手“${esc(row.name)}”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容</p><ul>${row.notes.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></div>`).join('');
- return duties+`<div class="card batch-status"><div class="card-head"><div><h3>批量推演 · ${j.workers} 路并行 · ${j.event_details===false?'快速模式':'完整模式'}</h3><div class="subtitle">已完成 ${jobProgress(j)} 场 · 失败 ${j.failures?.length||0} 场${j.start_retries?` · 重试启动 ${j.start_retries} 次`:''}${j.resume_check&&j.resume_check.done<j.resume_check.total&&['queued','running'].includes(j.status)?` · 正在核对已完成比赛：${Number(j.resume_check.done).toLocaleString('en-US')} / ${Number(j.resume_check.total).toLocaleString('en-US')}`:''} · ${j.matches_per_minute||0} 场/分钟</div></div><div>${resumable?'<button id="batch-resume" class="button primary" data-starts>继续未完成场次</button>':''} <button id="batch-csv" class="button">导出逐场 CSV</button></div></div><div class="card-body tiny">累计用时 ${formatDuration(j.elapsed_seconds)} · ${j.status==='complete'?'全部完成':['queued','running'].includes(j.status)?`预计剩余 ${formatDuration(j.eta_seconds)}`:j.status==='paused'?'已暂停':'已停止'}${playing}<details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary>${about}</details></div></div><!--after-batch-status-->${html}`;
+ const failed=j.failures?.length||0,check=busy&&j.resume_check?.done<j.resume_check?.total?` · 正在核对已完成比赛：${Number(j.resume_check.done).toLocaleString('en-US')} / ${Number(j.resume_check.total).toLocaleString('en-US')}`:'';
+ const time=[`用时 ${formatDuration(j.elapsed_seconds)}`,runSpeed(busy?j:{...j,eta_seconds:null}),j.start_retries?`重试启动 ${j.start_retries} 次`:''].filter(Boolean).map(part=>`<span>${part}</span>`).join(' · ')+check;
+ // One line says how the run stands; what it was run with is under "about".
+ return duties+`<div class="card batch-status"><div class="run-state" data-state="${j.status}"><span class="status-dot"></span><strong>${jobState(j)}</strong><span>${jobProgress(j)} 场</span><span${failed?' class="run-failed"':''}>失败 ${failed} 场</span><span class="muted">${time}</span><details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary><p>${j.workers} 路并行 · ${j.event_details===false?'快速模式':'完整模式'} · 实验 ${esc(j.id)}</p>${about}</details>${playing}<span class="run-state-actions">${resumable?'<button id="batch-resume" class="button primary small" data-starts>继续未完成场次</button>':''}<details class="menu" data-menu="export"><summary class="button small">导出</summary><div class="menu-items">${isTacticComparison(j)&&j.tactical_report?.tactics?'<button type="button" data-compare-export>导出排名 CSV</button>':''}<button type="button" id="batch-csv">导出逐场 CSV</button><button type="button" id="export-results">导出实验结果 ↗</button></div></details></span></div>${jobNotice(j)}</div><!--after-batch-status-->${html}`;
 };
 bind=function(){
  batchBind();
@@ -39,7 +47,10 @@ bind=function(){
 };
 api('/api/status').then(status=>{
  const limits=status.batch,element=$('#workers'),saved=Number(localStorage.getItem('fm27-workers'));
- element.max=limits.maximum;element.value=Number.isInteger(saved)&&saved>=1&&saved<=limits.maximum?saved:limits.recommended;
+ const kept=Number.isInteger(saved)&&saved>=1&&saved<=limits.maximum;
+ element.max=limits.maximum;element.value=kept?saved:limits.recommended;
+ // The recommendation follows the free memory, so a number it gave once is kept as well.
+ if(!kept)localStorage.setItem('fm27-workers',element.value);
  element.title=`建议 ${limits.recommended} 路；可自行设置 1–${limits.maximum} 路，高并行会增加内存和处理器占用`;
  element.onchange=()=>{
   if(!element.checkValidity()){element.reportValidity();return}
@@ -74,7 +85,7 @@ function workerOptions(){
 }
 const apiBeforeWorkers=api;
 const workerEndpoints=new Set(['/api/run','/api/save/run','/api/run-episodes',
- '/api/run-attribute-screen','/api/run-tactical-screen','/api/resume','/api/jobs/retest','/api/jobs/best-more','/api/season/run']);
+ '/api/run-attribute-screen','/api/run-tactical-screen','/api/run-best-series','/api/series/resume','/api/resume','/api/jobs/retest','/api/jobs/best-more','/api/season/run']);
 api=async function(url,data){
  if(data&&workerEndpoints.has(url))data={...data,...workerOptions()};
  return apiBeforeWorkers(url,data);
@@ -82,7 +93,7 @@ api=async function(url,data){
 
 const quickModeLabel=document.createElement('label');quickModeLabel.className='compare-toggle';
 quickModeLabel.title='整场比赛仅采集比分和球队统计；不采集或校验射手、助攻、红黄牌明细。定位球片段仍使用完整模式。仅影响新任务。';
-quickModeLabel.innerHTML='<input id="quick-score-mode" type="checkbox">快速模式（仅比分/统计）';
+quickModeLabel.innerHTML='<input id="quick-score-mode" type="checkbox">快速模式';quickModeLabel.title='只保存比分与球队统计';
 $('#run').before(quickModeLabel);
 const telemetryLabel=document.createElement('label');
 telemetryLabel.className='compare-toggle';

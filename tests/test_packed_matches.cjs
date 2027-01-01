@@ -27,9 +27,9 @@ test('damaged matches are an error',async()=>{
 });
 test('the first screen does not wait for the saved squads',async()=>{
  const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),steps=[];let arrived;
- const c=vm.createContext({steps,showRunbar(){},window:{FM27I18n:{ready:Promise.resolve(),catalogue:x=>x}},location:{hash:''},localStorage:{getItem:()=>null},clone:structuredClone,
-  api:async target=>target.startsWith('/api/jobs')?[]:{},restoreComparisonReference:async()=>null,render:()=>steps.push('render'),
-  initializeBoardRoster:()=>{steps.push('squads');return new Promise(done=>arrived=done);},$:()=>({}),esc:String,view:'tactics',catalog:null,defaults:null,state:null,reference:null,history:null,activeJob:null});
+ const c=vm.createContext({steps,showRunbar(){},showCorrections(){},window:{FM27I18n:{ready:Promise.resolve(),catalogue:x=>x}},location:{hash:''},localStorage:{getItem:()=>null},clone:structuredClone,
+  api:async target=>target.startsWith('/api/jobs')?[]:{},render:()=>steps.push('render'),
+  initializeBoardRoster:()=>{steps.push('squads');return new Promise(done=>arrived=done);},$:()=>({}),esc:String,view:'tactics',catalog:null,defaults:null,state:null,history:null,activeJob:null});
  vm.runInContext(app.slice(app.indexOf('async function boot()'),app.indexOf("$$('[data-view]')",app.indexOf('async function boot()'))),c);
  const done=c.boot();while(!arrived)await new Promise(setImmediate);
  assert.deepEqual(steps,['render','squads']);arrived();await done;assert.deepEqual(steps,['render','squads','render']);

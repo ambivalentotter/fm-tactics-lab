@@ -57,7 +57,7 @@ class RetestSourceTests(unittest.TestCase):
             exec(compile(ast.Module(body=[*helpers,method],type_ignores=[]),'<do_POST>','exec'),ns)
             for variant in variants:
                 with self.subTest(variant=variant):
-                    request=SimpleNamespace(path='/api/jobs/retest',correct_duties=lambda data:(data,[]),send=lambda data,status=200:(status,data))
+                    request=SimpleNamespace(path='/api/jobs/retest',series=None,correct_duties=lambda data:(data,[]),send=lambda data,status=200:(status,data))
                     status,response=ns['answer'](request,{'id':'old','variant':variant,'count':2})
                     self.assertEqual(status,202,response)
                     created=jobs[response['id']]

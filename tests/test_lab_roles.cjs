@@ -20,14 +20,14 @@ function open(saved){
  };
  const get=name=>element(`[data-lab-${name}]`);
  get('side').value='0';get('phase').value='0';get('slot').value='5';get('group').value='all';get('roles').value='one';get('plan').value='automatic';
- const dialog=Object.assign(element('dialog'),{setAttribute(){},showModal(){this.open=true;},close(){},remove(){}});
+ const dialog=Object.assign(element('dialog'),{setAttribute(){},remove(){},dispatchEvent(){},addEventListener(){}});
  const cells=attack.map(position=>({position}));
  const team={name:'A',players:attack.map((_,i)=>({name:'P'+i})),lineup:attack.map((_,i)=>i),phases:[cells,cells]};
  let extra;
  const context=vm.createContext({document:{addEventListener(){},createElement:()=>dialog,body:{append(){}},activeElement:null},
   saveMode:'',saveInfo:null,saveClub:null,saveLoaded:null,side:0,slot:5,phase:0,state:{teams:[team,team]},clone:value=>structuredClone(value),editableTeamSides:()=>[0,1],
   select:(options,value,attributes='')=>`<select ${attributes} value="${value}">`,esc:String,displayName:player=>player.name,catalog,labMatchupNames:{},
-  desktopPositionNames:Object.fromEntries(catalog.positions.map(p=>[p.id,'名'+p.id])),$:()=>({value:'1'}),clearTimeout(){},setTimeout:run=>run(),
+  desktopPositionNames:Object.fromEntries(catalog.positions.map(p=>[p.id,'名'+p.id])),$:()=>({value:'1',replaceChildren(){}}),clearTimeout(){},setTimeout:run=>run(),
   automaticPromise:()=>'',automaticEstimate:()=>'',bind(){},
   api:async(url,data)=>{
    sent.push(JSON.parse(JSON.stringify(data)));

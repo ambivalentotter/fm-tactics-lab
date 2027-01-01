@@ -24,13 +24,57 @@ function matchEventDetails(run){
  const goals=events.goals||[],cards=events.cards||[];
  return `<section class="player-events">${events.scorers_verified_against_native_totals===false||events.cards_verified_against_native_totals===false?'<p class="notice">部分事件明细未通过原版终场计数核对，对应明细不计入批量分布。</p>':''}<h3>进球与助攻</h3><p class="tiny muted">位置依次为事件时的有球／无球战术位置；时间为原版比赛时钟。</p>${goals.length?goals.map(g=>`<div class="event-goal"><span class="tag">${eventClock(g)}</span><div><b>${g.own_goal?'乌龙球':'进球'}：</b>${g.scorer?eventPerson(g.scorer,run.variant):'身份未确认'}<br><b>助攻：</b>${eventPerson(g.assist,run.variant)}</div></div>`).join(''):'<p class="tiny muted">本场没有有效进球。</p>'}<h3>红黄牌</h3>${cards.length?cards.map(c=>`<div class="event-goal"><span class="tag ${c.card==='yellow'?'card-yellow':'card-red'}">${c.card==='yellow'?'黄牌':c.card==='second_yellow'?'两黄变红':'红牌'}</span><div>${eventClock(c)} · ${eventPerson(c.player,run.variant)}</div></div>`).join(''):'<p class="tiny muted">原版事件记录中没有红黄牌。</p>'}${events.cancelled_goals?.length?`<details><summary>取消的进球 · ${events.cancelled_goals.length}</summary>${events.cancelled_goals.map(g=>`<p>${eventClock(g)} · ${g.scorer?eventPerson(g.scorer,run.variant):'身份未确认'} · 已剔除</p>`).join('')}</details>`:''}</section>`;
 }
-function eventDistribution(j){
- if(!j.distributions)return '';
- return Object.entries(j.distributions).map(([variant,data])=>{if(!data.matches_with_events)return '';
-  const table=(items,position)=>`<div class="table-scroll"><table><thead><tr><th>${position?'有球／无球位置':'球员'}</th><th>进球</th><th>助攻</th><th>乌龙</th><th>黄牌</th><th>红牌</th></tr></thead><tbody>${items.map(p=>`<tr><td>${position?esc(eventPosition(p.ip_position)+'／'+eventPosition(p.oop_position)):esc(resultPlayerName(p,variant,j))} <small class="muted">${esc(j.team_names?.[variant]?.[p.side]||['主队','客队'][p.side])}</small></td><td>${p.goals}</td><td>${p.assists}</td><td>${p.own_goals}</td><td>${p.yellow_cards}</td><td>${p.red_cards}</td></tr>`).join('')}</tbody></table></div>`;
-  return `<section class="card event-distribution"><div class="card-head"><h3>${esc(variantLabel(variant,j))} · 球员与位置分布</h3><span class="tag">${data.matches_with_events} 场有事件记录</span></div><div class="card-body"><details ${isComparison(j)?'':'open'}><summary>按球员统计</summary>${table(data.players,false)}</details><details><summary>按位置统计</summary>${table(data.positions,true)}</details><p class="tiny muted">${data.unverified_goal_matches||data.unverified_card_matches?'未通过核对的进球／牌明细已排除。':''}两黄变红计两张黄牌及一次红牌；取消的进球不计入。位置按事件发生时记录。</p></div></section>`;
- }).join('');
+// One table for the whole experiment: the matches added up, or only those of one tactic, team quality or venue.
+const distributionChoice=new Map();
+const distributionCounts=['goals','assists','own_goals','yellow_cards','red_cards'];
+function distributionVariants(j){
+ return Object.entries(j.distributions||{}).filter(([,data])=>data.matches_with_events).map(([variant,data])=>{
+  const game=j.schedule?.[variant];
+  return {variant,data,tested:game?.tested_side??0,group:game?.group??variant,quality:game?.matchup??'',venue:game?.venue??''};
+ });
 }
+// A player's number differs between home and away, his name does not; two of one name stay apart by number.
+function distributionRows(parts,position){
+ const rows=new Map();
+ for(const {variant,data,tested} of parts){
+  const items=position?data.positions:data.players,names=items.map(p=>p.side+'/'+p.name);
+  for(const p of items){
+   const own=p.side===tested,twice=!position&&names.filter(name=>name===p.side+'/'+p.name).length>1;
+   const key=JSON.stringify([own,...(position?[p.ip_position,p.oop_position]:[p.name,twice?p.native_id:0])]);
+   const row=rows.get(key)||{person:p,variant,side:p.side,...Object.fromEntries(distributionCounts.map(name=>[name,0]))};
+   for(const name of distributionCounts)row[name]+=p[name];
+   rows.set(key,row);
+  }
+ }
+ return [...rows.values()].sort((a,b)=>b.goals-a.goals||b.assists-a.assists);
+}
+function distributionBody(j){
+ const choice=distributionChoice.get(j.id)||{},position=choice.by==='positions';
+ const parts=distributionVariants(j).filter(part=>['group','quality','venue'].every(name=>!choice[name]||part[name]===choice[name]));
+ const count=name=>parts.reduce((sum,{data})=>sum+data[name],0);
+ const rows=distributionRows(parts,position).map(({person:p,variant,side,...row})=>`<tr><td>${position?esc(eventPosition(p.ip_position)+'／'+eventPosition(p.oop_position)):esc(resultPlayerName(p,variant,j))} <small class="muted">${esc(j.team_names?.[variant]?.[side]||['主队','客队'][side])}</small></td>${distributionCounts.map(name=>`<td>${row[name]}</td>`).join('')}</tr>`).join('');
+ return `<p class="tiny muted">${count('matches_with_events')} 场有事件记录</p><div class="table-scroll"><table><thead><tr><th>${position?'有球／无球位置':'球员'}</th><th>进球</th><th>助攻</th><th>乌龙</th><th>黄牌</th><th>红牌</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="tiny muted">${count('unverified_goal_matches')||count('unverified_card_matches')?'未通过核对的进球／牌明细已排除。':''}两黄变红计两张黄牌及一次红牌；取消的进球不计入。位置按事件发生时记录。</p>`;
+}
+function eventDistribution(j){
+ const variants=distributionVariants(j);
+ if(!variants.length)return '';
+ const choice=distributionChoice.get(j.id)||{};
+ const menu=(name,label,names)=>{
+  const ids=[...new Set(variants.map(part=>part[name]))].filter(id=>Object.hasOwn(names,id));
+  return ids.length<2?'':`<label>${label} ${select([{id:'',label:'全部'},...ids.map(id=>({id,label:names[id]}))],choice[name]||'',`data-distribution="${name}"`)}</label>`;
+ };
+ return `<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>球员与位置分布</summary><div class="card-body"><div class="distribution-menus">
+  ${menu('group','战术',{A:'战术 A',B:'战术 B'})}${menu('quality','球队实力',labMatchupNames)}${menu('venue','场地',{H:'主场',A:'客场'})}
+  <label>显示 ${select([{id:'players',label:'按球员统计'},{id:'positions',label:'按位置统计'}],choice.by||'players','data-distribution="by"')}</label></div>
+  <div data-distribution-body>${distributionBody(j)}</div></div></details>`;
+}
+document.addEventListener('change',event=>{
+ const name=event.target.dataset?.distribution;
+ if(!name||!selectedJob)return;
+ distributionChoice.set(selectedJob.id,{...distributionChoice.get(selectedJob.id),[name]:event.target.value});
+ event.target.closest('.event-distribution').querySelector('[data-distribution-body]').innerHTML=distributionBody(selectedJob);
+});
 const saveLeaderboardCache=new Map();
 function saveLeaderboardTable(players,metric,j){
  const ranked=players.filter(p=>p[metric]>0).sort((a,b)=>
@@ -59,7 +103,7 @@ function saveEventLeaderboards(j){
   });
  }
  const content=entry.data
-  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],group==='A'?'对照 A':'本次 B')).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
+  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],comparedName(j,group))).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
   :entry.error?`<p>${esc(entry.error)} <button type="button" class="button small" data-retry-save-leaderboards>重试</button></p>`:'<p role="status">正在汇总进球和助攻…</p>';
  const scope=careerResultScope(j,true);
  return `<section class="card event-distribution save-leaderboards"><div class="card-head"><h3>对手球员进球与助攻${scope?' · '+scope:''}</h3></div><div class="card-body">${content}</div></section>`;
@@ -69,12 +113,14 @@ function episodeResultsView(j){
  const settings=j.episode_settings,metrics=Object.entries(j.metrics||{}),selected=j.runs[j.detailIndex??Math.max(0,j.runs.length-1)];
  return `<div class="result-head"><div><h2>定位球片段测试 · ${({complete:'已完成',error:'未完成',cancelled:'已取消',interrupted:'已中断',paused:'已暂停'})[j.status]||'进行中'}</h2><p>${esc(catalog.setpieces.types.find(t=>t.id===settings.tested_type)?.label||'定位球')} · ${j.completed}/${j.total} 次 · 发球后 ${settings.window_seconds} 秒窗口</p></div><button id="batch-csv" class="button">导出片段 CSV</button></div><p class="notice">每次先在固定比赛背景中预热到本方首个合格定位球，再统计该片段至发球后的指定窗口；预热进球不计入，窗口后继续结算最多 60 秒以处理改判，结算期新事件不计入。不把片段当作整场胜负，也不代表所有起始场景完全一致。</p>${j.error?`<p class="results-error">${esc(j.error)}</p>`:''}${metrics.map(([v,m])=>`<section class="card"><div class="card-head"><h3>${esc(variantLabel(v,j))}</h3><span class="tag">有效片段 ${m.n} · 未生成合格场景 ${m.unavailable}</span></div><div class="card-body"><div class="episode-metrics"><div><strong>${m.goals_for}</strong><small>窗口内进球</small></div><div><strong>${m.goals_against}</strong><small>窗口内失球</small></div><div><strong>${m.goals_per_100==null?'—':fmt(m.goals_per_100)}</strong><small>每百次进球</small></div><div><strong>${m.xg_per_100==null?'—':fmt(m.xg_per_100)}</strong><small>每百次 xG</small></div><div><strong>${m.shots_per_100==null?'—':fmt(m.shots_per_100)}</strong><small>每百次射门</small></div></div></div></section>`).join('')}${eventDistribution(j)}<section class="card"><div class="card-head"><h3>逐次片段</h3><button class="button small" data-results-page="${Math.max(0,(j.page??0)-1)}" ${(j.page??0)===0?'disabled':''}>上一页</button><button class="button small" data-results-page="${(j.page??0)+1}" ${((j.page??0)+1)*50>=j.runs.length?'disabled':''}>下一页</button>${['paused','cancelled','interrupted','error'].includes(j.status)?'<button class="button" id="batch-resume" data-starts>继续未完成片段</button>':''}</div><div class="table-scroll"><table><thead><tr><th>种子／战术</th><th>窗口进球：失球</th><th>状态</th></tr></thead><tbody>${j.runs.slice((j.page??0)*50,((j.page??0)+1)*50).map((r,i)=>`<tr><td><button data-run-detail="${(j.page??0)*50+i}">${r.seed} · ${esc(variantLabel(r.variant,j))}</button></td><td>${r.episode?.found?r.result.score[settings.tested_side]+' : '+r.result.score[1-settings.tested_side]:'—'}</td><td>${r.episode?.found?'有效片段':'未生成合格场景'}</td></tr>`).join('')}</tbody></table></div></section><section class="card"><div class="card-head"><h3>片段内事件</h3></div><div class="card-body" id="score-events">${selected?matchEventDetails(selected):'等待首个片段…'}</div></section>`;
 }
-const eventResultsPrevious=resultsView;resultsView=function(){const j=selectedJob;if(j?.experiment_type==='setpiece_episode')return episodeResultsView(j);return (j?.initial_state_policy?`<p class="notice">本实验：双方全名单开赛体能／比赛状态 100%，累积疲劳 0；${j.initial_state_policy.cohesion_verified?'球队磨合 80、俱乐部磨合 100':'磨合未统一'}；${j.initial_state_policy.morale_verified?'士气 20/20':'原始士气未统一'}。</p>`:'')+eventResultsPrevious()+(j?eventDistribution(j):'');};
+const eventResultsPrevious=resultsView;resultsView=function(){const j=selectedJob;if(j?.experiment_type==='setpiece_episode')return episodeResultsView(j);return eventResultsPrevious()+(j?eventDistribution(j):'');};
+// The condition both squads start with, for the line of the experiment's conditions.
+const startConditionText=j=>j.initial_state_policy&&j.experiment_type!=='setpiece_episode'?`双方全名单开赛体能／比赛状态 100%，累积疲劳 0；${j.initial_state_policy.cohesion_verified?'球队磨合 80、俱乐部磨合 100':'磨合未统一'}；${j.initial_state_policy.morale_verified?'士气 20/20':'原始士气未统一'}`:'';
 async function runSetpieceEpisode(){
  const button=$('#sp-test');try{
   if(!await confirmKeeperFamiliarity())return;
   const data={scenario:clone(state),side,type:spType,variant:spVariant,window_seconds:+$('#sp-window').value,...seedRequest(),workers:+$('#workers').value};
-  if($('#compare').checked){if(!reference)throw Error('请先保存对照战术');data.reference=clone(reference);}
+  const kept=spKept();if(kept?.compare)data.reference=spKeptScenario(data.scenario,kept);
   button.disabled=true;const j=await api('/api/run-episodes',data);await startedExperiment(j.id);
  }catch(e){toast(e.message);}finally{if(button)button.disabled=false;}
 }

@@ -90,7 +90,7 @@ def normalize(value):
     if not isinstance(entries,list)or len(entries)>MAX_ENTRIES:raise ValueError(f'客队战术池最多允许 {MAX_ENTRIES} 套战术')
     normalized=[_entry(item,index)for index,item in enumerate(entries)]
     enabled=_flag(value.get('enabled',False),'客队战术池开关')
-    if enabled and not normalized:raise ValueError('启用对手战术组合前请先导入客队战术')
+    if enabled and not normalized:raise ValueError('勾选对手时至少需要一套对手战术')
     return {'profile':PROFILE,'enabled':enabled,'entries':normalized}
 
 

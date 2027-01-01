@@ -38,11 +38,11 @@ function seasonJob(change = {}, table = {}) {
  await context.window.FM27I18n.ready;
  const app = read('app.js'), batch = read('batch.js'), results = read('experiment-results.js'), lab = read('tactical-analysis.js');
  const part = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to));
- vm.runInContext(`var FM27I18n=window.FM27I18n,selectedJob=null,loadingJob=null,view='results',history=[],render=()=>{},bind=()=>{},$=()=>null,$$=()=>[];
+ vm.runInContext(`var FM27I18n=window.FM27I18n,selectedJob=null,loadingJob=null,view='results',history=[],render=()=>{},bind=()=>{},$=()=>null,$$=()=>[],isTacticComparison=()=>false,stopping=null,pausing=null;
   const pct=x=>(x*100).toFixed(1)+'%',fmt=x=>Number(x).toFixed(2),esc=s=>String(s).replace(/</g,'&lt;');
   const bestMatch=()=>null,labMatch=()=>null,poolCard=()=>'';`, context);
  vm.runInContext(part(app, 'function isComparison(', '// A match\'s scenario without its tactics') + part(app, 'function scenarioLabel(', 'function matchTactics(') + part(app, 'function matchTactics(', '\nfunction tacticsView') .split('\nfunction ').slice(0, 2).join('\nfunction ')
-  + part(app, 'function resultsView(', 'function guideView(') + part(app, 'const unknownDuty=', 'function fallbackRole('), context);
+  + part(app, 'const unverifiedEvents', 'function resultsView(') + part(app, 'function runSpeed(', 'function showRunbar(') + part(app, 'function resultsView(', 'function guideView(') + part(app, 'const unknownDuty=', 'function fallbackRole('), context);
  vm.runInContext(part(lab, 'function jobProgress(', 'function automaticReport('), context);
  vm.runInContext('function experimentOverview(){return "OVERVIEW";}', context);
  vm.runInContext(batch.slice(0, batch.indexOf('bind=function(){')), context);

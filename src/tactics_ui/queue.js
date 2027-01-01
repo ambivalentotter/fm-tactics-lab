@@ -119,6 +119,7 @@ startedExperiment=async function(id,show){
  await readQueue();
  const row=queueState.experiments.find(row=>row.id===id);
  if(!row||!queueRows('playing').some(other=>other.id!==id))return startedAlone(id,show);
+ if(view==='lab')render(); // the lab closed itself at the start
  toast(row.state==='playing'?'已开始，与其他实验同时运行':queueState.held?'已加入队列。队列已停止，点击“开始队列”后继续':`已加入队列，第 ${row.place+1} 位`);
 };
 

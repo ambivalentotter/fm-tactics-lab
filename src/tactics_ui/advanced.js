@@ -48,7 +48,6 @@ function policyControls(){
   old?.(e);const after=order(own);for(const [c,target]of targets)if(target!==null)c.target_player=after.indexOf(target);save();render();
  }}
 }
-function rulesControl(){const host=$('.toolbar-right');if(!host)return;const label=document.createElement('span');label.className='rules-toggle';label.textContent='🔒 原版位置／角色／指令约束';host.prepend(label);teamRuleControls()}
 const OI_OPTIONS={press:[{id:0,label:'默认'},{id:1,label:'从不'},{id:2,label:'总是'}],mark:[{id:0,label:'默认'},{id:1,label:'从不'},{id:2,label:'总是'}],tackle:[{id:0,label:'默认'},{id:1,label:'正常'},{id:2,label:'谨慎'},{id:3,label:'凶狠'}],foot:[{id:0,label:'不指定'},{id:1,label:'左脚'},{id:2,label:'右脚'},{id:3,label:'弱势脚'}]};
 let oiTab='players';
 function oiControls(row,kind,id){return ['press','mark','tackle','foot'].map(k=>`<td>${select(OI_OPTIONS[k],row[k],`data-oi="${k}" data-kind="${kind}" data-index="${id}"`)}</td>`).join('')}
@@ -62,7 +61,7 @@ function oiContext(){
  if(!selected)return {controls:picker,notice:'选择对手后可按球员设置，也可直接设置各位置的指令。'};
  const id=saveInfo.id,club=saveClub,key=selected.key,token=[id,club,key].join('/');
  const entry=oiPreviews.get(token);
- const controls='<label>当前对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
+ const controls='<label>对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
  if(!entry){
   oiPreviews.set(token,{});
   api('/api/save/preview',{id,club_uid:club,key,scenario:state}).then(async result=>{
@@ -109,10 +108,10 @@ function bindOpposition(){
  });
 }
 function setPiecesView(){const t=team();return `${toolbar()}<div class="card"><div class="card-head"><div><h2>队长优先顺序</h2><div class="subtitle">第一名在首发中的候选人作为本场队长；空列表由原生引擎选择</div></div><span class="tag">核对实际队长</span></div><div class="card-body"><div class="captain-list">${t.captains.length?t.captains.map((p,i)=>`<div class="captain-row"><span>${i+1}</span><strong>${esc(displayName(t.players[p]))}</strong><span class="muted tiny">${t.lineup.includes(p)?'首发':'替补'}</span><button class="button small" data-cap-up="${i}" ${i===0?'disabled':''}>↑</button><button class="button small" data-cap-down="${i}" ${i===t.captains.length-1?'disabled':''}>↓</button><button class="button small ghost" data-cap-remove="${i}">移除</button></div>`).join(''):'<p class="muted">原生自动选择</p>'}</div><div class="captain-add">${select([{id:'',label:'选择候选队长…'},...t.players.map((p,i)=>({id:i,label:displayName(p)})).filter(p=>!t.captains.includes(p.id))],'','id="captain-add"')}<button class="button small" id="captain-clear">恢复自动选择</button></div></div></div><div id="setpiece-routines"></div>`}
-render=function(){if(!['opposition','setpieces'].includes(view))return baseRender();$('#page-title').textContent=view==='opposition'?'针对对手，细化比赛计划':'定位球与比赛职责';$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#workspace').innerHTML=view==='opposition'?oppositionView():setPiecesView();bind()};
-bind=function(){baseBind();rulesControl();policyControls();$$('[data-oi-tab]').forEach(b=>b.onclick=()=>{oiTab=b.dataset.oiTab;render()});bindOpposition();$$('[data-cap-remove]').forEach(b=>b.onclick=()=>{team().captains.splice(+b.dataset.capRemove,1);save();render()});for(const [tag,diff]of [['up',-1],['down',1]])$$(`[data-cap-${tag}]`).forEach(b=>b.onclick=()=>{const i=+b.dataset[tag==='up'?'capUp':'capDown'],a=team().captains;[a[i],a[i+diff]]=[a[i+diff],a[i]];save();render()});if($('#captain-add'))$('#captain-add').onchange=e=>{if(e.target.value!==''){team().captains.push(+e.target.value);save();render()}};if($('#captain-clear'))$('#captain-clear').onclick=()=>{team().captains=[];save();render()}};
+render=function(){if(!['opposition','setpieces'].includes(view))return baseRender();$('#page-title').textContent=view==='opposition'?'针对性指令':'定位球与职责';$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('#workspace').innerHTML=view==='opposition'?oppositionView():setPiecesView();bind()};
+bind=function(){baseBind();teamRuleControls();policyControls();$$('[data-oi-tab]').forEach(b=>b.onclick=()=>{oiTab=b.dataset.oiTab;render()});bindOpposition();$$('[data-cap-remove]').forEach(b=>b.onclick=()=>{team().captains.splice(+b.dataset.capRemove,1);save();render()});for(const [tag,diff]of [['up',-1],['down',1]])$$(`[data-cap-${tag}]`).forEach(b=>b.onclick=()=>{const i=+b.dataset[tag==='up'?'capUp':'capDown'],a=team().captains;[a[i],a[i+diff]]=[a[i+diff],a[i]];save();render()});if($('#captain-add'))$('#captain-add').onchange=e=>{if(e.target.value!==''){team().captains.push(+e.target.value);save();render()}};if($('#captain-clear'))$('#captain-clear').onclick=()=>{team().captains=[];save();render()}};
 const renderConstrained=render;render=function(){if(state){const before=JSON.stringify(state.teams.map(t=>[t.phases,t.instructions]));const legacy=state.rules!=='game';state.rules='game';harmonizeAll();if(legacy||before!==JSON.stringify(state.teams.map(t=>[t.phases,t.instructions]))){save();toast('已按位置与角色规则调整不适用的选项，保留球员属性与其他配置')}}return renderConstrained()};
-for(const [name,label,symbol]of [['opposition','针对性指令','◎'],['setpieces','定位球与职责','⚑']]){const b=document.createElement('button');b.dataset.view=name;b.innerHTML=`${symbol} <span>${label}</span>`;b.onclick=()=>{view=name;render();window.scrollTo(0,0)};$('.rail nav').insertBefore(b,$('[data-view="results"]'))}
+for(const [name,label,symbol]of [['opposition','针对性指令','◎'],['setpieces','定位球与职责','⚑']]){const b=document.createElement('button');b.dataset.view=name;b.innerHTML=`${symbol} <span>${label}</span>`;b.onclick=()=>{view=name;render();window.scrollTo(0,0)};$('.rail nav').insertBefore(b,$('[data-view="lab"]'))}
 const TAKER_TYPES=[['penalties','点球'],['corners','角球'],['direct_free_kicks','直接任意球'],['wide_free_kicks','边路任意球'],['deep_free_kicks','对方半场任意球'],['throw_ins','进攻界外球']];
 let takerType='penalties',takerFoot='left_foot';
 const takerByFoot=()=>['corners','wide_free_kicks'].includes(takerType);

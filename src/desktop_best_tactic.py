@@ -280,20 +280,32 @@ def split_runs(settings, runs):
 
 # Search ----------------------------------------------------------------------
 
-_KEPT = {}
-_KEPT_LOCK = threading.Lock()
+_KEPT, _MAKING, _KEPT_LOCK = {}, {}, threading.Lock()
 
 
 def _kept(key, make):
-    """Result of a slow step; kept, because every live update of the page asks for it again."""
-    found = _KEPT.get(key)
-    if found is None:
-        found = make()
-        with _KEPT_LOCK:  # several experiments may play at once
-            while len(_KEPT) >= 64:
-                _KEPT.pop(next(iter(_KEPT)))
-            _KEPT[key] = found
-    return found
+    """Result of a slow step; kept, because every live update of the page asks for it again.
+
+    Who asks while another thread works it out waits for that result.
+    """
+    with _KEPT_LOCK:
+        if key in _KEPT:
+            return _KEPT[key]
+        making = _MAKING.setdefault(key, threading.Lock())
+    with making:
+        with _KEPT_LOCK:
+            if key in _KEPT:
+                return _KEPT[key]
+        try:
+            value = make()
+            with _KEPT_LOCK:
+                while len(_KEPT) >= 64:
+                    _KEPT.pop(next(iter(_KEPT)))
+                _KEPT[key] = value
+            return value
+        finally:
+            with _KEPT_LOCK:
+                _MAKING.pop(key, None)
 
 
 def _rows(source, valid):
@@ -459,8 +471,7 @@ def report(settings, table, stopped=False):
     if table['stage'] != 'done' and not (stopped and proof and proof['look']):
         raise ValueError('the experiment has no result yet')
     result = dict(options=list(best['options']), label=_label(settings, 'T', best['options'], 0), verdict='none', gain=None,
-                  low=None, high=None, own=None, new=None, matches=None, look=0, looks=LOOKS,
-                  predicted={key: best[key] for key in ('gain', 'low', 'high')})
+                  low=None, high=None, own=None, new=None, matches=None, look=0, looks=LOOKS)
     def figures(proof):
         return dict({key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new', 'look')},
                     matches=dict(proof['matches']))

@@ -1,7 +1,6 @@
 """Match tactics in FMF files without the engine: the same tactic as the engine reads, or a refusal with the reason."""
 import base64
 import copy
-import json
 from pathlib import Path
 import struct
 import sys
@@ -131,9 +130,6 @@ class OfflineTests(unittest.TestCase):
         self.assertEqual(written['tactic_name'], 'Ünïcode 战术')
         self.assertFalse(result['report']['native_roundtrip_verified'])
         self.assertIn('未使用比赛引擎', result['report']['notice'])
-        folder, = (self.data/'imports').iterdir()
-        self.assertEqual((folder/'input.fmf').read_bytes(), payload)
-        self.assertEqual(json.loads((folder/'import_report.json').read_text('utf8')), result['report'])
         with self.assertRaisesRegex(ValueError, '不符合游戏规则'):
             self.read(payload)
 

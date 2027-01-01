@@ -44,6 +44,7 @@ import desktop_generation_protocol
 import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
 import desktop_best_mode as best_mode
+import desktop_compare_mode as compare_mode
 import desktop_role_duty as role_duty
 import desktop_position_guess as position_guess
 import desktop_tactical_analysis as tactical_analysis
@@ -75,6 +76,8 @@ EXECUTION_EXPERIMENT_DLLS = {
 }
 EXECUTION_COMPONENTS = ('understanding', 'buy_in', 'opposition', 'ability')
 
+
+APP_VERSION = 'v1216'
 
 def event_telemetry_requested(data,event_details,allowed=True):
     requested=data.get('event_telemetry',False)
@@ -532,9 +535,12 @@ def cancel_waiting(job):
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
     return 'paused'if job.get('_cancel')=='pause'else'cancelled'
-IMPORT_LOCK=threading.RLock()
+import desktop_fmf_reader
+IMPORT_LOCK=desktop_fmf_reader.ImportLock()
+KEPT_READS=desktop_fmf_reader.KeptReads(RUNS.parent/'imports'/'read')
 import desktop_save_mode
 import desktop_test_rounds
+import desktop_series
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
@@ -637,7 +643,7 @@ def create_save_job(data):
     if SAVE_LIBRARY.active: raise ValueError('请等待存档／对手解析完成')
     scenario=validate_scenario(data['scenario'])
     reference=validate_scenario(data['reference']) if data.get('reference') else None
-    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('对手战术组合仅支持自由推演，存档对战不可用')
+    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('战术列表中的对手仅支持自由推演，存档对战不可用')
     legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None))
     own=integer(data.get('club_uid'),0,0xffffffff,'己方球队')
     selected=data.get('opponents')
@@ -660,6 +666,7 @@ def create_save_job(data):
     event_details=data.get('event_details',True)
     if type(event_details)is not bool: raise ValueError('事件明细开关无效')
     event_telemetry=event_telemetry_requested(data,event_details)
+    setups=experiment_context.compared_setups(data.get('setups'),reference,scenario)
     with LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir()
@@ -667,12 +674,13 @@ def create_save_job(data):
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
              'runs':[],'metrics':{},'failures':[],'active':[],'created':time.time(),
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
-             **new_experiment_name(data, scenario['teams'][0].get('tactic_name')),
+             **new_experiment_name(data, experiment_context.run_name(reference,scenario,setups)),
              'experiment_type':'save_opponents','schedule':{},'variant_names':{},'team_names':{},
              'mode':'comparison'if reference else'single','event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
              'match_conditions':experiment_conditions(scenario,reference),
              'tactic_snapshots':{label:experiment_context.tactic_description(item)
                                  for label,item in (('A',reference),('B',scenario)) if item is not None}}
+        if setups:job['setups']=setups
         JOBS[key]=job;persist(job)
     def stage(text):
         with LOCK:
@@ -828,11 +836,14 @@ def fmf_payload(data):
     if not 26<=len(payload)<=4*1024*1024 or payload[:6]not in(fm27_fmf_offline.GAME_ARCHIVE,fm27_fmf_offline.OPEN_ARCHIVE):raise ValueError('不是受支持的 FMF 归档，或文件超过 4 MB')
     return payload
 
+def running_matches():
+    with LOCK:return any(job['status']=='running' or job.get('_picked') for job in JOBS.values())
+
 def read_native_fmf(directory,**options):
     """Let the game's reader open input.fmf in a folder. It leaves a record with the type of the content there."""
     source=directory/'input.fmf';output=directory/'native_import.jsonl'
     env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env.update(FM27_IMPORT_FMF=str(source),FM27_FMF_DETAILS=str(directory/'details.bin'),**options)
-    with IMPORT_LOCK:
+    with IMPORT_LOCK.shared(desktop_fmf_reader.BESIDE_MATCHES if running_matches() else desktop_fmf_reader.AT_ONCE):
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
@@ -856,26 +867,42 @@ def read_fmf_content(payload):
     if not handler or not content:raise ValueError('本机游戏解析器无法打开此文件，未改动当前配置')
     return handler,content
 
-def import_fmf(data,offline=None):
-    """Load a match tactic or a set piece from a file. ``offline`` says how: True without the engine, False only
-    with it, None with it when it runs. Then a file it is not needed for is read without it, and the report says so."""
-    side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario']);payload=fmf_payload(data)
+def read_fmf(payload):
+    """What the game's own reader says about a tactic or set-piece file."""
     directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);(directory/'input.fmf').write_bytes(payload)
-    if offline or offline is None and not ENGINE_COMPATIBILITY.get('can_simulate'):
-        if data.get('setpiece_target'):raise ValueError('定位球套路只能由比赛引擎读取，请设置游戏目录并检查诊断。')
-        return apply_fmf(directory,scenario,side,*fm27_fmf_offline.read_tactic(payload,ROLE_MASK),payload,offline=True)
     result,output=read_native_fmf(directory)
-    if result.returncode==82 and offline is None and not data.get('setpiece_target')and payload[:6]==fm27_fmf_offline.OPEN_ARCHIVE:
-        # The game platform is not running. A file this app wrote can be read without it.
-        try:found=fm27_fmf_offline.read_tactic(payload,ROLE_MASK)
-        except ValueError:found=None
-        if found:return apply_fmf(directory,scenario,side,*found,payload,offline=True)
-    desktop_engine.require_activation(result.returncode,output)
+    try:desktop_engine.require_activation(result.returncode,output)
+    except ValueError as error:raise desktop_fmf_reader.NotStarted(str(error))
     try:rows=[json.loads(l)for l in output.read_text(encoding='utf8').splitlines()]
     except (OSError,ValueError):raise ValueError('原版解析未生成完整记录，文件未导入')
-    parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),None);decoded=next((r for r in rows if r.get('event')=='native_fmf_decoded'),None)
-    routine=next((r for r in rows if r.get('event')=='native_setpiece_file_parsed'),None)
-    if routine and not result.returncode and routine['accepted']and not routine['stream_error']:
+    first=lambda event:next((r for r in rows if r.get('event')==event),None)
+    found={key:first(event)for key,event in (('parsed','native_tactic_file_parsed'),('decoded','native_fmf_decoded'),('routine','native_setpiece_file_parsed'))}
+    accepted=found['routine'] or found['parsed']
+    if result.returncode or not found['decoded'] or not accepted or not accepted['accepted'] or accepted['stream_error']:
+        if fmf_handler(directory)==setpiece_set.HANDLER:raise ValueError('此文件是整套定位球，请在定位球页面用“导入全部定位球”载入。')
+        raise ValueError('不是可读取的战术文件')
+    return found
+
+def import_fmf(data,offline=None):
+    """Load a match tactic or a set piece from a file. ``offline`` says how: True without the engine, False only
+    with it and by a read of its own, None with it when it runs; then what it said about the file before counts as well,
+    and a file it is not needed for is read without it if it does not start. The report says so."""
+    side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario']);payload=fmf_payload(data)
+    if offline or offline is None and not ENGINE_COMPATIBILITY.get('can_simulate'):
+        if data.get('setpiece_target'):raise ValueError('定位球套路只能由比赛引擎读取，请设置游戏目录并检查诊断。')
+        return apply_fmf(scenario,side,*fm27_fmf_offline.read_tactic(payload,ROLE_MASK),payload,offline=True)
+    try:
+        engine=f"{ENGINE_DLL_SHA256}/{ENGINE_COMPATIBILITY.get('resource_fingerprint')}"
+        found=read_fmf(payload) if offline is False else KEPT_READS.read(payload,engine,lambda:read_fmf(payload))
+    except desktop_fmf_reader.NotStarted:
+        if offline is False or data.get('setpiece_target')or payload[:6]!=fm27_fmf_offline.OPEN_ARCHIVE:raise
+        # The game platform is not running. A file this app wrote can be read without it.
+        try:own=fm27_fmf_offline.read_tactic(payload,ROLE_MASK)
+        except ValueError:own=None
+        if not own:raise
+        return apply_fmf(scenario,side,*own,payload,offline=True)
+    parsed,decoded,routine=found['parsed'],found['decoded'],found['routine']
+    if routine:
         target=data.get('setpiece_target')
         if not target:raise ValueError('这是定位球套路，请在定位球页面导入')
         kind=integer(target['type'],0,9,'定位球类型');variant=integer(target['variant'],0,2,'套路序号')
@@ -890,19 +917,64 @@ def import_fmf(data,offline=None):
         if 'throw_in_variant_bytes' in routine:
             variants[variant]['throw_in_variant_bytes']=routine['throw_in_variant_bytes']
         scenario=validate_scenario(scenario);report={'setpiece_type':kind,'notice':'已通过原版解析器导入'+setpieces.TYPE_NAMES[kind]+'套路；包含任务、备用任务、分配顺序、发球策略和频率。','native_roundtrip_verified':True}
-        (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':scenario,'report':report}
-    if result.returncode or not parsed or not decoded or not parsed['accepted']or parsed['stream_error']:
-        if fmf_handler(directory)==setpiece_set.HANDLER:raise ValueError('此文件是整套定位球，请在定位球页面用“导入全部定位球”载入。')
-        raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
-    return apply_fmf(directory,scenario,side,bytes.fromhex(decoded['name_utf8_hex']).decode('utf8'),parsed,payload)
+        return {'scenario':scenario,'report':report}
+    return apply_fmf(scenario,side,bytes.fromhex(decoded['name_utf8_hex']).decode('utf8'),parsed,payload)
 
-def apply_fmf(directory,scenario,side,name,parsed,payload,offline=False):
+def apply_fmf(scenario,side,name,parsed,payload,offline=False):
     team=scenario['teams'][side]
     team['tactic_name']=name[:120]
     SAVE_LIBRARY.apply_plan(team,parsed,named=True)
     repaired={'scenario':validate_scenario(scenario),'changes':[]}
     report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'notes':legality.notes(sys.modules[__name__],team),'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'native_roundtrip_verified':not offline,'notice':('未使用比赛引擎读取此文件。'if offline else'')+'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
-    (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':repaired['scenario'],'report':report}
+    return {'scenario':repaired['scenario'],'report':report}
+
+def read_tactic(data):
+    """A tactic file as an entry of the tactic list. The teams on the board are not involved."""
+    imported=import_fmf({'side':0,'scenario':DEFAULT,'file_base64':data['file_base64']})
+    scenario,change=role_duty.correct(sys.modules[__name__],imported['scenario']);change=role_duty.on_side(change,0)
+    return {'entry':fm27_tactic_pool.entry_from_team(scenario['teams'][0],data.get('name')),
+            'sha256':imported['report'].get('source_sha256'),'notes':imported['report'].get('notes',[]),**({'duty_correction':change} if change else {})}
+
+TACTIC_LIST = RUNS.parent / 'tactic-list.json'
+TACTIC_LIST_LOCK = threading.Lock()
+
+
+def listed_findings(rows):
+    """What the rules refuse in each tactic of the list: {row id: texts}. Such a tactic stays in the list, but it cannot play."""
+    found = {}
+    for row in rows:
+        try:
+            texts = [item['text'] for item in legality.judge(sys.modules[__name__], row['tactic']) if item['level'] == 'illegal']
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            continue  # not a tactic at all: the page leaves it out, or the start says so
+        if texts:
+            found[str(row.get('id'))] = texts
+    return found
+
+
+def tactic_list():
+    """The tactic list as it was last saved; rows None if there has never been one."""
+    with TACTIC_LIST_LOCK:
+        try:
+            rows = json.loads(TACTIC_LIST.read_text(encoding='utf8'))['rows']
+            return {'rows': rows, 'findings': listed_findings(rows)}
+        except FileNotFoundError:
+            return {'rows': None}
+        except (ValueError, KeyError, TypeError):
+            # Kept for a look, so that the next save does not write over it.
+            TACTIC_LIST.replace(TACTIC_LIST.with_name('tactic-list.damaged.json'))
+            return {'rows': None, 'damaged': True}
+
+
+def save_tactic_list(data):
+    from desktop_storage import write_text_atomic
+    rows = data.get('rows')
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get('tactic'), dict) for row in rows):
+        raise ValueError('战术列表格式无效')
+    with TACTIC_LIST_LOCK:
+        write_text_atomic(TACTIC_LIST, [json.dumps({'version': 1, 'rows': rows}, ensure_ascii=False, separators=(',', ':'))], flush=True)
+    return {'saved': len(rows), 'findings': listed_findings(rows)}
+
 
 def import_pool_fmf(data):
     scenario=validate_scenario(data['scenario'])
@@ -920,7 +992,7 @@ def export_setpiece(data):
     side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario']);kind=integer(data['type'],0,9,'定位球类型');variant=integer(data['variant'],0,2,'套路序号');rows=scenario['teams'][side]['setpieces']['routines'][str(kind)]
     if variant>=len(rows):raise ValueError('套路不存在')
     routine=rows[variant];payload=fm27_fmf.setpiece_archive(kind,routine)
-    restored=import_fmf({'side':side,'scenario':scenario,'setpiece_target':{'type':kind,'variant':variant},'file_base64':base64.b64encode(payload).decode()})
+    restored=import_fmf({'side':side,'scenario':scenario,'setpiece_target':{'type':kind,'variant':variant},'file_base64':base64.b64encode(payload).decode()},offline=False)
     actual=restored['scenario']['teams'][side]['setpieces']['routines'][str(kind)][variant]
     if actual!=routine:raise ValueError('定位球导出回读不一致，未下载')
     name=''.join(c for c in routine['name']if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'定位球'
@@ -1113,6 +1185,54 @@ def attribute_seeds(data, details, scenario, seeds):
     seeds = [(start + index * SEED_STEP) % (1 << 32) for index in range(len(seeds))]
     details.update(exploration_seeds=seeds[:count], validation_seeds=seeds[count:])
     return seeds
+
+
+def comparison_plan(data, scenario):
+    """Several tactics against the same opponents: (settings, the opponents' match inputs)."""
+    home_away = data.get('home_away', True)
+    if type(home_away) is not bool or 'native_generation' in scenario:
+        raise ValueError('请选择有效的主客场与复测方式')
+    opponents = experiment_opponents(data, scenario, 0, home_away)
+    # As in an ordinary run, importance and execution count when they are set; otherwise they are the labs' own.
+    kept = {key: scenario[key] for key in ('match_importance', 'experimental_execution') if key in scenario}
+    if kept:
+        opponents = [(name, matchup, validate_scenario({**context, **kept})) for name, matchup, context in opponents]
+    legality.refuse([(name, legality.judge(sys.modules[__name__], context['teams'][1])) for name, _, context in opponents])
+    for _, _, context in opponents:
+        for team in context['teams']:
+            team.pop('squad', None)
+    return compare_mode.plan(sys.modules[__name__], data, scenario, opponents, home_away), opponents
+
+
+COMPARISON = {}
+
+
+def comparison_estimate(data, scenario):
+    """The size of a comparison for its form. Checking 24 tactics takes seconds, so another number of matches
+    for the same tactics and opponents does not check them again."""
+    same = {key: value for key, value in data.items() if key not in ('matches', 'drop', 'seed_mode', 'first_seed', 'workers')}
+    key = hashlib.sha256(json.dumps(same, sort_keys=True).encode('utf8')).hexdigest()
+    settings = COMPARISON.get(key)
+    if not settings:
+        settings, _ = comparison_plan(data, scenario)
+        COMPARISON.clear()
+        COMPARISON[key] = settings
+    return compare_mode.size(sys.modules[__name__], dict(settings), data)
+
+
+def prepare_comparison(data, scenario):
+    details, opponents = comparison_plan(data, scenario)
+    estimate = compare_mode.size(sys.modules[__name__], details, data)
+    if 'problem' in estimate:
+        raise ValueError(estimate['problem'])
+    details.update({key: value for key, value in lab_details(data, opponents).items() if key != 'opponent_names'})
+    mode, first = match_seeds(data, 1)
+    if mode == 'random':
+        start = first[0]
+    else:
+        start = int(experiment_seed_key(first[0], details, opponents)[:8], 16)
+    details.update(seed_start=start, seed_step=SEED_STEP)
+    return planned_experiment(data, scenario, details, opponents, mode, details['plan']['total'])
 
 
 def tactical_screen_plan(data, scenario):
@@ -1319,20 +1439,23 @@ def prepare_automatic_screen(data, scenario, details):
     if 'best' in details:
         details.update(best_mode.seeds(details, [base for _, _, base in opponents],
                                        first[0] if mode == 'fixed' else secrets.token_hex(16)))
+    return planned_experiment(data, scenario, details, opponents, mode, details['plan']['total' if 'best' in details else 'typical'])
+
+
+def planned_experiment(data, scenario, details, opponents, mode, total):
+    """The start of an experiment whose matches a plan decides as it goes."""
     # The saved plan must read back identically, or a resume would refuse it.
     details = json.loads(json.dumps(details))
     if 'best' in details:
         best_mode.replan(sys.modules[__name__], details)
     details['design_sha256'] = tactical_analysis.design_digest(sys.modules[__name__], details)
     planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], details, [base for _, _, base in opponents])
-    variants = []
-    for context in range(len(details['contexts'])):
-        label = tactical_analysis.own_label(details, context)
-        variants.append((label, planned.scenario(label)))
+    labels = dict.fromkeys(tactical_analysis.own_label(details, context) for context in range(len(details['contexts'])))
+    variants = [(label, planned.scenario(label)) for label in labels]
     details['_planned'] = planned
     stored = copy.deepcopy(scenario)
     stored.pop('away_tactic_pool', None)
-    return variants, details, stored, mode, [], details['plan']['total' if 'best' in details else 'typical']
+    return variants, details, stored, mode, [], total
 
 
 def run_automatic_plan(job, runner, settings, result, progress):
@@ -1340,17 +1463,50 @@ def run_automatic_plan(job, runner, settings, result, progress):
 
     The engines stay between the rounds: starting them again took longer than many a decision.
     """
-    with getattr(runner, 'hold_engines', contextlib.nullcontext)():
-        play_automatic_plan(job, runner, settings, result, progress)
+    import desktop_combined_results
+    with getattr(runner, 'hold_engines', contextlib.nullcontext)(), \
+         desktop_combined_results.Recorder(sys.modules[__name__], job) as recorder:
+        play_automatic_plan(job, runner, settings, result, progress, recorder.add)
 
 
-def play_automatic_plan(job, runner, settings, result, progress):
+def decide_next(job, runner, runs, settings):
+    """The table and the matches it still needs, or nothing after a stop.
+
+    Choosing the next round of Find best tactic can take most of a minute. A stop does not wait
+    for it: the choice is finished behind it and kept, so a resume finds it ready.
+    """
+    found = {}
+    def work():
+        try:
+            found['table'] = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
+        except BaseException as error:
+            found['error'] = error
+    worker = threading.Thread(target=work, daemon=True, name='next-round')
+    worker.start()
+    worker.join(1)
+    if worker.is_alive():
+        with LOCK:
+            stage, job['stage'] = job.get('stage'), '正在选择下一轮的战术'
+        while worker.is_alive() and not runner.stop.is_set():
+            worker.join(.2)
+        with LOCK:
+            job['stage'] = stage
+        if worker.is_alive():
+            return None
+    if 'error' in found:
+        raise found['error']
+    return found['table']
+
+
+def play_automatic_plan(job, runner, settings, result, progress, made=lambda *item: None):
     planned = job['_planned']
     directory = job['_dir']
     while True:
         with LOCK:
             runs = list(job['runs'])
-        table = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
+        table = decide_next(job, runner, runs, settings)
+        if table is None:
+            return
         needs = table.pop('needs')
         with LOCK:
             job['tactical_report'] = table
@@ -1383,6 +1539,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                     elif not legality.same_input(encoded, match_files.restore(directory, config.name)):
                         raise ValueError('保存的战术输入已改变')
                     planned.written.add(label)
+                    made(label, label, task['scenario'])
         # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
         later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
         for label, seed in needs:
@@ -1399,7 +1556,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                 return
         with LOCK:
             job['stage'] = stage
-            if 'best' not in settings:
+            if 'automatic' in settings:
                 # For the match list: a screening match's label does not say how many options it mixes or where it is played.
                 mixes = job.setdefault('screen_matches', {})
                 for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
@@ -1417,6 +1574,8 @@ def tactical_table(runs, settings):
 
 
 def prepare_tactical_screen(data, scenario):
+    if data.get('plan') == 'compare':
+        return prepare_comparison(data, scenario)
     changes, details, estimate = tactical_screen_plan(data, scenario)
     if tactical_analysis.planned(details):
         return prepare_automatic_screen(data, scenario, details)
@@ -1550,6 +1709,7 @@ def episode_metrics(runs,side):
 
 # How often a running tactical experiment refreshes its results table.
 TABLE_REFRESH_SECONDS=120
+COMPARISON_REFRESH_SECONDS=10
 
 def update_metrics(job,scenarios):
     if job.get('attribute_screen') or job.get('tactical_screen') or job.get('season'):return
@@ -1636,7 +1796,8 @@ def complete_table(job):
                 or job['status'] in ('queued','running')):return
     # An experiment from another plan version keeps its saved table and is not recalculated.
     # Find best tactic keeps its saved table too: working it out again can take minutes.
-    kept='best' in job['tactical_screen'] and job.get('tactical_report')
+    saved=job.get('tactical_report')
+    kept='best' in job['tactical_screen'] and saved or 'compare' in job['tactical_screen'] and saved and saved['matches']==job['completed']
     runs=None
     if tactical_analysis.supported(job['tactical_screen']) and not kept:
         load_page_runs(job)
@@ -1651,7 +1812,7 @@ def complete_table(job):
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
     job.pop('_table_current',None)
-    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+TABLE_REFRESH_SECONDS
+    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
         # cost keeps bookkeeping under about 5% of the run at any size.
@@ -1671,7 +1832,8 @@ def execute(job,scenarios,seeds):
         with LOCK:runs=list(job['runs'])
         rows=tactical_table(runs,job['tactical_screen'])
         with LOCK:job['tactical_report']=rows
-        next_table=time.perf_counter()+TABLE_REFRESH_SECONDS
+        # A comparison is there to be looked at while it runs; its table takes a fraction of a second.
+        next_table=time.perf_counter()+(COMPARISON_REFRESH_SECONDS if 'compare' in job['tactical_screen'] else TABLE_REFRESH_SECONDS)
     try:
         host=native_host()
         runner=POOL.attach(job,BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
@@ -1700,6 +1862,7 @@ def execute(job,scenarios,seeds):
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
             released(job);PACKING.end(job);persist(job)
         return
+    recorder=None
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
         pool_variants=job.get('_pool_variants')or{}
@@ -1731,6 +1894,12 @@ def execute(job,scenarios,seeds):
             return tasks
 
         tasks = pending_tasks() if not job.get('tactical_screen') else []
+        # A plan's tactics are saved as they are made (run_automatic_plan).
+        if not job.get('episode_settings') and not tactical_analysis.planned(job.get('tactical_screen', {})):
+            import desktop_combined_results
+            recorder=desktop_combined_results.Recorder(sys.modules[__name__], job,
+                [(label,f'{label}_pool{index}',item)for label,items in pool_variants.items()for index,item in enumerate(items)]
+                if pool_variants else [(label,label,item)for label,item in scenarios])
         def result(run):
             nonlocal stale
             log_sha256=None if run.get('failed') else hashlib.sha256(match_files.read(job['_dir'],run['log'])).hexdigest()
@@ -1820,6 +1989,8 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 if not runner.stop.is_set() and not job['failures']:job['stage']='正在核对已完成比赛'
             unsound=check.finish(cancelled=runner.stop.is_set() and check.error is None);owed=check.done<len(check.later)
+        # Closed while the experiment still counts as running, so that nothing else touches its folder.
+        if recorder:recorder.close()
         with LOCK:
             # A stop that comes after the last match changes nothing, unless finished matches still have to be checked.
             finished=not runner.stop.is_set()or job['completed']>=job['total']and not owed
@@ -1829,6 +2000,7 @@ def execute(job,scenarios,seeds):
     except Exception as e:
         with LOCK:job['status']='error';job['error']=str(e)
     finally:
+        if recorder:recorder.close()
         check=job.pop('_background_check',None)
         if check:check.finish(cancelled=True)
         with LOCK:
@@ -1844,6 +2016,7 @@ def execute(job,scenarios,seeds):
             saved=False
             try:persist(job);saved=True
             finally:job.pop('_run_json',None);PACKING.end(job,saved)
+        desktop_series.settled(sys.modules[__name__],job)
 
 def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
@@ -1870,7 +2043,7 @@ def resume_automatic_plan(job, provenance, scenarios, waited=False):
         report = job.get('tactical_report') or {}
         if job['status'] == 'complete' and isinstance(report, dict) and report.get('stage') == 'done' and not job.pop('_more_added', False):
             raise ValueError('该实验已经完成')
-    elif job['status'] != 'paused' and not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
+    elif job['status'] != 'paused' and not job.pop('_more_added', False) and not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
         raise ValueError('该实验已经完成')
     job['_planned'] = planned
     return planned
@@ -2040,8 +2213,9 @@ BUSY='有操作正在进行，请等待任务结束后再清理。'
 
 
 class TacticsApi:
-    def __init__(self, path):
+    def __init__(self, path, series=None):
         self.path = path
+        self.series = series  # the series of searches a new experiment belongs to; see desktop_series
 
     def send(self,value,status=200,kind='application/json; charset=utf-8'):
         return value, status, kind
@@ -2072,9 +2246,10 @@ class TacticsApi:
         if path=='/api/match-packs':return self.send({'report':PACKING.status()})
         if path=='/api/locale':return self.send(desktop_locale.system_language())
         if path=='/api/catalog':return self.send(CATALOG)
+        if path=='/api/tactic-list':return self.send(tactic_list())
         if path=='/api/defaults':return self.send(DEFAULT)
         if path=='/api/phase-defaults':return self.send(phase_inputs.pack(DEFAULT,CATALOG))
-        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
+        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':APP_VERSION,'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
         if path=='/api/save/status':
             query=parse_qs(urlparse(self.path).query)
             try: return self.send(SAVE_LIBRARY.status(query.get('id',[None])[0]))
@@ -2085,6 +2260,9 @@ class TacticsApi:
                 with IMPORT_LOCK:
                     return self.send(SAVE_LIBRARY.league_catalog(query.get('id',[None])[0]))
             except (ValueError,OSError) as error: return self.send({'error':str(error)},400)
+        if path=='/api/series':
+            try:return self.send(desktop_series.overview(sys.modules[__name__],(parse_qs(urlparse(self.path).query).get('id') or [None])[0]))
+            except ValueError as error:return self.send({'error':str(error)},404)
         if path=='/api/jobs':
             brief = parse_qs(urlparse(self.path).query).get('brief') == ['1']
             with LOCK:
@@ -2184,6 +2362,9 @@ class TacticsApi:
     def answer(self, data):
         try:
             path=urlparse(self.path).path
+            if path=='/api/combined':
+                import desktop_combined_results
+                return self.send(desktop_combined_results.request(sys.modules[__name__],data))
             retest_fixture = None
             retest_source = None
             if path=='/api/jobs/retest':
@@ -2337,6 +2518,7 @@ class TacticsApi:
             if path=='/api/data-directory/open':return self.send(open_data_directory())
             if path=='/api/data-directory/leftovers':
                 with IMPORT_LOCK,LOCK:return self.send(remove_leftovers())
+            if path=='/api/tactic-list':return self.send(save_tactic_list(data))
             if path=='/api/engine/select':
                 global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
                 selected=data.get('path')
@@ -2361,6 +2543,7 @@ class TacticsApi:
             if path=='/api/export-setpiece':
                 desktop_engine.require_available(ENGINE_COMPATIBILITY)
             if path=='/api/import-fmf':return self.send(import_fmf(data))
+            if path=='/api/tactics/read':return self.send(read_tactic(data))
             if path=='/api/pool/import-fmf':return self.send(import_pool_fmf(data))
             if path=='/api/export-fmf':return self.send(export_fmf(data))
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
@@ -2371,10 +2554,17 @@ class TacticsApi:
                 return self.send({'scenario':scenario,'records':(len(encode_scenario(data))-12)//20,'mix_findings':mix_findings(scenario),
                                   'own_findings':legality.own_findings(sys.modules[__name__],scenario['teams'][0])})
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
+            if path=='/api/setup-differences':
+                reference,scenario=(validate_scenario(data[key]) for key in ('reference','scenario'))
+                return self.send({'differences':experiment_context.setup_differences(reference,scenario)})
             if path=='/api/repair':
                 repaired=repair_saved_scenario(data);return self.send({**repaired,'mix_findings':mix_findings(repaired['scenario'])})
             if path == '/api/tactical-screen/estimate':
-                return self.send(tactical_screen_plan(data, validate_scenario(data['scenario']))[2])
+                scenario = validate_scenario(data['scenario'])
+                return self.send(comparison_estimate(data, scenario) if data.get('plan') == 'compare' else tactical_screen_plan(data, scenario)[2])
+            if path=='/api/run-best-series':return self.send(desktop_series.start(sys.modules[__name__],data),202)
+            if path=='/api/series/resume':
+                return self.send({'id':desktop_series.resume(sys.modules[__name__],data.get('id'),experiment_workers(data))['id']},202)
             if path in('/api/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen'):
                 if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成后运行比赛')
                 if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成后运行比赛')
@@ -2384,9 +2574,10 @@ class TacticsApi:
                 if path=='/api/run-episodes'and not event_details:raise ValueError('定位球片段需要事件明细；快速模式仅适用于整场比赛')
                 scenario=validate_scenario(data['scenario']);reference=validate_scenario(data['reference']) if data.get('reference')else None
                 tested=retest_fixture['tested_side']if retest_fixture else 0 if path=='/api/run'else data.get('side',0)
-                legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None),tested=tested)
+                # A comparison plays its listed tactics instead of the home team's: compare_mode.chosen checks them.
+                if data.get('plan')!='compare':legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None),tested=tested)
                 if path=='/api/run-episodes'and(enabled_pool(scenario)or enabled_pool(reference)):
-                    raise ValueError('对手战术组合不支持定位球片段')
+                    raise ValueError('定位球片段不支持战术列表中的对手')
                 episode=None
                 if path=='/api/run-episodes':
                     if any('experimental_execution' in item for item in (scenario, reference) if item is not None):
@@ -2437,10 +2628,11 @@ class TacticsApi:
                     if scenario['rules']!=reference['rules']:scenario={**scenario,'rules':'lab'}
                     reference=validate_scenario(lab_conditions.with_tactic(scenario,reference))
                     groups=[('A',reference),('B',scenario)]
+                setups=experiment_context.compared_setups(data.get('setups'),reference,scenario) if path=='/api/run' else None
                 expanded={}
                 if pool:
                     if any('native_generation' in item for _,item in variants):
-                        raise ValueError('对手战术组合不能与电脑生成战术同时使用')
+                        raise ValueError('战术列表中的对手不能与电脑生成战术同时使用')
                     expanded={}
                     for group,item in groups:
                         for index in range(len(pool['entries'])):
@@ -2492,9 +2684,10 @@ class TacticsApi:
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
                     job={'batch_schema':1,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode}
                     tested_side=episode['tested_side'] if episode else (retest_fixture['tested_side'] if retest_fixture else 0)
-                    name_base=scenario['teams'][tested_side].get('tactic_name')
+                    name_base=experiment_context.run_name(reference,scenario,setups,tested_side)
                     if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
                     if screen_details is not None:name_base='属性实验室'
+                    if self.series:name_base+=' · '+self.series['tactic'];job['series']=self.series
                     job.update(new_experiment_name(data, name_base))
                     job['event_details']=event_details
                     job['event_telemetry']=event_telemetry
@@ -2512,7 +2705,9 @@ class TacticsApi:
                             job['schedule']={label:{'group':label[0],'venue':label[-1],'tested_side':int(label[-1]=='A'),
                                                     'opponent':None,'opponent_key':'opponent',
                                                     **({'matchup':qualities[int(label.split('_')[1])]['id']}if qualities else {})} for label,_ in variants}
-                    job['mode']='comparison'if reference else'single';job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
+                    job['mode']='comparison'if reference else'single'
+                    if setups:job['setups']=setups
+                    job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
                     job['team_names']={label:[t['name']for t in item['teams']]for label,item in variants}
                     if tactical_details is not None or screen_details is not None:met=data.get('_rule_notes',[])
                     else:
@@ -2553,9 +2748,14 @@ class TacticsApi:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
                     job=JOBS.get(data.get('id'))
                     if not job:return self.send({'error':'实验不存在'},404)
-                    if 'best' not in (job.get('tactical_screen') or {}) or job['status']!='complete' or data.get('kind') not in ('search','proof'):
+                    settings=job.get('tactical_screen') or {}
+                    if job['status']!='complete' or not ('best' in settings and data.get('kind') in ('search','proof') or 'compare' in settings and data.get('kind')=='compare'):
                         raise ValueError('此实验不能追加比赛')
                     if not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
+                    if data.get('estimate') is True:
+                        # How many matches it would be; nothing is changed.
+                        if data['kind']!='compare':raise ValueError('此实验不能追加比赛')
+                        return self.send({'total':compare_mode.more(job,data.get('tactics'),data.get('matches'),dry=True)})
                     from desktop_storage import write_text_atomic
                     before=copy.deepcopy(job['tactical_screen']);record=job['_dir']/'provenance.json'
                     def save_plan(settings):
@@ -2563,7 +2763,11 @@ class TacticsApi:
                         provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
                         write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
                     try:
-                        best_mode.more(sys.modules[__name__],job,data['kind'])
+                        if data['kind']=='compare':
+                            extra=compare_mode.more(job,data.get('tactics'),data.get('matches'))
+                            if job['completed']+extra>MAX_ATTRIBUTE_MATCHES:raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
+                            require_space(RUNS,additional_bytes=extra*256*1024)
+                        else:best_mode.more(sys.modules[__name__],job,data['kind'])
                         save_plan(job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
                         job['_more_added']=True
@@ -2596,6 +2800,7 @@ class TacticsApi:
             if path=='/api/cancel':
                 with LOCK:
                     j=JOBS.get(data['id']);runner=None
+                    if j and data.get('only') is not True and (j['status'] in ('running','paused') or j.get('_picked')):desktop_series.hold(sys.modules[__name__],j,False)
                     if j and j['status']=='paused':
                         j['status']='cancelled';persist(j)
                     elif j and j['status']in ('queued','running') and not cancel_waiting(j):
@@ -2607,7 +2812,7 @@ class TacticsApi:
                     j=JOBS.get(data['id']);runner=None
                     accepted=bool(j and j['status']in ('queued','running') and j.get('pausable'))
                     if accepted and not j.get('_cancel'):
-                        j['_cancel']='pause';runner=j.get('_runner')
+                        j['_cancel']='pause';runner=j.get('_runner');desktop_series.hold(sys.modules[__name__],j,True)
                 if runner:runner.cancel()
                 return self.send({'accepted':accepted})
             return self.send({'error':'不存在'},404)
@@ -2616,7 +2821,7 @@ class TacticsApi:
 
 def request_size_limit(target):
     return 8000000 if urlparse(target).path in (
-        '/api/import-fmf', '/api/pool/import-fmf', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate', '/api/season/run') else 1500000
+        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/tactic-list', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/run-best-series', '/api/tactical-screen/estimate', '/api/season/run') else 1500000
 
 
 class Server(ThreadingHTTPServer):
@@ -2631,8 +2836,8 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js',
-        'enhanced.css', 'enhanced-analytics.js', 'season-panel.js', 'match-packs.js',
+        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'combined-results.js', 'result-filters.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js', 'calm.js', 'calm.css',
+        'season-panel.js', 'enhanced.css', 'enhanced-analytics.js', 'match-packs.js',
     }
 
     def refusal(self):
@@ -2677,6 +2882,8 @@ class Handler(BaseHTTPRequestHandler):
         if name in self.assets:
             kind = {'html':'text/html', 'js':'text/javascript', 'css':'text/css'}[name.rsplit('.', 1)[1]]
             return self.send((WEB/name).read_bytes(), kind=kind+'; charset=utf-8')
+        if name == 'favicon.ico':
+            return self.send(b'', 204, 'image/x-icon')  # Asked for by pages without an icon, such as a match log.
         return self.send(*TacticsApi(self.path).get())
 
     def do_POST(self):

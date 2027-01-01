@@ -536,7 +536,7 @@ def start(app, data):
     if any(own['players'][index].get('source_uid') is None for index in own['lineup']):
         raise ValueError('己方首发中有球员不在存档名单内，请重新载入球队')
     if app.enabled_pool(scenario):
-        raise ValueError('对手战术组合仅支持自由推演，存档对战不可用')
+        raise ValueError('战术列表中的对手仅支持自由推演，存档对战不可用')
     for key in ('away_tactic_pool', 'native_generation', 'save_player_state', 'save_morale_fallback'):
         scenario.pop(key, None)
     settings = options(app, data)

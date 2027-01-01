@@ -31,13 +31,13 @@ const table=(...leagues)=>{
  return context.careerOpponentTable({schedule,opponent_metrics:Object.fromEntries(leagues.map((_,index)=>['k'+index,{A:null,B:metrics}]))});
 };
 const cells=html=>[...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(row=>[...row[1].matchAll(/<t[hd]>(.*?)<\/t[hd]>/g)].map(cell=>cell[1]));
-// Wins, draws and losses follow the number of matches; every row has as many cells as the head.
+// Wins, draws and losses in one column; every row has as many cells as the head.
 for(const [leagues,column] of [[['L1','L1'],false],[[undefined,undefined],false],[['L1','L2'],true],[['L1','L2',undefined],true]]){
  const all=cells(table(...leagues));
  assert.ok(all.every(row=>row.length===all[0].length));
  assert.equal(all[0].includes('联赛'),column);
  assert.equal(all[1][all[0].indexOf('场数')],'4');
- assert.equal(all[1][all[0].indexOf('场数')+1],'2／1／1');
+ assert.equal(all[1][all[0].indexOf('胜／平／负')],'2／1／1');
 }
 assert.equal(cells(table('L1','L2',undefined))[3][1],'—');
 // An experiment of an older version has no leagues and still shows.

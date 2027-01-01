@@ -2,6 +2,17 @@
 const SP=()=>catalog.setpieces,spTeam=()=>team().setpieces;
 let spTab='routines',spType=5,spVariant=0,spRole=4;
 const spCurrent=()=>spTeam().routines[spType][spVariant];
+// A routine kept to compare with: the same test also plays it, on the same seeds. Kept while the page is open.
+let spKeptRoutine=null;
+const spKept=()=>spKeptRoutine&&spKeptRoutine.side===side&&spKeptRoutine.type===spType?spKeptRoutine:null;
+function spKeptScenario(scenario,kept){
+ const reference=clone(scenario);reference.teams[side].setpieces.routines[spType][spVariant]=clone(kept.routine);
+ return reference;
+}
+function spKeptControl(){
+ const kept=spKept();
+ return `<button class="button small" id="sp-keep" title="之后的测试可以与它对照">记住本套用于对照</button>${kept?`<label class="tiny"><input type="checkbox" id="sp-compare" ${kept.compare?'checked':''}>同时测试：<span translate="no">${esc(kept.routine.name)}</span></label>`:''}`;
+}
 const spDefinition=()=>SP().types.find(t=>t.id===spType);
 function spStrategyOptions(def,value){
  const options=SP()[def.strategy_kind];
@@ -67,7 +78,7 @@ async function exportSetPieceSet(button){
 const spOldView=setPiecesView;setPiecesView=function(){
  spVariant=Math.min(spVariant,spTeam().routines[spType].length-1);
  if(spTab==='takers')return spOldView().replace('<div class="card">',spNavigation()+'<div class="card">').replace(/<p class="notice">本场使用样本原版定位球套路。[\s\S]*?<\/p>/,'');
- const content=spTab==='routines'?spRoutines().replace('<div class="sp-actions">','<div class="sp-actions"><button class="button small" id="sp-export-fmf">导出本套 FMF</button><button class="button small" id="sp-export">保存 JSON</button><button class="button small" id="sp-import">导入本定位球 FMF / JSON</button><button class="button primary small" id="sp-test" data-starts>单独测试本套</button><label class="tiny">发球后窗口 <select id="sp-window"><option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option></select></label><input id="sp-file" type="file" accept=".fmf,.json,application/json" hidden>'):spTab==='priorities'?spPriorityView():spThrows();
+ const content=spTab==='routines'?spRoutines().replace('<div class="sp-actions">','<div class="sp-actions"><button class="button small" id="sp-export-fmf">导出本套 FMF</button><button class="button small" id="sp-export">保存 JSON</button><button class="button small" id="sp-import">导入本定位球 FMF / JSON</button><button class="button primary small" id="sp-test" data-starts>单独测试本套</button>'+spKeptControl()+'<label class="tiny">发球后窗口 <select id="sp-window"><option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option></select></label><input id="sp-file" type="file" accept=".fmf,.json,application/json" hidden>'):spTab==='priorities'?spPriorityView():spThrows();
  return `${toolbar()}${spTab==='routines'?`<div class="sp-top">${spNavigation()}${spSetActions()}</div>`:spNavigation()}${content}`;
 };
 const spOldBind=bind;bind=function(){spOldBind();if(view!=='setpieces')return;
@@ -80,6 +91,8 @@ const spOldBind=bind;bind=function(){spOldBind();if(view!=='setpieces')return;
  if($('#sp-reset'))$('#sp-reset').onclick=()=>{spTeam().routines[spType]=clone(defaults.teams[side].setpieces.routines[spType]);spVariant=0;done()};
  if($('#sp-export'))$('#sp-export').onclick=()=>download(`fm27-routine-${spType}.json`,{schema:'fm27-setpiece-routine-v1',type:spType,routine:spCurrent()});
  if($('#sp-test'))$('#sp-test').onclick=runSetpieceEpisode;
+ if($('#sp-keep'))$('#sp-keep').onclick=()=>{spKeptRoutine={side,type:spType,routine:clone(spCurrent()),compare:true};render();toast('已记住。现在可以修改本套或选择另一套，再进行测试');};
+ if($('#sp-compare'))$('#sp-compare').onchange=event=>{spKeptRoutine.compare=event.target.checked;};
  if($('#sp-export-fmf'))$('#sp-export-fmf').onclick=async()=>{const button=$('#sp-export-fmf');try{button.disabled=true;button.textContent='写入并核验…';const result=await api('/api/export-setpiece',{side,scenario:state,type:spType,variant:spVariant});downloadBinary(result);toast(result.report.notice);}catch(e){toast('定位球导出失败：'+e.message)}finally{button.disabled=false;button.textContent='导出本套 FMF';}};
  if($('#sp-set-import')){
   $('#sp-set-import').onclick=()=>$('#sp-set-file').click();

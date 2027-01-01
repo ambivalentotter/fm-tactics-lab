@@ -289,7 +289,7 @@ class ExperimentQueue:
                 job.pop('_picked', None)
                 self.playing.pop(job['id'], None)
                 if job['status'] == 'paused':
-                    self._remember_pause(job)
+                    self.remember_pause(job)
                 self._save()
                 self.advance()
 
@@ -318,7 +318,7 @@ class ExperimentQueue:
 
     # The list ------------------------------------------------------------------
 
-    def _remember_pause(self, job):
+    def remember_pause(self, job):
         self.paused = [key for key in self.paused if key != job['id']] + [job['id']]
 
     def take_out(self, job):
@@ -337,6 +337,14 @@ class ExperimentQueue:
             self.waiting.remove(entry)
             self.waiting.insert(max(0, place), entry)
             self._save()
+            self.advance()
+
+    def release(self, jobs):
+        """The user goes on with these waiting experiments: a stopped queue does not hold them any longer."""
+        with self.app.LOCK:
+            for entry in self.waiting:
+                if entry.job in jobs:
+                    entry.direct = True
             self.advance()
 
     def change(self, at_once=None, held=None):

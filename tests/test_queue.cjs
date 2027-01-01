@@ -28,7 +28,7 @@ function page({jobs=[],shown=null,view='results'}={}){
    return {accepted:true};
   }});
  vm.runInContext(`let view='${view}',activeJob=null,selectedJob=${JSON.stringify(shown)},history=${JSON.stringify(jobs)},pollTimer,polledJob=null,loadingJob=null;`
-  +part(app,'async function startedExperiment','async function boot')+'let started;async function boot(){await new Promise(done=>started=done);}\n'+part(app,"$('#compare').onchange","$('#export').onclick"),Object.assign(c,{run(){}}));
+  +part(app,'async function startedExperiment','async function boot')+'function showExperiment(){view="results";}let started;async function boot(){await new Promise(done=>started=done);}\n'+part(app,"$('#run').onclick","$('#export').onclick"),Object.assign(c,{run(){}}));
  vm.runInContext(read('queue.js'),c);
  const run=code=>vm.runInContext(code,c);
  // What the server plays, holds and keeps, in the order of its list.
@@ -52,10 +52,10 @@ test('the start buttons say that they add to the queue while something plays',as
  assert.equal(p.starts.run.innerHTML,'运行比赛');assert.equal(more.prefix,null);
  // Every starter on the page is marked.
  const count=(file,text)=>read(file).split(text).length-1;
- for(const [file,text] of [['index.html','id="run" class="button primary" data-starts'],['attribute-analysis.js','data-starts>开始分析'],['tactical-analysis.js','data-starts disabled>开始战术实验'],
-  ['best-tactic.js','data-starts disabled>开始寻找'],['best-tactic.js','data-starts="more" data-best-more'],['setpieces.js','id="sp-test" data-starts'],['save-mode.js','data-start data-starts'],
-  ['batch.js','id="batch-resume" class="button primary" data-starts'],['batch.js',"button.dataset.starts??=''"],['match-events.js','id="batch-resume" data-starts']])assert.equal(count(file,text),1,file+' '+text);
- for(const file of fs.readdirSync(ui).filter(name=>name.endsWith('.js')&&!['app.js','queue.js'].includes(name)))assert.doesNotMatch(read(file),/activeJob *=|\(!*activeJob\)|!!activeJob/,file); // only these two follow an experiment, and none refuses while one plays
+ for(const [file,text] of [['index.html','id="run" class="button primary" data-starts'],['attribute-analysis.js','data-starts>开始<'],['tactical-analysis.js','data-starts disabled>开始<'],
+  ['best-page.js','data-starts disabled>开始<'],['compare-results.js','data-starts="more" data-compare-more'],['best-series.js','data-starts="more" data-series-resume>继续全部'],['best-series.js','data-starts="more" data-series-resume>进行最后一轮'],['best-tactic.js','data-starts="more" data-best-more'],['setpieces.js','id="sp-test" data-starts'],['save-mode.js','data-start data-starts'],
+  ['batch.js','id="batch-resume" class="button primary small" data-starts'],['batch.js',"button.dataset.starts??=''"],['match-events.js','id="batch-resume" data-starts']])assert.equal(count(file,text),1,file+' '+text);
+ for(const file of fs.readdirSync(ui).filter(name=>name.endsWith('.js')&&!['app.js','queue.js','best-series.js'].includes(name)))assert.doesNotMatch(read(file),/activeJob *=|\(!*activeJob\)|!!activeJob/,file); // only these follow an experiment (a series from one to the next), and none refuses while one plays
 });
 test('started with nothing playing it is shown; added to others the page stays',async()=>{
  const p=page({view:'tactics'});p.server.set(playing('a'));
@@ -98,7 +98,7 @@ test('the bar shows the one that plays; with several it sums them up and leaves 
  const p=page();p.server.set(playing('a',{completed:10,matches_per_minute:60,eta_seconds:90}),waiting('w'));
  await p.run('readQueue()');await settle();
  await p.run("openJob('w')");await p.run('readQueue()');await settle();assert.equal(p.run('activeJob'),'w');
- assert.deepEqual([p.$('#run-label').textContent,p.$('#cancel').hidden],['正在模拟 10 / 100',false]);
+ assert.deepEqual([p.$('#run-label').textContent,p.$('#cancel').hidden],['10 / 100',false]);
  await p.$('#cancel').onclick();assert.deepEqual(p.calls.filter(call=>call[0]==='/api/cancel'),[['/api/cancel',{id:'a'}]]); // what the bar names, not what is followed
  await p.$('#pause').onclick();assert.deepEqual(p.calls.filter(call=>call[0]==='/api/pause'),[['/api/pause',{id:'a'}]]);
  p.server.set(playing('a',{completed:10,matches_per_minute:60}),playing('b',{completed:30,matches_per_minute:40,total:200,projected:150}));await p.run('readQueue()');await settle();
