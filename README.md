@@ -57,7 +57,7 @@ Experiments made with v1216 or an earlier version of this fork open in this vers
 
 To compare more than the tactic, for example players or set pieces, choose **Home v Away** in the same window and save the present setup as A. Everything else is described in the [user guide](docs/GUIDE.en.md).
 
-Luck decides much of a single match: the xG difference varies by about 1.3 from match to match. Tactics are therefore compared by estimated points, which use the chances, goals and points of all matches. With 1,000 matches per tactic the 95% range is about ±0.08 points per match, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
+Luck decides much of a single match: the xG difference varies by about 1.25 from match to match. Tactics are therefore compared by estimated points, which use the chances, goals and points of all matches. With 1,000 matches per tactic the 95% range is about ±0.08 points per match, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
 
 **Fast mode** plays the same complete matches but collects only scores and team statistics.
 
