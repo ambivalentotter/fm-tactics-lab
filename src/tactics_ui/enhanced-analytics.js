@@ -131,7 +131,7 @@ const detailedAnalysis=(()=>{
   return `<div class="analysis-choices">${PLACES.map(([id,label])=>button('place:'+id,label,choice.place===id)).join('')}</div>
    ${rows.length?`<div class="table-scroll" data-analysis-scroll="players"><table class="ab-table"><thead><tr><th>球员</th><th>位置</th>${columns.map(head).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row" translate="no">${esc(resultPlayerName(row,row.variant,job)||'#'+row.native_id)}</th><td>${row.position?esc(eventPosition(row.position)):'—'}</td>${columns.map(([id,,format])=>`<td>${text(format,row[id])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="tiny muted">这个位置没有球员出场。</p>'}
    ${partial?`<p class="tiny muted">进球和助攻来自 ${data.goals_used} / ${data.matches} 场，红黄牌来自 ${data.cards_used} / ${data.matches} 场。其余场次没有记录或未通过核对。</p>`:''}
-   ${data.players.some(row=>row.matches&&row.minutes==null)?'<p class="tiny muted">旧版本的比赛没有出场时间：只计首发，不算每 90 分钟数据。</p>':''}`;
+   ${data.players.some(row=>row.matches&&row.minutes==null)?'<p class="tiny muted">这些比赛没有出场时间：只计首发，不算每 90 分钟数据。</p>':''}`;
  }
  function view(job,{data,tables}){
   if(!tables.groups.length)return '<p class="tiny muted">没有可分析的比赛。</p>';

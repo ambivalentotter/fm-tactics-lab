@@ -1980,7 +1980,7 @@ window.FM27EnglishMessages = {
  "这些比赛没有可用的进球时间。": "These matches have no usable goal times.",
  "本实验没有记录球员事件，因此没有红黄牌和球员数据。关闭“快速模式”后运行的比赛会记录。": "This experiment did not record player events, so there are no cards or player figures. Matches run with Fast mode off do record them.",
  "进球和助攻来自 {} / {} 场，红黄牌来自 {} / {} 场。其余场次没有记录或未通过核对。": "Goals and assists come from {} of {} matches, cards from {} of {}. The others were not recorded or failed the check.",
- "旧版本的比赛没有出场时间：只计首发，不算每 90 分钟数据。": "Matches from older versions have no playing time. They count starts only and give no figures per 90 minutes.",
+ "这些比赛没有出场时间：只计首发，不算每 90 分钟数据。": "These matches have no playing time. They count starts only and give no figures per 90 minutes.",
  "这个位置没有球员出场。": "No player appeared in this position.",
  "没有可分析的比赛。": "There are no matches to analyse.",
  "这些行描述已进行的比赛。A 与 B 是否有差别，由上方的对比表检验。": "These rows describe the matches played. Whether A and B differ is tested in the comparison table above.",
