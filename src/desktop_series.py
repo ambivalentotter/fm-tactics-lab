@@ -212,7 +212,7 @@ def row(job):
         result['matches'] = proof['matches']['own']
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
     return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
-                step=table.get('stage', 'search'), nothing=nothing, result=result,
+                open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result,
                 changes=0 if nothing or not result else len(best.get('changes') or best.get('options') or ()))
 
 

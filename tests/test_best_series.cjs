@@ -54,6 +54,7 @@ const text=html=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 let html=card({searches:[row('1',{result,changes:4}),row('2',{status:'running',step:'search',completed:900}),row('3',{status:'queued',completed:0})]});
 assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(html,/the report$/);
 assert.match(text(html),/T1 已完成 2,500 \/ 2,500 \+0\.10 \+0\.31 \+0\.21 \+0\.08 ～ \+0\.34 4 显示在下方 保存新战术/);
+assert.match(text(card({searches:[row('2',{status:'running',step:'search',completed:900,open_total:true}),row('3',{open_total:true})]})),/T2 正在搜索 900 \/ 最多 2,500 .*T3 已完成 2,500 \/ 2,500/);
 assert.match(text(html),/T2 正在搜索 900 \/ 2,500 打开 T3 等待中/);assert.doesNotMatch(html,/data-series-resume/);
 // Stopped: one button goes on with all that is left.
 assert.match(card({searches:[row('1',{}),row('2',{status:'cancelled'})]}),/没有测得提升的数值/);assert.doesNotMatch(card({searches:[row('2',{status:'queued'})]}),/没有测得提升/);

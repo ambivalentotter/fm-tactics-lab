@@ -386,9 +386,10 @@ class ExperimentTests(unittest.TestCase):
         while True:
             table = tactical.automatic_table(runs, settings, app)
             stages.append(table['stage'])
-            self.assertEqual((table['at_most'], table['projected']), (2500, 2500))
             if not table['needs']:
                 break
+            self.assertEqual((table['at_most'], table['projected']), (2500, 2500))
+            self.assertEqual(table['open_total'], table['stage'] == 'search' or table['proof']['look'] < 3)
             self.assertTrue(tactical.progress(settings, table)[0])
             self.assertEqual(len(set(table['needs'])), len(table['needs']))
             for label, seed in table['needs']:
@@ -400,8 +401,11 @@ class ExperimentTests(unittest.TestCase):
                 runs.append(match(settings, label, seed, .3 * (3 in active) + rng.gauss(0, 1.2)))
         self.assertEqual(stages[0], 'search')
         self.assertIn('proof', stages)
-        self.assertEqual(len(runs), 2500)
-        self.assertEqual(len({(run['variant'], run['seed']) for run in runs}), 2500)
+        # Every match was asked for once; the plan is played to its end or to the look that ends the proof.
+        self.assertEqual(len({(run['variant'], run['seed']) for run in runs}), len(runs))
+        self.assertEqual((table['at_most'], table['projected'], table['open_total']), (len(runs), len(runs), False))
+        plan = settings['plan']
+        self.assertEqual(len(runs), plan['search'] + (plan['looks'][table['proof']['look'] - 1] if table['proof'] else 0))
         result = table['result']
         self.assertIn(result['verdict'], ('better', 'worse', 'unclear', 'none'))
         json.dumps(table)
@@ -491,7 +495,7 @@ class ExperimentTests(unittest.TestCase):
             theirs = seeds(details)
             self.assertFalse((search | proof) & (theirs[0] | theirs[1]), changes)
 
-    def test_a_finished_experiment_can_be_searched_or_proven_further_once(self):
+    def test_a_finished_experiment_can_be_searched_proven_or_played_further_once(self):
         def play(settings, runs, effect, seed):
             rng = random.Random(seed)
             while True:
@@ -502,45 +506,43 @@ class ExperimentTests(unittest.TestCase):
                     active, _ = best.parse_label(settings, label)
                     runs.append(match(settings, label, number, effect * (3 in active) + rng.gauss(0, 1)))
         small = dict(kinds=['team'], slots=[], phases=[0])
-        seen = set()
-        for effect in (0., .12):
-            for seed in range(6):  # until each kind of offer has come up once
-                if len(seen) == 2:
-                    break
-                settings, _ = started(**small)
-                digest, job = mode.digest(app, settings), {'tactical_screen': settings, 'runs': []}
-                table = play(settings, job['runs'], effect, seed)
-                offer = table['result']['offer']
-                if not offer or offer['kind'] in seen:
-                    continue
-                seen.add(offer['kind'])
+        for effect, seed, kind in ((0., 0, 'search'), (.2, 0, 'proof'), (.2, 1, 'rest')):
+            settings, _ = started(**small)
+            digest, job = mode.digest(app, settings), {'tactical_screen': settings, 'runs': []}
+            table = play(settings, job['runs'], effect, seed)
+            offer = table['result']['offer']
+            self.assertEqual(offer['kind'], kind)
+            if offer['kind'] == 'rest':
+                self.assertIn(table['proof']['early'], ('clear', 'behind'))
+            else:
                 self.assertEqual(table['result']['verdict'], 'none' if offer['kind'] == 'search' else 'unclear')
-                with self.assertRaises(ValueError):
-                    mode.more(app, job, 'proof' if offer['kind'] == 'search' else 'search')
-                played = len(job['runs'])
-                # The saved table, as read back from disk, is what tells what may be added: the search is not replayed.
-                job['tactical_report'] = json.loads(json.dumps({key: value for key, value in table.items() if key != 'needs'}))
-                with unittest.mock.patch.object(mode, 'table', side_effect=AssertionError('the search must not be replayed here')):
-                    mode.more(app, job, offer['kind'])
-                # Only the settings change; the plan and its fingerprint stay, and matches are needed again.
-                self.assertEqual(settings['more'], [offer['kind']])
-                self.assertEqual(mode.digest(app, settings), digest)
-                table = tactical.automatic_table(job['runs'], settings, app)
-                self.assertTrue(table['needs'])
-                self.assertEqual(table['stage'], 'search' if offer['kind'] == 'search' else 'again')
-                self.assertEqual(mode.stage_text(table), '再次验证：新战术对原战术' if offer['kind'] == 'proof' else mode.stage_text(table))
-                if offer['kind'] == 'proof':
-                    # Stopped before the second proof's first check, the result is still the first proof's.
-                    self.assertEqual(table['stopped']['verdict'], 'unclear')
-                    self.assertIsNone(table['stopped']['first'])
-                table = play(settings, job['runs'], effect, seed + 100)
-                self.assertGreater(len(job['runs']), played)
-                # Each kind once: the same is not offered again.
-                self.assertNotEqual((table['result']['offer'] or {}).get('kind'), offer['kind'])
-                if offer['kind'] == 'proof':
-                    self.assertIsNotNone(table['result']['first'])
-                    self.assertIsNotNone(table['again'])
-        self.assertEqual(seen, {'search', 'proof'})
+            with self.assertRaises(ValueError):
+                mode.more(app, job, 'proof' if offer['kind'] != 'proof' else 'search')
+            played = len(job['runs'])
+            # The saved table, as read back from disk, is what tells what may be added: the search is not replayed.
+            job['tactical_report'] = json.loads(json.dumps({key: value for key, value in table.items() if key != 'needs'}))
+            with unittest.mock.patch.object(mode, 'table', side_effect=AssertionError('the search must not be replayed here')):
+                mode.more(app, job, offer['kind'])
+            # Only the settings change; the plan and its fingerprint stay, and matches are needed again.
+            self.assertEqual(settings['more'], [offer['kind']])
+            self.assertEqual(mode.digest(app, settings), digest)
+            table = tactical.automatic_table(job['runs'], settings, app)
+            self.assertTrue(table['needs'])
+            self.assertEqual(table['stage'], {'search': 'search', 'proof': 'again', 'rest': 'proof'}[offer['kind']])
+            self.assertEqual(mode.stage_text(table), '再次验证：新战术对原战术' if offer['kind'] == 'proof' else mode.stage_text(table))
+            if offer['kind'] == 'proof':
+                # Stopped before the second proof's first check, the result is still the first proof's.
+                self.assertEqual(table['stopped']['verdict'], 'unclear')
+                self.assertIsNone(table['stopped']['first'])
+            table = play(settings, job['runs'], effect, seed + 100)
+            self.assertGreater(len(job['runs']), played)
+            if offer['kind'] == 'rest':
+                self.assertEqual((len(job['runs']) - played, table['proof']['look']), (offer['matches'], 4))
+            # Each kind once: the same is not offered again.
+            self.assertNotEqual((table['result']['offer'] or {}).get('kind'), offer['kind'])
+            if offer['kind'] == 'proof':
+                self.assertIsNotNone(table['result']['first'])
+                self.assertIsNotNone(table['again'])
 
     def test_a_resume_request_never_replays_the_search(self):
         settings, _ = started()

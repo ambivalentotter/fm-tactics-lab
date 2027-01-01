@@ -9,16 +9,22 @@ Stage 2 (proof) plays the tactic found against the user's own, in equal numbers
 in every block (opponent and venue), on matches the search never used. Its size is
 fixed in advance. The range shown after look k of 4 is the estimate +/-
 2.024 * sqrt(4 / k) standard errors (O'Brien-Fleming repeated confidence
-intervals): with 95% confidence all four ranges contain the true gain, so the user
-may stop after any look and the last range still holds. The proof does not stop by
-itself: stopping at the first clear answer would save few matches, widen the range
-and overstate the gain.
+intervals): with 95% confidence all four ranges contain the true gain, so the proof
+may stop after any look, for any reason, and the last range still holds.
+
+The proof ends by itself (STOP) at a look whose range leaves 0, on either side, and from
+half the matches on at a look that does not show the new tactic ahead. Only looks decide,
+each from exactly the matches planned for it. Ending early saves matches but leaves a wider
+range, and a gain proven early looks larger than it is, so the user may play the rest; the
+last look then counts. The rule is saved in the plan. A plan without it, made before there
+was one, plays every match.
 
 Afterwards the user may, once each, search further when nothing was found, or prove the
-tactic again when the proof was unclear but in its favour. The second proof is judged on
-its own fresh matches alone, never pooled with the first, and by the same rule: each proof
+tactic again when the whole proof was unclear but in its favour. The second proof is judged
+on its own fresh matches alone, never pooled with the first, and by the same rule: each proof
 has its own 95% range. It is a second chance to be lucky: a tactic that gains nothing is
-called better in about 3.2% of cases with two proofs.
+called better in about 3.3% of cases with two proofs, and in about 3.7% at some point if
+everything on offer is played.
 
 Every decision is a pure function of the settings and the recorded matches. Rounds
 and looks only use matches assigned to them in advance, so an interrupted
@@ -43,10 +49,12 @@ PROOF_SHARE = .2
 PROOF_MINIMUM = 384
 LOOKS = 4
 BOUND = 2.024           # O'Brien-Fleming constant: four equal looks, two-sided 5%
+STOP = dict(clear=[1, 2, 3], behind=[2, 3])  # looks that end a proof: range without 0; new tactic not ahead
 RATING_PROOF = 960      # proof matches after a rating
 SMALL = .1              # a proven gain whose range begins below this may be small
 AGAIN_MATCHES = 2400    # the second proof's size, or the first proof's if that is larger
 SEEDS = 1 << 32
+ADDITIONS = ('search', 'proof', 'rest', 'again_rest')  # what may be in settings['more'], see offer()
 
 
 # Plan ----------------------------------------------------------------------
@@ -95,7 +103,7 @@ def make_plan(settings, valid=None):
     proof = 2 * len(settings['contexts']) * block
     settings['plan'] = dict(search=budget - proof, proof=proof, total=budget, per_block=block,
                             rounds=rating or search_strategy.rounds(settings, budget - proof),
-                            looks=[proof * (look + 1) // LOOKS for look in range(LOOKS)])
+                            looks=[proof * (look + 1) // LOOKS for look in range(LOOKS)], stop=copy.deepcopy(STOP))
     return settings['plan']
 
 
@@ -112,7 +120,8 @@ def _layout(settings):
     whether or not the others are played, so nothing already recorded moves.
     """
     plan, more = settings['plan'], settings.get('more') or []
-    if len(set(more)) != len(more) or set(more) - {'search', 'proof'}:
+    known = ADDITIONS if plan.get('stop') else ADDITIONS[:2]
+    if len(set(more)) != len(more) or set(more) - set(known) or 'again_rest' in more and 'proof' not in more:
         raise ValueError('unknown addition to the experiment')
     count = max(1, round(plan['proof'] / plan['rounds'][-1]))
     size = plan['proof'] // count
@@ -128,6 +137,8 @@ def offer(settings, table):
     search: nothing was found. ``search`` more matches, those the proof did not need; then a proof of
             ``proof`` matches if a tactic is found.
     proof:  the proof was unclear and in favour of the new tactic. ``proof`` fresh matches, judged alone.
+    rest:   the proof ended early. ``proof`` matches that were left of it; its last look then counts.
+    again_rest: the same for the second proof.
     """
     more, contexts = settings.get('more') or [], len(settings['contexts'])
     if table['stage'] != 'done':
@@ -136,6 +147,10 @@ def offer(settings, table):
         if 'search' in more or settings.get('rating'):
             return None
         kind, search, proof = 'search', settings['plan']['proof'], settings['plan']['proof']
+    elif (table['again'] or table['proof']).get('early'):  # tables saved before the rule do not have it
+        kind, last = ('again_rest', table['again']) if table['again'] else ('rest', table['proof'])
+        size = 2 * contexts * (_again_block(settings) if table['again'] else settings['plan']['per_block'])
+        search, proof = 0, size - size * last['look'] // LOOKS
     elif 'proof' not in more and table['proof']['verdict'] == 'unclear' and table['proof']['gain'] > 0:
         kind, search, proof = 'proof', 0, 2 * contexts * _again_block(settings)
     else:
@@ -394,13 +409,47 @@ def proof_look(settings, options, proof, look, again=0):
                 verdict='better' if gain > reach else 'worse' if gain < -reach else 'unclear')
 
 
+def _whole(settings, second):
+    """Whether the proof is played to its last look whatever the looks before it say.
+
+    A second proof only ever follows a whole first one. Version 16 does not know the rule and plays every
+    first proof in full, so a second proof in the settings says as much as the rest does.
+    """
+    more = settings.get('more') or []
+    return 'again_rest' in more if second else 'rest' in more or 'proof' in more
+
+
+def _ends(settings, result):
+    """Why the rule ends a proof at this look with matches left ('clear' or 'behind'), or None."""
+    stop = settings['plan'].get('stop')
+    if not stop:
+        return None
+    if result['look'] in stop['clear'] and result['verdict'] != 'unclear':
+        return 'clear'
+    return 'behind' if result['look'] in stop['behind'] and result['gain'] <= 0 else None
+
+
+def _may_end(settings, result, second=False):
+    """Whether a look after this one could still end the proof early."""
+    stop = settings['plan'].get('stop')
+    return bool(stop) and not _whole(settings, second) and result['look'] < max(stop['clear'] + stop['behind'])
+
+
 def _proof(settings, options, proof, again=0):
-    """(result of the last complete look, matches the next look still needs)"""
+    """(result of the last complete look, matches the next look still needs)
+
+    Nothing is needed any more once a look ends the proof; ``early`` then says why. Matches are asked for
+    one look at a time, so none is being played when a look is judged. Should there be records beyond it
+    all the same, they count for nothing until the rest is played.
+
+    ``earlier``: where the rest was played, the verdict of the look at which the proof had ended.
+    """
     plan, contexts = settings['plan'], len(settings['contexts'])
     start, begin, size = ((_layout(settings)['again'], plan['per_block'], again) if again else
                           (plan['search'], 0, plan['per_block']))
     result = dict(look=0, looks=LOOKS, matches=dict(own=0, new=0), gain=None, low=None, high=None,
-                  own=None, new=None, blocks=[], verdict='unclear')
+                  own=None, new=None, blocks=[], verdict='unclear', early=None, earlier=None)
+    earlier = None
     labels = {(tactic, context): _label(settings, 'T', tactic, context)
               for tactic in ((), options) for context in range(contexts)}
     for look in range(1, LOOKS + 1):
@@ -410,6 +459,12 @@ def _proof(settings, options, proof, again=0):
         if needs:
             return result, needs
         result = proof_look(settings, options, proof, look, again)
+        reason = _ends(settings, result)
+        if reason and _whole(settings, bool(again)):
+            earlier, reason = earlier or result['verdict'], None
+        result.update(early=reason, earlier=earlier)
+        if reason:
+            break
     return result, []
 
 
@@ -421,6 +476,8 @@ def evaluate(settings, search, proof, valid=None):
     ``valid(options)`` tells whether the app allows the tactic with these options; it must depend on
     the experiment only. No match is ever requested for a tactic it refuses. Pass the same function object
     throughout a run: slow steps are remembered per function.
+
+    ``total`` counts every match of the plan; with ``open_total`` the proof may still end before that.
     """
     plan, layout = settings['plan'], _layout(settings)
     again = layout['again_block']
@@ -428,7 +485,7 @@ def evaluate(settings, search, proof, valid=None):
     last = progress['last']
     table = dict(stage='search', needs=progress['needs'], round=progress['round'], rounds=len(layout['rounds']),
                  matches=len(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
-                 noise=None, proof=None, again=None, rating=None)
+                 noise=None, proof=None, again=None, rating=None, open_total=bool(plan.get('stop')))
     if last:
         table.update(best=copy.deepcopy(last['best']), noise=last['noise'],
                      rating=copy.deepcopy(last['rating']))
@@ -442,7 +499,7 @@ def evaluate(settings, search, proof, valid=None):
         # Nothing looks better than the user's own tactic: there is nothing to prove.
         if again:
             raise ValueError('a second proof was added, but the search now finds no tactic')
-        table.update(stage='done', total=table['matches'])
+        table.update(stage='done', total=table['matches'], open_total=False)
         return table
     table['proof'], table['needs'] = _proof(settings, options, proof)
     table['stage'] = 'proof' if table['needs'] else 'done'
@@ -452,6 +509,10 @@ def evaluate(settings, search, proof, valid=None):
         table['again'], table['needs'] = _proof(settings, options, proof, again)
         table['stage'] = 'again' if table['needs'] else 'done'
     table['matches'] += len(proof)
+    if table['needs']:
+        table['open_total'] = _may_end(settings, table['again'] or table['proof'], bool(again))
+    else:
+        table.update(total=table['matches'], open_total=False)
     return table
 
 

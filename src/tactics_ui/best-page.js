@@ -255,9 +255,9 @@ function openBestTactic(){
   const wrong=rows.find((row,index)=>found[index].problem);
   if(wrong){say(`<span class="over">${several?`<b translate="no">${esc(wrong.name)}</b> `:''}<span>${esc(sizes.get(sizeKey(wrong)).problem)}</span></span>`);return;}
    const total=searchTotal(seriesShared.budget);
-  say(`<b>共 ${compareCount(total)} 场${speed?` · 约 ${bestMinutes(total/speed)}`:''}</b>`,
-   !several&&`搜索 ${compareCount(found[0].search)} 场，再用 ${compareCount(found[0].proof)} 场新比赛验证`,
-   `结果的 95% 区间：约 ±${Math.max(...found.map(size=>size.smallest)).toFixed(2)} 净 xG`,
+  say(`<b>最多共 ${compareCount(total)} 场${speed?` · 约 ${bestMinutes(total/speed)}`:''}</b>`,
+   !several&&`搜索 ${compareCount(found[0].search)} 场，再用最多 ${compareCount(found[0].proof)} 场新比赛验证；结果明确时提前结束`,
+   `打满验证时的 95% 区间：约 ±${Math.max(...found.map(size=>size.smallest)).toFixed(2)} 净 xG`,
    several&&!seriesShared.final&&'没有最后一轮时，战术之间没有排名。');
   submit.disabled=starting;
  }

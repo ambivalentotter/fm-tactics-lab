@@ -20,7 +20,7 @@ function queueOpen(){
  return queueChoice==='open'||window.innerHeight>=800&&(rows.length>1||rows[0].state==='waiting');
 }
 function queueFigures(row){
- if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${Number(row.total).toLocaleString('en-US')} 场`,row.alone?'单独运行':''];
+ if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${row.open_total?'最多 ':''}${Number(row.total).toLocaleString('en-US')} 场`,row.alone?'单独运行':''];
  if(row.state==='paused')return [jobProgress(row),'已暂停'];
  if(row.stopping)return [jobProgress(row),'正在停止…'];
  return [jobProgress(row),[runSpeed(row),queueRows('playing').length>1?`使用 ${row.workers_now} 个并行`:''].filter(Boolean).join(' · ')||row.stage||''];
@@ -94,7 +94,7 @@ async function readQueue(){
   if(number!==queueReads)return;
   for(const row of next.experiments){
    const job=history.find(job=>job.id===row.id);
-   if(job)for(const key of ['status','completed','total','projected','stage'])if(key in row)job[key]=row[key];
+   if(job)for(const key of ['status','completed','total','open_total','projected','stage'])if(key in row)job[key]=row[key];
   }
   labelStarts();drawQueue();
   // An experiment that has just ended is read once more by poll, which then lets go of it.
@@ -134,10 +134,12 @@ showRunbar=function(job){
  }
  // Several play: the bar sums them up; Pause and Cancel of each are in the list.
  const sum=key=>playing.reduce((total,row)=>total+(row[key]||0),0),total=playing.reduce((n,row)=>n+(row.projected??row.total),0),speed=sum('matches_per_minute');
+ // "At most" holds for the sum only while no total in it is a guess.
+ const open_total=playing.some(row=>row.open_total)&&!playing.some(row=>row.tactical_screen?.automatic);
  showRunbarOne(undefined);barJob=null;
  $('#pause').hidden=$('#cancel').hidden=true;$('.runbar').dataset.state='running';
- $('#run-label').textContent=`${playing.length} 项实验正在进行 ${sum('completed').toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`;
- $('#run-speed').textContent=runSpeed({matches_per_minute:speed,eta_seconds:speed?Math.max(0,total-sum('completed'))*60/speed:null});
+ $('#run-label').textContent=`${playing.length} 项实验正在进行 ${sum('completed').toLocaleString('en-US')} / ${open_total?'最多 ':''}${total.toLocaleString('en-US')}`;
+ $('#run-speed').textContent=runSpeed({open_total,matches_per_minute:speed,eta_seconds:speed?Math.max(0,total-sum('completed'))*60/speed:null});
  $('#run-detail').textContent=playing.map(queueName).join(' · ');
  $('#run-progress').style.width=(total?100*sum('completed')/total:0)+'%';
 };

@@ -1510,6 +1510,9 @@ def play_automatic_plan(job, runner, settings, result, progress, made=lambda *it
         needs = table.pop('needs')
         with LOCK:
             job['tactical_report'] = table
+            if 'best' in settings:
+                # The total is the most it can be: the proof may end before it.
+                job['open_total'] = table['open_total']
             if not needs:
                 job['total'] = job['projected'] = job['completed']
                 return
@@ -2729,6 +2732,7 @@ class TacticsApi:
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
                         job.update(experiment_type='tactical_screen', tactical_screen=tactical_details,total=total)
+                        if 'best' in tactical_details:job['open_total']=bool(tactical_details['plan'].get('stop'))
                         if planned:job['_planned']=planned
                     if screen_details is not None:
                         job.update(experiment_type='attribute_screen',attribute_screen=copy.deepcopy(screen_details),total=total)
@@ -2753,7 +2757,7 @@ class TacticsApi:
                     JOBS[key]=job;waiting_stage(job);persist(job);POOL.submit(execute,job,variants,seeds)
                     return self.send({'id':key},202)
             if path=='/api/jobs/best-more':
-                # "Search further" or "Prove further": more matches for a finished experiment, as its result offers.
+                # "Search further", "Prove further" or "Play the rest": more matches for a finished experiment, as its result offers.
                 workers=experiment_workers(data)
                 load_runs(JOBS.get(data.get('id')))
                 with LOCK:
@@ -2761,7 +2765,7 @@ class TacticsApi:
                     job=JOBS.get(data.get('id'))
                     if not job:return self.send({'error':'实验不存在'},404)
                     settings=job.get('tactical_screen') or {}
-                    if job['status']!='complete' or not ('best' in settings and data.get('kind') in ('search','proof') or 'compare' in settings and data.get('kind')=='compare'):
+                    if job['status']!='complete' or not ('best' in settings and data.get('kind') in best_mode.best.ADDITIONS or 'compare' in settings and data.get('kind')=='compare'):
                         raise ValueError('此实验不能追加比赛')
                     if not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
                     if data.get('estimate') is True:

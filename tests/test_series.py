@@ -16,7 +16,8 @@ from test_compare import entries, request
 from test_history import HistoryCase, match
 
 
-class Chain(HistoryCase):
+class SearchCase(HistoryCase):
+    """Plays searches with made-up matches; ``stops`` posts a request after that many of them."""
     def setUp(self):
         super().setUp()
         self.stops, self.played, self.gain = {}, [], 1.5
@@ -92,6 +93,8 @@ class Chain(HistoryCase):
     def view(self):
         return self.get(f'/api/series?id={self.key}')
 
+
+class Chain(SearchCase):
     def resume(self, status=202):
         return self.post('/api/series/resume', {'id': self.key, 'workers': 1}, status)
 
@@ -140,17 +143,21 @@ class Chain(HistoryCase):
         self.work()
         self.assertEqual([(job['status'], job['completed']) for job in self.jobs()], [('paused', 7), ('paused', 0)])
         self.start()
-        self.stops = {1100: [('/api/cancel', None)]}
+        # Its proof ends at the first look; the second search is stopped after 100 matches.
+        plan = self.jobs()[0]['tactical_screen']['plan']
+        first = plan['search'] + plan['looks'][0]
+        self.stops = {first + 100: [('/api/cancel', None)]}
         self.resume()
         self.work()
-        self.assertEqual([(job['status'], job['completed']) for job in self.jobs()], [('complete', 1000), ('cancelled', 100)])
+        self.assertEqual([(job['status'], job['completed']) for job in self.jobs()], [('complete', first), ('cancelled', 100)])
+        self.assertEqual([(row['total'], row['open_total']) for row in self.view()['searches']], [(first, False), (1000, True)])
         self.assertEqual(self.view()['searches'][0]['result']['verdict'], 'better')
         # The program closes while the second search waits: it still waits afterwards, until the user goes on.
         self.resume()
         self.start()
         self.assertEqual(([job['status'] for job in self.jobs()], app.POOL.held), (['complete', 'queued'], True))
         # And while the final round plays.
-        self.stops = {2003: [('/api/pause', None)]}
+        self.stops = {2 * first + 3: [('/api/pause', None)]}
         self.resume()
         self.work()
         self.assertEqual([job['status'] for job in self.jobs()], ['complete', 'complete', 'paused'])

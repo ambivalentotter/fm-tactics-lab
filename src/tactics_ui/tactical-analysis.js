@@ -477,6 +477,8 @@ const automaticColumns=[['verdict','结论'],['screen.delta','净 xG 变化'],['
 // current guess, which moves as options stop.
 function jobProgress(job){
  const count=value=>Number(value).toLocaleString('en-US');
+ // The proof of a tactic search can end before the last match of the plan.
+ if(job.open_total&&job.status!=='complete')return `${count(job.completed)} / 最多 ${count(job.total)}`;
  if(!job.tactical_screen?.automatic||job.earlier_version||job.status==='complete'||job.projected==null)return `${count(job.completed)} / ${count(job.total)}`;
  // Two figures are as much as the guess is worth.
  const step=10**Math.max(0,Math.floor(Math.log10(Math.max(1,job.projected)))-1);

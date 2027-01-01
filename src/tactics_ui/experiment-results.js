@@ -370,7 +370,7 @@ function openExperimentPicker(baseline){
    <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
    <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
   ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
-   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.completed} / ${job.total} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
+   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.open_total?esc(FM27I18n.translate(jobProgress(job))):`${job.completed} / ${job.total}`} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
  const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
  dialog.querySelector('[data-filter]').oninput=event=>{

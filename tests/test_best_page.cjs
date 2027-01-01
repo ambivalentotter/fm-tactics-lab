@@ -46,7 +46,7 @@ const A=()=>row('Alpha',attack,defend),B=()=>row('Beta',other,other);
 
 test('with nothing ticked the tactic on the board is searched against the other team, ready to start',async()=>{
  const p=await open();
- assert.equal(p.find('[type=submit]').disabled,false);assert.match(p.text('estimate'),/共 5,000 场.*搜索 4,008 场，再用 992 场新比赛验证/);
+ assert.equal(p.find('[type=submit]').disabled,false);assert.match(p.text('estimate'),/最多共 5,000 场.*搜索 4,008 场，再用最多 992 场新比赛验证；结果明确时提前结束/);
  assert.match(p.text('list'),/^Home/);assert.equal(p.text('against'),'Away');assert.equal(p.find('[data-best-same]').closest('label').hidden,true);assert.equal(p.find('[data-best-final-line]').hidden,true);
  const [url,body]=await p.start();
  assert.equal(url,'/api/run-tactical-screen');
@@ -65,7 +65,7 @@ test('one ticked tactic is one search with that tactic, several are searched in 
  const [url,body]=await one.start();
  assert.equal(url,'/api/run-tactical-screen');assert.deepEqual([body.scenario.teams[0].tactic_name,body.opponents,body.scenario.away_tactic_pool.entries.map(entry=>entry.name)],['Alpha','pool',['Foe']]);
  const two=await open({tests:[A(),B()]});
- assert.match(two.text('estimate'),/共 14,000 场/);
+ assert.match(two.text('estimate'),/最多共 14,000 场/);
  const [to,all]=await two.start();
  assert.equal(to,'/api/run-best-series');assert.deepEqual([all.tactics.map(tactic=>tactic.name),all.choices.length,all.final,all.opponents],[['Alpha','Beta'],2,true,['current']]);
  const many=await open({tests:Array.from({length:9},(_,i)=>({...A(),id:'t'+i}))});
@@ -76,7 +76,7 @@ test('the time beside each depth is for all tactics together and agrees with the
   return [p,()=>p.find('[data-best-depths]').querySelectorAll('small').map(line=>line.children.map(part=>part.text))];};
  const [two,read2]=await depths([A(),B()]);
  assert.deepEqual(read2(),[['每套 2,500 场','约 7 分钟（2 套合计）'],['每套 5,000 场','约 14 分钟（2 套合计）'],['每套 10,000 场','约 28 分钟（2 套合计）']]);
- assert.match(two.text('estimate'),/共 14,000 场 · 约 14 分钟/);
+ assert.match(two.text('estimate'),/最多共 14,000 场 · 约 14 分钟/);
  two.find('[data-best-final]').tick(false);await settle();assert.deepEqual(read2()[1],['每套 5,000 场','约 10 分钟（2 套合计）']);
  const [,read1]=await depths([A()]);assert.deepEqual(read1()[1],['5,000 场','约 5 分钟']);
 });
