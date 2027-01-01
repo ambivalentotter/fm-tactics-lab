@@ -112,7 +112,7 @@ Options that exceed your limits for cards, goals conceded or draws are marked, a
 
 ### Find best tactic
 
-The first tab of the **Lab** page searches for a better tactic among the changes you allow, then plays it against your own tactic on fresh matches. It reports the measured gain in xG with a 95% range. This check ends early when the answer is clear; the rest can be played for a narrower range.
+The first tab of the **Lab** page searches for a better tactic among the changes you allow, then plays it against your own tactic on fresh matches. It reports the estimated gain in points per match with a 95% range, and beside it the points really won and the xG difference of both. This check ends early when the answer is clear; the rest can be played for a narrower range.
 
 1. **Which tactics**: the tactics ticked as tests in the tactic list, up to eight, or a tactic on the board when none is ticked.
 2. **What may change**: roles, positions, player instructions, team instructions and mentality, and which players. The two pitches show the team with and without the ball; click a player or drag a box around several. For positions, click the places where the selected players may play. ⇄ lets a player change places with a teammate.

@@ -1,11 +1,10 @@
-"""The proof of a tactic search ends by itself, in the app: totals, pausing, a restart, an old plan, playing the rest."""
+"""The proof of a tactic search ends by itself, in the app: totals, pausing, a restart, playing the rest."""
 import copy
 import json
 import unittest
 from unittest.mock import patch
 
 from server_inputs import app
-import desktop_best_tactic as best
 from test_series import SearchCase
 
 
@@ -58,7 +57,7 @@ class ProofStop(SearchCase):
         self.assertEqual((job['status'], job['completed'], job['total'], job['open_total']), ('paused', early + 20, 1000, False))
         job = self.continued(job)
         self.assertEqual((job['status'], job['completed'], job['total']), ('complete', 1000, 1000))
-        self.assertEqual((job['tactical_report']['proof']['look'], job['tactical_report']['result']['offer']), (4, None))
+        self.assertEqual((job['tactical_report']['proof']['look'], job['tactical_report']['result']['offer']), (len(plan['looks']), None))
         self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 400)
 
     def test_the_rest_cancelled_while_it_waits_leaves_the_experiment_complete(self):
@@ -133,27 +132,6 @@ class ProofStop(SearchCase):
             self.assertEqual((job['status'], job['total']), ('complete', ends))
             self.assertEqual(self.matches(job), self.matches(app.JOBS[whole['id']]))
             self.assertEqual(self.figures(job), self.figures(app.JOBS[whole['id']]))
-
-    def test_an_experiment_from_before_the_rule_plays_its_whole_plan(self):
-        make = best.make_plan
-
-        def before(settings, valid=None):
-            plan = make(settings, valid)
-            del plan['stop']
-            return plan
-        with patch.object(best, 'make_plan', before):
-            job = self.search()
-        self.assertNotIn('stop', job['tactical_screen']['plan'])
-        self.assertFalse(job['open_total'])
-        plan = job['tactical_screen']['plan']
-        self.stops = {plan['search'] + plan['looks'][1] + 5: [('/api/pause', None)]}
-        self.work()
-        # It is clear already, and goes on all the same.
-        self.assertEqual((job['status'], job['tactical_report']['proof']['verdict'], job['total']), ('paused', 'better', 1000))
-        job = self.continued(job)
-        self.assertEqual((job['status'], job['completed'], job['total'], job['open_total']), ('complete', 1000, 1000, False))
-        self.assertEqual((job['tactical_report']['proof']['look'], job['tactical_report']['result']['offer']), (4, None))
-        self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 400)
 
 
 if __name__ == '__main__':

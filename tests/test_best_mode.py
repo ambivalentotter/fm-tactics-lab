@@ -389,7 +389,7 @@ class ExperimentTests(unittest.TestCase):
             if not table['needs']:
                 break
             self.assertEqual((table['at_most'], table['projected']), (2500, 2500))
-            self.assertEqual(table['open_total'], table['stage'] == 'search' or table['proof']['look'] < 3)
+            self.assertEqual(table['open_total'], table['stage'] == 'search' or table['proof']['look'] + 1 < table['proof']['looks'])
             self.assertTrue(tactical.progress(settings, table)[0])
             self.assertEqual(len(set(table['needs'])), len(table['needs']))
             for label, seed in table['needs']:
@@ -398,7 +398,7 @@ class ExperimentTests(unittest.TestCase):
                     # Every requested tactic is one the app accepts.
                     built.add(label)
                     app.validate_scenario(copy.deepcopy(scenarios.scenario(label)))
-                runs.append(match(settings, label, seed, .3 * (3 in active) + rng.gauss(0, 1.2)))
+                runs.append(match(settings, label, seed, .5 * (3 in active) + rng.gauss(0, 1.2)))
         self.assertEqual(stages[0], 'search')
         self.assertIn('proof', stages)
         # Every match was asked for once; the plan is played to its end or to the look that ends the proof.
@@ -496,7 +496,8 @@ class ExperimentTests(unittest.TestCase):
             self.assertFalse((search | proof) & (theirs[0] | theirs[1]), changes)
 
     def test_a_finished_experiment_can_be_searched_proven_or_played_further_once(self):
-        def play(settings, runs, effect, seed):
+        def play(settings, runs, effect, seed, proven):
+            """In a proof both tactics have the same luck, and the new one ``proven`` more xG."""
             rng = random.Random(seed)
             while True:
                 table = tactical.automatic_table(runs, settings, app)
@@ -504,12 +505,14 @@ class ExperimentTests(unittest.TestCase):
                     return table
                 for label, number in table['needs']:
                     active, _ = best.parse_label(settings, label)
-                    runs.append(match(settings, label, number, effect * (3 in active) + rng.gauss(0, 1)))
+                    value = (proven * bool(active) + random.Random(number).gauss(0, 1) if label.startswith('T') else
+                             effect * (3 in active) + rng.gauss(0, 1))
+                    runs.append(match(settings, label, number, value))
         small = dict(kinds=['team'], slots=[], phases=[0])
-        for effect, seed, kind in ((0., 0, 'search'), (.2, 0, 'proof'), (.2, 1, 'rest')):
+        for effect, proven, kind in ((0., 0., 'search'), (.5, .1, 'proof'), (.5, 2., 'rest')):
             settings, _ = started(**small)
             digest, job = mode.digest(app, settings), {'tactical_screen': settings, 'runs': []}
-            table = play(settings, job['runs'], effect, seed)
+            table = play(settings, job['runs'], effect, 0, proven)
             offer = table['result']['offer']
             self.assertEqual(offer['kind'], kind)
             if offer['kind'] == 'rest':
@@ -534,10 +537,10 @@ class ExperimentTests(unittest.TestCase):
                 # Stopped before the second proof's first check, the result is still the first proof's.
                 self.assertEqual(table['stopped']['verdict'], 'unclear')
                 self.assertIsNone(table['stopped']['first'])
-            table = play(settings, job['runs'], effect, seed + 100)
+            table = play(settings, job['runs'], effect, 100, proven)
             self.assertGreater(len(job['runs']), played)
             if offer['kind'] == 'rest':
-                self.assertEqual((len(job['runs']) - played, table['proof']['look']), (offer['matches'], 4))
+                self.assertEqual((len(job['runs']) - played, table['proof']['look']), (offer['matches'], len(settings['plan']['looks'])))
             # Each kind once: the same is not offered again.
             self.assertNotEqual((table['result']['offer'] or {}).get('kind'), offer['kind'])
             if offer['kind'] == 'proof':
