@@ -40,6 +40,7 @@ import desktop_generation_protocol
 import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
 import desktop_best_mode as best_mode
+import desktop_compare_mode as compare_mode
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
@@ -1063,6 +1064,49 @@ def attribute_seeds(data, details, scenario, seeds):
     return seeds
 
 
+def comparison_plan(data, scenario):
+    """Several tactics against the same opponents: (settings, the opponents' match inputs)."""
+    home_away = data.get('home_away', True)
+    if type(home_away) is not bool or 'native_generation' in scenario:
+        raise ValueError('请选择有效的主客场与复测方式')
+    opponents = experiment_opponents(data, scenario, 0, home_away)
+    for _, _, context in opponents:
+        for team in context['teams']:
+            team.pop('squad', None)
+    return compare_mode.plan(sys.modules[__name__], data, scenario, opponents, home_away), opponents
+
+
+COMPARISON = {}
+
+
+def comparison_estimate(data, scenario):
+    """The size of a comparison for its form. Checking 24 tactics takes seconds, so another number of matches
+    for the same tactics and opponents does not check them again."""
+    same = {key: value for key, value in data.items() if key not in ('matches', 'drop', 'seed_mode', 'first_seed', 'workers')}
+    key = hashlib.sha256(json.dumps(same, sort_keys=True).encode('utf8')).hexdigest()
+    settings = COMPARISON.get(key)
+    if not settings:
+        settings, _ = comparison_plan(data, scenario)
+        COMPARISON.clear()
+        COMPARISON[key] = settings
+    return compare_mode.size(sys.modules[__name__], dict(settings), data)
+
+
+def prepare_comparison(data, scenario):
+    details, opponents = comparison_plan(data, scenario)
+    estimate = compare_mode.size(sys.modules[__name__], details, data)
+    if 'problem' in estimate:
+        raise ValueError(estimate['problem'])
+    details.update({key: value for key, value in lab_details(data, opponents).items() if key != 'opponent_names'})
+    mode, first = match_seeds(data, 1)
+    if mode == 'random':
+        start = first[0]
+    else:
+        start = int(experiment_seed_key(first[0], details, opponents)[:8], 16)
+    details.update(seed_start=start, seed_step=SEED_STEP)
+    return planned_experiment(data, scenario, details, opponents, mode, details['plan']['total'])
+
+
 def tactical_screen_plan(data, scenario):
     kind = data.get('kind')
     best = data.get('plan') == 'best'
@@ -1237,20 +1281,23 @@ def prepare_automatic_screen(data, scenario, details):
     if 'best' in details:
         details.update(best_mode.seeds(details, [base for _, _, base in opponents],
                                        first[0] if mode == 'fixed' else secrets.token_hex(16)))
+    return planned_experiment(data, scenario, details, opponents, mode, details['plan']['total' if 'best' in details else 'typical'])
+
+
+def planned_experiment(data, scenario, details, opponents, mode, total):
+    """The start of an experiment whose matches a plan decides as it goes."""
     # The saved plan must read back identically, or a resume would refuse it.
     details = json.loads(json.dumps(details))
     if 'best' in details:
         best_mode.replan(sys.modules[__name__], details)
     details['design_sha256'] = tactical_analysis.design_digest(sys.modules[__name__], details)
     planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], details, [base for _, _, base in opponents])
-    variants = []
-    for context in range(len(details['contexts'])):
-        label = tactical_analysis.own_label(details, context)
-        variants.append((label, planned.scenario(label)))
+    labels = dict.fromkeys(tactical_analysis.own_label(details, context) for context in range(len(details['contexts'])))
+    variants = [(label, planned.scenario(label)) for label in labels]
     details['_planned'] = planned
     stored = copy.deepcopy(scenario)
     stored.pop('away_tactic_pool', None)
-    return variants, details, stored, mode, [], details['plan']['total' if 'best' in details else 'typical']
+    return variants, details, stored, mode, [], total
 
 
 def run_automatic_plan(job, runner, settings, result, progress):
@@ -1316,7 +1363,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                 return
         with LOCK:
             job['stage'] = stage
-            if 'best' not in settings:
+            if 'automatic' in settings:
                 # For the match list: a screening match's label does not say how many options it mixes or where it is played.
                 mixes = job.setdefault('screen_matches', {})
                 for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
@@ -1334,6 +1381,8 @@ def tactical_table(runs, settings):
 
 
 def prepare_tactical_screen(data, scenario):
+    if data.get('plan') == 'compare':
+        return prepare_comparison(data, scenario)
     changes, details, estimate = tactical_screen_plan(data, scenario)
     if tactical_analysis.planned(details):
         return prepare_automatic_screen(data, scenario, details)
@@ -1451,6 +1500,7 @@ def episode_metrics(runs,side):
 
 # How often a running tactical experiment refreshes its results table.
 TABLE_REFRESH_SECONDS=120
+COMPARISON_REFRESH_SECONDS=10
 
 def update_metrics(job,scenarios):
     if job.get('attribute_screen') or job.get('tactical_screen'):return
@@ -1537,7 +1587,8 @@ def complete_table(job):
                 or job['status'] in ('queued','running')):return
     # An experiment from another plan version keeps its saved table and is not recalculated.
     # Find best tactic keeps its saved table too: working it out again can take minutes.
-    kept='best' in job['tactical_screen'] and job.get('tactical_report')
+    saved=job.get('tactical_report')
+    kept='best' in job['tactical_screen'] and saved or 'compare' in job['tactical_screen'] and saved and saved['matches']==job['completed']
     runs=None
     if tactical_analysis.supported(job['tactical_screen']) and not kept:
         load_page_runs(job)
@@ -1552,7 +1603,7 @@ def complete_table(job):
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
     job.pop('_table_current',None)
-    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+TABLE_REFRESH_SECONDS
+    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
         # cost keeps bookkeeping under about 5% of the run at any size.
@@ -1572,7 +1623,8 @@ def execute(job,scenarios,seeds):
         with LOCK:runs=list(job['runs'])
         rows=tactical_table(runs,job['tactical_screen'])
         with LOCK:job['tactical_report']=rows
-        next_table=time.perf_counter()+TABLE_REFRESH_SECONDS
+        # A comparison is there to be looked at while it runs; its table takes a fraction of a second.
+        next_table=time.perf_counter()+(COMPARISON_REFRESH_SECONDS if 'compare' in job['tactical_screen'] else TABLE_REFRESH_SECONDS)
     try:
         host=native_host()
         runner=BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
@@ -1763,7 +1815,7 @@ def resume_automatic_plan(job, provenance, scenarios):
         report = job.get('tactical_report') or {}
         if job['status'] == 'complete' and isinstance(report, dict) and report.get('stage') == 'done' and not job.pop('_more_added', False):
             raise ValueError('该实验已经完成')
-    elif job['status'] != 'paused' and not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
+    elif job['status'] != 'paused' and not job.pop('_more_added', False) and not tactical_analysis.automatic_table(job['runs'], settings, sys.modules[__name__])['needs']:
         raise ValueError('该实验已经完成')
     job['_planned'] = planned
     return planned
@@ -2181,7 +2233,8 @@ class TacticsApi:
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
             if path=='/api/repair':return self.send(repair_saved_scenario(data))
             if path == '/api/tactical-screen/estimate':
-                return self.send(tactical_screen_plan(data, validate_scenario(data['scenario']))[2])
+                scenario = validate_scenario(data['scenario'])
+                return self.send(comparison_estimate(data, scenario) if data.get('plan') == 'compare' else tactical_screen_plan(data, scenario)[2])
             if path in('/api/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen'):
                 if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成后运行比赛')
                 if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成后运行比赛')
@@ -2354,9 +2407,14 @@ class TacticsApi:
                     if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data.get('id'))
                     if not job:return self.send({'error':'实验不存在'},404)
-                    if 'best' not in (job.get('tactical_screen') or {}) or job['status']!='complete' or data.get('kind') not in ('search','proof'):
+                    settings=job.get('tactical_screen') or {}
+                    if job['status']!='complete' or not ('best' in settings and data.get('kind') in ('search','proof') or 'compare' in settings and data.get('kind')=='compare'):
                         raise ValueError('此实验不能追加比赛')
                     if not tactical_analysis.supported(job['tactical_screen']):raise ValueError('由早期版本生成，此版本无法继续')
+                    if data.get('estimate') is True:
+                        # How many matches it would be; nothing is changed.
+                        if data['kind']!='compare':raise ValueError('此实验不能追加比赛')
+                        return self.send({'total':compare_mode.more(job,data.get('tactics'),data.get('matches'),dry=True)})
                     from desktop_storage import write_text_atomic
                     before=copy.deepcopy(job['tactical_screen']);record=job['_dir']/'provenance.json'
                     def save_plan(settings):
@@ -2364,7 +2422,11 @@ class TacticsApi:
                         provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
                         write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
                     try:
-                        best_mode.more(sys.modules[__name__],job,data['kind'])
+                        if data['kind']=='compare':
+                            extra=compare_mode.more(job,data.get('tactics'),data.get('matches'))
+                            if job['completed']+extra>MAX_ATTRIBUTE_MATCHES:raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
+                            require_space(RUNS,additional_bytes=extra*256*1024)
+                        else:best_mode.more(sys.modules[__name__],job,data['kind'])
                         save_plan(job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
                         job['_more_added']=True
