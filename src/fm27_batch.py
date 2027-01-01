@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import uuid
+from desktop_engine import activation_failure, readable_rows
 from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_player_state
@@ -172,6 +173,8 @@ class BatchRunner:
                     self.active[task['key']]={'seed':task['seed'],'variant':task['variant'],'attempt':attempt+1}
                 stdout=self.communicate(process,cancellation,path)
                 if self.stop.is_set():raise BatchCancelled()
+                blocked=activation_failure(process.returncode,readable_rows(path))
+                if blocked:raise RuntimeError(blocked[1]+'已完成场次已保留，可继续未完成场次。')
                 if process.returncode:raise RuntimeError(f'原生宿主退出 {process.returncode}: {stdout.decode(errors="replace")[-200:]}')
                 rows=[json.loads(line)for line in path.read_text(encoding='utf8').splitlines()if line]
                 compatibility=next((r for r in rows if r.get('event')=='native_engine_compatibility'),None)

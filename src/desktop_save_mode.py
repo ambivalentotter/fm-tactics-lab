@@ -907,18 +907,12 @@ class SaveLibrary:
         if log.exists():log=folder/(name+'_'+secrets.token_hex(4)+'.jsonl')
         result = subprocess.run([str(self.app.native_host()),*args,'--output',str(log)],
             cwd=self.app.ROOT,env=env,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
-        rows=[]
-        if log.exists():
-            for line in log.read_text(encoding='utf8',errors='replace').splitlines():
-                try: rows.append(json.loads(line))
-                except ValueError: pass
+        rows=self.app.desktop_engine.readable_rows(log)
         parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),{})
         discovered=(discover_tactic_boundary and result.returncode==173 and parsed.get('accepted') and
                     not parsed.get('stream_error') and 0<parsed.get('consumed',0)<parsed.get('size',0))
         if result.returncode and not discovered:
-            activation_msg = self.app.desktop_engine.native_activation_error(result.returncode, rows)
-            if activation_msg:
-                raise ValueError(activation_msg)
+            self.app.desktop_engine.require_activation(result.returncode,log)
             if not log.is_file():
                 log.with_suffix('.host.log').write_bytes(result.stdout + result.stderr)
                 if result.returncode in (83, 84, 102):

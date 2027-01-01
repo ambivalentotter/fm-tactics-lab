@@ -126,7 +126,7 @@ class WorkerSessionTests(unittest.TestCase):
   self.assertLessEqual(peak[0],max(1,min(runner.startup_workers,(os.cpu_count() or 2)//4)))
   self.assertEqual(sorted(checked),list(range(8)))
 
- def slow_start_run(self,slow_starts,attempts=6,damaged=()):
+ def slow_start_run(self,slow_starts,attempts=6,damaged=(),reason='{"event":"activation_still_pending","word":1}\n'):
   """Two sessions of two matches (seeds 0 and 2, 1 and 3); the first session's engine gives up activating ``slow_starts`` times.
 
   ``damaged`` maps a seed to how many times its finished file has an engine exception written inside a line whose rest is missing."""
@@ -147,8 +147,7 @@ class WorkerSessionTests(unittest.TestCase):
     thread=threading.Thread(target=self.simulate);threads.append(thread);thread.start()
    def simulate(self):
     if self.slow:
-     self.startup.write_text('{"event":"activation_still_pending","word":1}\n'
-                             '{"event":"steam_session_cleanup","ok":true}\n',encoding='utf8')
+     self.startup.write_text(reason+'{"event":"steam_session_cleanup","ok":true}\n',encoding='utf8')
      self.returncode=82
      return
     self.startup.write_text('{"event":"native_interface_created"}\n'
@@ -214,10 +213,21 @@ class WorkerSessionTests(unittest.TestCase):
 
  def test_a_start_that_never_succeeds_fails_as_before(self):
   runner,results,error,starts=self.slow_start_run(99,attempts=3)
-  self.assertIn('激活超时',str(error))
+  self.assertIn('未及时确认',str(error))
   self.assertEqual((runner.start_retries,starts[0]),(2,3))
   failed=[run for run in results if isinstance(run,dict)]
   self.assertEqual([(run['seed'],run['failed']) for run in failed],[(0,True)])
+
+ def test_only_a_platform_that_has_not_answered_yet_is_asked_again(self):
+  steam='{"event":"native_debug_text","text":"[S_API] did not locate a running instance of Steam."}\n'
+  pending='{"event":"activation_still_pending","word":1}\n'
+  # The engine reports a missing Steam and a pending activation together; starting again cannot help there.
+  for reason,text,count in ((steam,'未连接到 Steam',1),(steam+pending,'未连接到 Steam',1),('','未能通过游戏平台',1),(pending,'未及时确认',3)):
+   with self.subTest(text=text,count=count):
+    runner,results,error,starts=self.slow_start_run(99,attempts=3,reason=reason)
+    self.assertIn(text,str(error));self.assertIn('可继续未完成场次',str(error))
+    self.assertEqual((starts[0],runner.start_retries),(count,count-1))
+   for path in self.root.glob('[0-9]*.jsonl*'):path.unlink()
 
  def test_a_slow_close_after_every_match_is_not_a_failed_match(self):
   runner=self.runner(dict(protocol=2,max_jobs=64,execution_context_reset=True,per_match_resource_release=True))

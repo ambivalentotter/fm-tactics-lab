@@ -20,6 +20,7 @@ from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_event_telemetry
 import fm27_player_state
+from desktop_engine import activation_failure, readable_rows
 from desktop_storage import require_space, write_json_atomic as save
 from desktop_execution import verify_execution_player, execution_receipts
 
@@ -75,16 +76,6 @@ def mended_rows(line,following,live=False):
         if used==len(following):return (exceptions,None,used)if live else None
         if live and used+1==len(following)and not following[used].endswith('\n'):return exceptions,None,used+1
         text+=following[used].rstrip('\r\n');used+=1
-
-
-def readable_rows(path):
-    """The lines of a damaged file that are still whole."""
-    rows=[]
-    for line in path.read_text(encoding='utf8',errors='replace').splitlines():
-        try:row=json.loads(line)
-        except ValueError:continue
-        if isinstance(row,dict)and'event'in row:rows.append(row)
-    return rows
 
 
 def read_marker(path,timeout=5):
@@ -433,13 +424,11 @@ class EngineSessions:
             output=process.communicate()[0].decode(errors='replace')
             final=read_rows(startup,live=True,mended=mended)if startup.exists()else[]
             cleanup=next((r for r in final if r['event']=='steam_session_cleanup'),None)
-            if not failure and process.returncode == 82:
-                if any(row.get('event')=='native_debug_text' and
-                       'did not locate a running instance of Steam' in row.get('text','') for row in final):
-                    failure = '比赛引擎未连接到 Steam。请在同一 Windows 用户下启动 Steam，登录拥有 FM27 的账号，再继续未完成场次。'
-                elif any(row.get('event')=='activation_still_pending' for row in final):
-                    failure = '原版引擎激活超时。已完成场次已保留，可继续未完成场次。'
-                    slow_start = not chunk if pipe else completed==0
+            blocked=None if failure else activation_failure(process.returncode,final)
+            if blocked:
+                failure=blocked[1]+'已完成场次已保留，可继续未完成场次。'
+                # Only a platform that had not answered yet can answer a second start.
+                slow_start=blocked[0]=='pending'and(not chunk if pipe else completed==0)
             record={'returncode':process.returncode,'completed':completed,'expected':len(chunk),'failure':failure,
                     'stdout':output,'wall_seconds':time.perf_counter()-began,'manifest_sha256':sha(manifest),
                     'steam_session_cleanup':cleanup,'session_log':str(startup.relative_to(root))}

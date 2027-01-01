@@ -757,14 +757,7 @@ def export_fmf(data):
         try:result=subprocess.run([str(native_host()),'--scenario-file',str(config),'--output',str(log)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版战术写入超时，未生成导出文件')
     if result.returncode or not plan.is_file():
-        rows=[]
-        if log.is_file():
-            for line in log.read_text(encoding='utf8',errors='replace').splitlines():
-                try: rows.append(json.loads(line))
-                except ValueError: pass
-        activation_msg = desktop_engine.native_activation_error(result.returncode, rows)
-        if activation_msg:
-            raise ValueError(activation_msg)
+        desktop_engine.require_activation(result.returncode,log)
         raise ValueError('原版战术序列化失败，未导出')
     payload=fm27_fmf.tactics_archive(plan.read_bytes(),title);path=directory/(title+'.fmf');path.write_bytes(payload)
     # Verify the archive and the original serialized plan through the same game
@@ -793,6 +786,7 @@ def import_fmf(data):
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
         try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
+    desktop_engine.require_activation(result.returncode,output)
     try:rows=[json.loads(l)for l in output.read_text(encoding='utf8').splitlines()]
     except (OSError,ValueError):raise ValueError('原版解析未生成完整记录，文件未导入')
     parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),None);decoded=next((r for r in rows if r.get('event')=='native_fmf_decoded'),None)
@@ -814,9 +808,6 @@ def import_fmf(data):
         scenario=validate_scenario(scenario);report={'setpiece_type':kind,'notice':'已通过原版解析器导入'+setpieces.TYPE_NAMES[kind]+'套路；包含任务、备用任务、分配顺序、发球策略和频率。','native_roundtrip_verified':True}
         (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':scenario,'report':report}
     if result.returncode or not parsed or not decoded or not parsed['accepted']or parsed['stream_error']:
-        activation_msg = desktop_engine.native_activation_error(result.returncode, rows)
-        if activation_msg:
-            raise ValueError(activation_msg)
         raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
     team=scenario['teams'][side]
     SAVE_LIBRARY.apply_plan(team,parsed)

@@ -101,22 +101,6 @@ class TestSeasonSuite(unittest.TestCase):
 
 
 class TestReliabilityAndPerformanceFixes(unittest.TestCase):
-    def test_native_activation_error_exit_code_82(self):
-        import desktop_engine
-        steam_rows = [
-            {'event': 'native_debug_text', 'text': 'SteamAPI_Init failed: did not locate a running instance of Steam'},
-            {'event': 'activation_still_pending', 'word': 1},
-        ]
-        msg = desktop_engine.native_activation_error(82, steam_rows)
-        self.assertIsNotNone(msg)
-        self.assertIn('Steam', msg)
-        timeout_rows = [{'event': 'activation_still_pending', 'word': 1}]
-        msg2 = desktop_engine.native_activation_error(82, timeout_rows)
-        self.assertIsNotNone(msg2)
-        self.assertIn('激活超时', msg2)
-        self.assertIsNone(desktop_engine.native_activation_error(0, steam_rows))
-        self.assertIsNone(desktop_engine.native_activation_error(1, []))
-
     def test_begin_opponents_clears_cached_error_for_retry(self):
         import json, os, tempfile, threading
         import desktop_save_mode as dsm

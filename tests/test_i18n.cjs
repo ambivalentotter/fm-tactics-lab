@@ -50,6 +50,9 @@ async function environment(system,browser){
  assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
+ // What is said about a game platform that is not ready, with the ending of each place.
+ for(const reason of fs.readFileSync(path.join(ui,'../desktop_engine.py'),'utf8').match(/'[^'\n]*拥有 FM27 的账号。'/g))for(const end of ['已完成场次已保留，可继续未完成场次。','处理后请重试。'])
+  assert.match(translate(reason.slice(1,-1)+end),/^The [^\u3400-\u9fff]* the account that owns FM27\. (Finished matches are kept\. You can resume the rest|Then try again)\.$/);
  en.status.data='正在模拟 2 / 6';en.mutate(en.status);
  assert.equal(en.status.data,'Simulating 2 / 6');
  en.mutate(en.status);assert.equal(en.status.data,'Simulating 2 / 6');
