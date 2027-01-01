@@ -34,6 +34,7 @@ import fm27_phase_inputs as phase_inputs
 import fm27_profiles as profiles
 import fm27_fmf
 import fm27_fmf_offline
+import fm27_setpiece_set as setpiece_set
 import desktop_enhanced_analytics as enhanced_analytics
 import desktop_season_suite as season_suite
 import fm27_tactic_pool
@@ -779,25 +780,49 @@ def write_native_fmf(directory,scenario,side,title):
         raise ValueError('原版战术序列化失败，未导出')
     return fm27_fmf.tactics_archive(plan.read_bytes(),title)
 
-def import_fmf(data,offline=None):
-    """Load a match tactic or a set piece from a file. ``offline`` says how: True without the engine, False only
-    with it, None with it when it runs. Then a file it is not needed for is read without it, and the report says so."""
-    side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario'])
+def fmf_payload(data):
     try:payload=base64.b64decode(data['file_base64'],validate=True)
     except (ValueError,TypeError):raise ValueError('FMF 文件编码无效')
     if not 26<=len(payload)<=4*1024*1024 or payload[:6]not in(fm27_fmf_offline.GAME_ARCHIVE,fm27_fmf_offline.OPEN_ARCHIVE):raise ValueError('不是受支持的 FMF 归档，或文件超过 4 MB')
-    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);source=directory/'input.fmf';source.write_bytes(payload)
-    if offline or offline is None and not ENGINE_COMPATIBILITY.get('can_simulate'):
-        if data.get('setpiece_target'):raise ValueError('定位球套路只能由比赛引擎读取，请设置游戏目录并检查诊断。')
-        return apply_fmf(directory,scenario,side,*fm27_fmf_offline.read_tactic(payload,ROLE_MASK),payload,offline=True)
-    output=directory/'native_import.jsonl'
-    env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env['FM27_IMPORT_FMF']=str(source)
+    return payload
+
+def read_native_fmf(directory,**options):
+    """Let the game's reader open input.fmf in a folder. It leaves a record with the type of the content there."""
+    source=directory/'input.fmf';output=directory/'native_import.jsonl'
+    env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env.update(FM27_IMPORT_FMF=str(source),FM27_FMF_DETAILS=str(directory/'details.bin'),**options)
     with IMPORT_LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
         try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
+    return result,output
+
+def fmf_handler(directory):
+    """The game's name for the kind of content, or '' when the file does not say."""
+    try:record=(directory/'details.bin').read_bytes()
+    except OSError:return ''
+    return record[12:12+int.from_bytes(record[8:12],'little')].decode('ascii','replace')
+
+def read_fmf_content(payload):
+    """(kind, content) of a file whose content the game has no single reader for."""
+    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);(directory/'input.fmf').write_bytes(payload)
+    result,output=read_native_fmf(directory,FM27_FMF_RAW_ENTRY=str(directory/'content.bin'));desktop_engine.require_activation(result.returncode,output)
+    handler=fmf_handler(directory)
+    try:content=(directory/'content.bin').read_bytes()
+    except OSError:content=b''
+    if not handler or not content:raise ValueError('本机游戏解析器无法打开此文件，未改动当前配置')
+    return handler,content
+
+def import_fmf(data,offline=None):
+    """Load a match tactic or a set piece from a file. ``offline`` says how: True without the engine, False only
+    with it, None with it when it runs. Then a file it is not needed for is read without it, and the report says so."""
+    side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario']);payload=fmf_payload(data)
+    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);(directory/'input.fmf').write_bytes(payload)
+    if offline or offline is None and not ENGINE_COMPATIBILITY.get('can_simulate'):
+        if data.get('setpiece_target'):raise ValueError('定位球套路只能由比赛引擎读取，请设置游戏目录并检查诊断。')
+        return apply_fmf(directory,scenario,side,*fm27_fmf_offline.read_tactic(payload,ROLE_MASK),payload,offline=True)
+    result,output=read_native_fmf(directory)
     if result.returncode==82 and offline is None and not data.get('setpiece_target')and payload[:6]==fm27_fmf_offline.OPEN_ARCHIVE:
         # The game platform is not running. A file this app wrote can be read without it.
         try:found=fm27_fmf_offline.read_tactic(payload,ROLE_MASK)
@@ -825,6 +850,7 @@ def import_fmf(data,offline=None):
         scenario=validate_scenario(scenario);report={'setpiece_type':kind,'notice':'已通过原版解析器导入'+setpieces.TYPE_NAMES[kind]+'套路；包含任务、备用任务、分配顺序、发球策略和频率。','native_roundtrip_verified':True}
         (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':scenario,'report':report}
     if result.returncode or not parsed or not decoded or not parsed['accepted']or parsed['stream_error']:
+        if fmf_handler(directory)==setpiece_set.HANDLER:raise ValueError('此文件是整套定位球，请在定位球页面用“导入全部定位球”载入。')
         raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
     return apply_fmf(directory,scenario,side,bytes.fromhex(decoded['name_utf8_hex']).decode('utf8'),parsed,payload)
 
@@ -2221,6 +2247,8 @@ class TacticsApi:
             if path=='/api/pool/import-fmf':return self.send(import_pool_fmf(data))
             if path=='/api/export-fmf':return self.send(export_fmf(data))
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
+            if path=='/api/setpieces/read':return self.send(setpiece_set.load(sys.modules[__name__],data))
+            if path=='/api/setpieces/export':return self.send(setpiece_set.save(sys.modules[__name__],data))
             if path=='/api/validate':return self.send({'scenario':validate_scenario(data),'records':(len(encode_scenario(data))-12)//20})
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
             if path=='/api/repair':return self.send(repair_saved_scenario(data))
