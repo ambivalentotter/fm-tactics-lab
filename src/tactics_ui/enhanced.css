@@ -1,4 +1,3 @@
-/* Enhanced Lab Suite styles (modular, non-intrusive) */
 /* Detailed analysis (enhanced-analytics.js). */
 .analysis{padding:0 16px}
 .analysis h4{margin:20px 0 8px}
@@ -33,8 +32,9 @@
 .tactical-lab-results td small:is(.lab-limit.over,.lab-limit.above){color:var(--amber)}
 .lab-limit.over{font-weight:600}
 .tactical-lab-results :is(th,td).lab-score{min-width:7em}
+/* Season simulation (season-panel.js). */
 .season-dialog{max-width:960px;width:94vw}
-.season-dialog fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--border,rgba(128,128,128,.25));border-radius:8px}
+.season-dialog fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
 .season-dialog [hidden]{display:none!important}
 .season-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0;align-items:end}
 .season-dialog .season-grid label{display:grid;justify-content:stretch;gap:4px;margin:0}
@@ -49,10 +49,6 @@
 :is(.season-split,.season-seasons,.season-rounds) td{white-space:nowrap}
 .season-rounds .season-absent{min-width:12em;white-space:normal}
 .season-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
-.season-kpi{padding:10px;border-radius:8px;border:1px solid var(--border,rgba(128,128,128,.22));text-align:center}
+.season-kpi{padding:10px;border-radius:8px;border:1px solid var(--line);text-align:center}
 .season-kpi small{display:block;opacity:.75;font-size:11px}
 .season-kpi strong{font-size:18px}
-.table-scroll th.sortable{cursor:pointer;user-select:none}
-.table-scroll th.sortable:hover{text-decoration:underline}
-#engine-settings,#data-settings{margin:6px 24px!important;padding:8px 12px!important}
-#engine-settings details summary,#data-settings details summary{font-size:13px;cursor:pointer}

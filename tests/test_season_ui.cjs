@@ -29,10 +29,8 @@ function seasonJob(change = {}, table = {}) {
 }
 
 (async () => {
- const buttons = [];
  const context = {window: {addEventListener() {}}, navigator: {language: 'en'},
-  document: {addEventListener() {}, querySelector: () => ({firstChild: null, insertBefore: button => buttons.push(button)}), getElementById: () => null, createElement: () => ({}),
-   documentElement: {nodeType: 1, childNodes: [], matches: () => false, hasAttribute: () => false}},
+  document: {addEventListener() {}, activeElement: null, documentElement: {nodeType: 1, childNodes: [], matches: () => false, hasAttribute: () => false}},
   fetch: async () => ({ok: true, json: async () => ({language: 'en'})}), MutationObserver: class { observe() {} disconnect() {} },
   localStorage: {getItem: () => null, setItem() {}}, labMatchupNames: {}, telemetryLink: () => '', tacticalLabNames: {}, matchEventDetails: () => ''};
  vm.createContext(context);
@@ -106,6 +104,31 @@ function seasonJob(change = {}, table = {}) {
  assert.doesNotMatch(page(waiting), /season-summary/);
  assert.doesNotMatch(page({id: 'm', status: 'complete', completed: 0, total: 0, runs: [], metrics: {}, failures: []}), /season-/);
  assert.equal(call(`experimentOverview({})`), 'OVERVIEW');
+
+ // The button stands beside the league round, for a team loaded from a save, and nowhere else.
+ assert.equal(typeof context.window.openSeasonDialog, 'function');
+ const save = read('save-mode.js'), from = save.indexOf("${saveLoaded?'<button id=\"league-round\"");
+ const buttons = loaded => vm.runInNewContext('`' + save.slice(from, save.indexOf("<button id=\"career-opponents\"", from)) + '`', {saveLoaded: loaded});
+ assert.equal(buttons(null), '');
+ assert.match(buttons({}), /id="league-round".*<button id="open-season" class="button" title="[^"]+">赛季<\/button>/);
+ assert.match(save, /\$\('#open-season'\)\.onclick=\(\)=>openSeasonDialog\(\)/);
+ assert.equal(call(`FM27I18n.translate('赛季')`), 'Season');
+ assert.doesNotMatch(read('index.html').match(/<div class="header-actions">.*?<\/div>/)[0], /season|赛季/);
+
+ // A redraw keeps the place in the wide table and the focus on the choice of season.
+ {
+  const old = {scrollLeft: 140}, drawn = {scrollLeft: 0}; let table = old, focused = 0;
+  const picker = {focus() { focused++; }, matches: () => true};
+  context.find = selector => selector === '[data-season-pick]' ? picker : selector === '.season-rounds .table-scroll' ? table : null;
+  context.document.activeElement = picker;
+  vm.runInContext('$=selector=>find(selector)', context);
+  page(seasonJob());
+  table = drawn;
+  call('bind()');
+  assert.deepEqual([drawn.scrollLeft, focused], [140, 1]);
+  context.document.activeElement = null;
+  vm.runInContext('$=()=>null', context);
+ }
 
  // Server messages.
  const translate = context.window.FM27I18n.translate;

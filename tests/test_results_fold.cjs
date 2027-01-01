@@ -76,6 +76,10 @@ const pages={
   +['对照 A','本次 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
  'save match':name('Save match')+overview+conditions+card('主客场表现','table-scroll','section')+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head('实验已完成')+matches+note
   +card('整批球员进球与助攻','card-body','section','event-distribution save-leaderboards'),
+ season:name('Season')+conditions+batch+card('赛季模拟','card-body','section','season-summary').replace('"card-body">','"card-body"><details data-fold-key="season-settings"><summary>赛季设置</summary></details>')
+  +card('各赛季','table-scroll','section','season-seasons')+card('逐轮赛果','table-scroll','section','season-rounds')+head('实验已完成')+matches+note,
+ 'detailed analysis':name('A/B')+batch+card('A/B 对比','table-scroll','section','ab-report')+head('实验已完成')+matches+note
+  +'<details class="card ab-more" data-ab-details="analysis"><summary>详细分析</summary><div id="detailed-analysis" class="analysis"></div></details>',
 };
 const plain=['result-head','experiment-heading','notice','results-error','empty','fold-bar','small-note'];
 const controlled=element=>element.classList.contains('fold')&&(element.tagName==='DETAILS'?!!element.querySelector('summary'):element.querySelectorAll('.fold-toggle').length>=1);
@@ -106,7 +110,7 @@ for(const [type,raw] of Object.entries(pages)){
  // Applying twice adds nothing.
  const before=root.all().length;fold.apply(root);assert.equal(root.all().length,before,type);
 }
-assert.equal(closedByDefault,3);
+assert.equal(closedByDefault,4);
 // A lab's report comes before the conditions it was measured under; the other pages keep their order.
 for(const type of ['lab with a screen','lab without a screen','earlier version']){
  const html=fold.batchFirst(pages[type]),at=text=>html.indexOf(text);
@@ -187,4 +191,15 @@ assert.doesNotMatch(panelHtml,/运行中：/);
 assert.equal(page.show({...job,active:[{variant:'B_0_H',seed:1}]}).match(/height:(\d+)px/)[1],'243');
 assert.doesNotMatch(page.show({...job,status:'complete',active:[]}),/batch-active/);
 assert.equal(page.jobProgress({completed:2,total:6}),'2 / 6');
+// Folding wraps what the other parts add, so its script is the last one of the page.
+{
+ const scripts=[...fs.readFileSync(path.join(ui,'index.html'),'utf8').matchAll(/<script src="\/([^"]+)"/g)].map(found=>found[1]);
+ assert.deepEqual(scripts.slice(-4),['experiment-results.js','enhanced-analytics.js','season-panel.js','fold.js']);
+ // A season's tables and the analysis are folded one by one, and stay so after a redraw.
+ const again=()=>{const root=new Element('div');root.innerHTML=fold.batchFirst(pages.season);return fold.apply(root);};
+ const rounds=again().find(element=>element.dataset.foldKey==='season-rounds');
+ fold.set(rounds,false);fold.save();
+ assert.deepEqual(Array.from(again().filter(element=>element.classList.contains('fold-closed')),element=>element.dataset.foldKey),['batch-status','season-rounds']);
+ fold.set(rounds,true);
+}
 console.log('Results page folds and the batch panel position verified for every result type');

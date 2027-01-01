@@ -278,33 +278,30 @@
  const experimentOverviewPrevious=experimentOverview;
  experimentOverview=function(job){return isSeason(job)?'':experimentOverviewPrevious(job);};
 
+ let kept={};
  const resultsPrevious=resultsView;
  resultsView=function(){
   const job=selectedJob;
   if(!isSeason(job))return resultsPrevious();
   job.team_names??=Object.fromEntries((job.runs||[]).map(run=>{const pair=[job.season.club,opponentOf(job,run.season)?.name];return [run.variant,run.season.home?pair:pair.reverse()];}));
+  // What a redraw loses: the wide table's scroll position and the focus on the choice of season.
+  const table=$('.season-rounds .table-scroll');
+  kept={job:job.id,left:table?.scrollLeft||0,picker:document.activeElement?.matches?.('[data-season-pick]')||false};
   const html=resultsPrevious(),marker='<!--after-batch-status-->';
   return html.includes(marker)?html.replace(marker,()=>report(job)):report(job)+html;
  };
 
- function ensureSeasonButton(){
-  const bar=document.querySelector('.header-actions');
-  if(!bar||document.getElementById('open-season-suite'))return;
-  const button=document.createElement('button');
-  button.id='open-season-suite';button.type='button';button.className='button';
-  button.textContent='赛季模拟';
-  button.title='逐轮模拟整个联赛赛季，含停赛、体能轮换和第二套战术';
-  button.onclick=openSeasonDialog;
-  bar.insertBefore(button,bar.firstChild);
- }
  const bindPrevious=bind;
  bind=function(){
   bindPrevious();
-  ensureSeasonButton();
   if(view!=='results'||!isSeason(selectedJob))return;
-  const picker=$('[data-season-pick]');
+  const picker=$('[data-season-pick]'),table=$('.season-rounds .table-scroll');
+  if(kept.job===selectedJob.id){
+   if(table&&kept.left)table.scrollLeft=kept.left;
+   if(kept.picker)picker?.focus({preventScroll:true});
+  }
   if(picker)picker.onchange=()=>{chosenSeason.set(selectedJob.id,picker.value);render();};
   $$('[data-season-match]').forEach(button=>button.addEventListener('click',()=>$('#score-events')?.scrollIntoView({block:'nearest'})));
  };
- window.addEventListener('DOMContentLoaded',ensureSeasonButton);
+ window.openSeasonDialog=openSeasonDialog;
 })();

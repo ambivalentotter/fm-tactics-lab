@@ -130,6 +130,17 @@ async function environment(system,browser){
   }
   assert.deepEqual(left,[],`Missing translation in ${filename}`);
  }
+ // What the server says is a whole message too: word by word, English gets Chinese word order.
+ const server=path.join(ui,'..'),spoken=[];
+ // The calibration module speaks on the command line only.
+ for(const filename of fs.readdirSync(server).filter(f=>f.endsWith('.py')&&f!=='fm27_career_calibration.py'))
+  for(const [,quote,text,more] of fs.readFileSync(path.join(server,filename),'utf8').matchAll(/(?:ValueError\(|stage\(|'stage': ?|\['stage'\] ?= ?|stage=)f?(['"])((?:(?!\1).)*[\u3400-\u9fff](?:(?!\1).)*)\1(\s*\+)?/g)){
+   const said=value=>translate((text+(more?'{}':'')).replace(/\{[^{}]*\}/g,value));
+   // The rest of a longer message stands further on in the source.
+   const begins=text.replace(/\{[^{}]*\}/g,'{}');
+   if(['7','有球'].every(value=>/[\u3400-\u9fff]/.test(said(value)))&&!Object.keys(messages).some(key=>key.length>begins.length&&key.startsWith(begins)))spoken.push(filename+': '+text);
+  }
+ assert.deepEqual(spoken,[]);
  // Text built from values is only visible once rendered, so render a lab report.
  const report=en.context;
  Object.assign(report,{FM27I18n:report.window.FM27I18n,catalog:{attributes:[{label:'Passing'}],lab_matchups:[]},roles:()=>({Forward:{label:'Forward'}}),

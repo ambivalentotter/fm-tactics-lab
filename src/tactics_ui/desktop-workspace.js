@@ -23,35 +23,40 @@ bind=function(){workspaceBindPrevious();
  $$('[data-match-import]').forEach(b=>{b.disabled=matchImportBusy;b.onclick=()=>{matchImportSide=+b.dataset.matchImport;$('#match-file').click();};});
  $$('[data-match-export]').forEach(b=>{b.disabled=!matchExportAvailable;b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}};});
 };
-$('#match-file').onchange=async e=>{
- const file=e.target.files[0],target=matchImportSide;if(!file)return;
- try{clearActionError();if(!/\.fmf$/i.test(file.name))throw Error('请选择比赛战术 FMF 文件');if(file.size>4*1024*1024)throw Error('FMF 文件超过 4 MB');matchImportBusy=true;render();
- const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
- const result=await api('/api/import-fmf',{side:target,scenario:state,file_base64:btoa(binary)});state=result.scenario;side=target;
- const importedName=state.teams[target].tactic_name||file.name;
- if(target===0&&typeof saveMode!=='undefined'&&saveMode==='save'&&typeof saveInfo!=='undefined'&&saveInfo?.status==='complete'&&typeof saveClub!=='undefined'&&saveClub!=null){
-  const alreadyLoaded=typeof saveLoaded!=='undefined'&&saveLoaded&&saveLoaded.save_id===saveInfo.id&&saveLoaded.club_uid===saveClub;
-  if(alreadyLoaded){
-   saveLoaded={...saveLoaded,tactic_index:'board',tactic_name:importedName,notice:'已载入外部 .fmf 战术，沿用当前存档球队真实球员名单。'};
-   if(typeof saveRoster!=='undefined'&&saveRoster)saveRoster.tacticChoice='board';
-   if(typeof saveModeDraft==='function')saveModeDraft();
-   if(typeof drawSaveMode==='function')drawSaveMode();
-  }else if(typeof saveRoster!=='undefined'&&saveRoster){
-   const bound=await api('/api/save/load',{id:saveInfo.id,club_uid:saveClub,tactic_index:'board',
-    lineup:saveRoster.manualSelection?saveRoster.picks:null,
-    bench:(saveRoster.manualSelection||saveRoster.savedBench?.length)?saveRoster.bench:null,scenario:state});
-   state=bound.scenario;
-   if(typeof reference!=='undefined')reference=clone(state);
-   saveLoaded={...bound.source,tactic_index:'board',tactic_name:state.teams[target].tactic_name||importedName};
-   saveRoster.tacticChoice='board';
-   localStorage.setItem('fm27-career-original',JSON.stringify(state.teams[0]));
-   if(typeof storeComparisonReference==='function')storeComparisonReference();
-   if(typeof saveModeDraft==='function')saveModeDraft();
-   if(typeof drawSaveMode==='function')drawSaveMode();
-  }
+// The save and club that the board plays for; null without them.
+const savedClub=()=>saveMode==='save'&&saveInfo?.status==='complete'&&saveClub!=null?`${saveInfo.id} ${saveClub}`:null;
+async function importMatchTactic(file,target){
+ if(!/\.fmf$/i.test(file.name))throw Error('请选择比赛战术 FMF 文件');
+ if(file.size>4*1024*1024)throw Error('FMF 文件超过 4 MB');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const club=savedClub(),ours=target===0&&club!==null,loaded=ours&&`${saveLoaded?.save_id} ${saveLoaded?.club_uid}`===club;
+ const result=await api('/api/import-fmf',{side:target,scenario:state,file_base64:btoa(binary)});
+ const name=result.scenario.teams[target].tactic_name||file.name;
+ // The selected team is not on the board yet: its players take the place of the board's.
+ const bound=ours&&!loaded&&saveRoster&&savedClub()===club?await api('/api/save/load',{id:saveInfo.id,club_uid:saveClub,tactic_index:'board',
+  lineup:saveRoster.manualSelection?saveRoster.picks:null,
+  bench:(saveRoster.manualSelection||saveRoster.savedBench?.length)?saveRoster.bench:null,scenario:result.scenario}):null;
+ if(savedClub()!==club)throw Error('存档或球队已更换，战术未导入');
+ // The board changes only now, when nothing can fail any more.
+ state=(bound||result).scenario;side=target;
+ if(bound){
+  reference=clone(state);saveLoaded={...bound.source,tactic_index:'board',tactic_name:name};
+  localStorage.setItem('fm27-career-original',JSON.stringify(state.teams[0]));
+  storeComparisonReference();
+ }else if(loaded)saveLoaded={...saveLoaded,tactic_index:'board',tactic_name:name,notice:'已载入外部 .fmf 战术，沿用当前存档球队真实球员名单。'};
+ if(bound||loaded){
+  if(saveRoster)saveRoster.tacticChoice='board';
+  saveModeDraft();drawSaveMode();
  }
- save();toast(`${target?'客队':'主队'}已加载比赛战术：${importedName}${result.report?.native_roundtrip_verified===false?'。未使用比赛引擎读取此文件。':''}`);
- }catch(e){showActionError('比赛战术导入失败',file.name+' · '+e.message);}finally{matchImportBusy=false;e.target.value='';render();}
+ save();toast(`${target?'客队':'主队'}已加载比赛战术：${name}${result.report?.native_roundtrip_verified===false?'。未使用比赛引擎读取此文件。':''}`);
+}
+$('#match-file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ clearActionError();matchImportBusy=true;render();
+ try{await importMatchTactic(file,matchImportSide);}
+ catch(error){showActionError('比赛战术导入失败',file.name+' · '+error.message);}
+ finally{matchImportBusy=false;e.target.value='';render();}
 };
 // Document leases survive navigation/reload without leaving a separate service window.
 if(!desktopInvoke){
