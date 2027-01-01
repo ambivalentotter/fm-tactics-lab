@@ -36,7 +36,7 @@ The button beside **Matches** in the bottom bar shows what the next run plays. C
 
 ### Tactic list
 
-One list for everything you test and play against. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Drag the selected rows to move them, also across the line. With one row selected, **Put on the board** loads it there for editing. Order, names and ticks are kept between sessions.
+One list for everything you test and play against. Import FMF files, or add both tactics on the board with **Add from board**, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Drag the selected rows to move them, also across the line. With one row selected, **Put on the board** loads it there for editing. Order, names and ticks are kept between sessions.
 
 - Nothing ticked: the two teams on the board play. With opponents ticked only, the home team on the board plays against them.
 - One or two tactics to test: each opponent gets its exact share of the matches, set in **Share** and spread evenly over the seeds. Two tactics play the same seeds.
