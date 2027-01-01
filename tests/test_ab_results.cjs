@@ -62,9 +62,11 @@ near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,
  // While matches are played there is a figure and no verdict.
  assert.equal(verdict([.12,.03,.21],[.1,.3],100,'HA','running'),'|目前估计积分，B − A： 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
  assert.equal(verdict(null,[.1,.3],60),'up|净 xG：B 更好 估计积分需要每套至少 100 场');
- // Experiments of older versions and matches without shots: net xG, with nothing to explain.
- assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差');assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
- assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间');
+ // Matches without shots: net xG, with nothing to explain. Experiments of older versions say why.
+ assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
+ assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差 按净 xG 判断：此实验早于版本 19');
+ assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间 按净 xG 判断：此实验早于版本 19');
+ assert.equal(verdict(undefined,[-.3,-.1],60,'HA','running'),'down|净 xG：B 更差');
  const shown=c.abReport({...job,points_gap:[.12,.03,.21]});
  assert.match(shown,/ab-verdict up" role="status"><span>估计积分：B 更好/);assert.match(shown,/场均实得积分/);assert.doesNotMatch(shown,/>积分</);
 }

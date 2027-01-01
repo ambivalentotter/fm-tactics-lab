@@ -1211,6 +1211,9 @@ class SaveLibrary:
                     if uid in people and uid not in selected))[:12]
                 if not substitutes:
                     substitutes = [p['source_uid'] for p in automatic['players'][11:automatic['roster_size']]]
+            else:
+                # A saved substitute may have filled a place that the save leaves empty.
+                substitutes = [uid for uid in substitutes if uid not in selected]
         if len(selected)!=11 or len(set(selected))!=11 or any(u not in people for u in selected):
             raise ValueError('首发必须是该队11名不同的已解析球员')
         team=scenario['teams'][side]

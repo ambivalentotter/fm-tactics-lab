@@ -133,7 +133,7 @@ function compareReport(job){
  const settings=job.tactical_screen,table=compareReported(job),view=compareView(job);
  const progress=!table?'':table.stage==='done'?'分析完成':table.rounds>1?`第 ${table.round}/${table.rounds} 轮`:'';
  const head=`<section class="card match-statistics tactical-lab-results compare-results" aria-busy="${splitQuery(view.filter)!==splitQuery(compareShown(job).filter)}"><div class="card-head"><div><h3>战术比较</h3>${progress?`<div class="subtitle">${progress}</div>`:''}</div></div><div class="card-body">`;
- const plan=`<p>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareCount(settings.plan.each*settings.contexts.length)} 场${settings.drop?' · 提前淘汰':''}</p>`;
+ const plan=`<p>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareMatches(job,job.tactical_report)} 场${settings.drop?' · 提前淘汰':''}</p>`;
  if(job.earlier_version)return head+'<p class="notice">由早期版本生成，此版本无法显示。</p></div></section>';
  if(!table?.tactics)return head+plan+labConditionsSummary(settings)+'</div></section>';
  const model=compareModel(job),more=compareMore(job);
@@ -152,6 +152,13 @@ function compareCsv(job){
   rows.push([settings.tactics[tactic].name,FM27I18n.label(name),figures.matches,figures.xg,figures.xga,figures.net,range?.[0],range?.[1],figures.gf,figures.ga,figures.points]);
  });
  return tacticTableCsv(compareModel(job,table))+'\r\n\r\n'+rows.map(row=>row.map(quote).join(',')).join('\r\n');
+}
+// Matches of each tactic: as planned while the first plan is played, then as played, "120–160" where they differ.
+function compareMatches(job,table){
+ const settings=job.tactical_screen,first=['queued','running'].includes(job.status)&&!settings.more?.length;
+ const played=first?[]:(table?.tactics||[]).map(row=>compareFigures(table,row.figures)?.matches).filter(Boolean);
+ if(!played.length)return compareCount(settings.plan.each*settings.contexts.length);
+ return [...new Set([Math.min(...played),Math.max(...played)])].map(compareCount).join('–');
 }
 // A match of a comparison: the tactic tested and the opponent and venue it was planned for.
 function compareMatch(job,variant){
