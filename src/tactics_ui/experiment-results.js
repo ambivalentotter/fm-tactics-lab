@@ -188,6 +188,16 @@ const abSigned=value=>value==null?'—':(value>=.005?'+':'')+abNumber(value);
 const abWhole=value=>value==null?'—':(value>0?'+':'')+value;
 const abBounds=range=>range?`${abSigned(range[0])} ～ ${abSigned(range[1])}`:'—';
 const abTone=range=>!range?'':range[0]>0?'up':range[1]<0?'down':'';
+// The filter above the tables of a result: its team quality and venue, each only where the run played more than one.
+// ``chosen`` is {quality, venue}, '' for all of them. What the tables show under a filter is up to the result.
+const splitAll=()=>({quality:'',venue:''});
+const splitVenues={H:'在主场',A:'在客场'};
+// A filter as the server reads it; empty when it leaves everything.
+const splitQuery=filter=>Object.entries(filter).filter(([,value])=>value).map(([name,value])=>`${name}=${encodeURIComponent(value)}`).join('&');
+function splitFilter(qualities,venues,chosen){
+ const menu=(key,title,all,ids,name)=>ids.length<2?'':`<label>${title} ${select([{id:'',label:all},...ids.map(id=>({id,label:name(id)}))],chosen[key],`data-split="${key}"`)}</label>`;
+ return menu('quality','球队实力','全部',qualities,id=>labMatchupNames[id])+menu('venue','场地','主场和客场',venues,id=>splitVenues[id]);
+}
 function abVerdict({range}){
  if(!range)return '比赛太少，还不能给出 95% 区间';
  if(range[0]>0)return '净 xG：B 更好';

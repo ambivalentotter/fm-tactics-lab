@@ -5,7 +5,7 @@ const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),fo
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'},'#count':{value:'100',checkValidity:()=>true},'#run-venues':{value:'both'},'#quick-score-mode':{checked:false},'#execution-enabled':{checked:false},'.runbar':{addEventListener(){}}};
 const tactic=name=>({tactic_name:'x',mentality:name.length,instructions:{},phases:[]});
 const rows=['One','Two','Three'].map(name=>({name,tactic:tactic(name)}));
-const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
+const c=vm.createContext({select:(options,value,attributes)=>`<select ${attributes}></select>`,structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
  labMatchupNames:{even:'实力相当',underdog:'弱队'},labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:key=>fields[key]??null,$$:()=>[],view:'other',
  localStorage:{getItem:()=>null},history:[],openTacticList(){},poolDefaults:()=>({profile:'p'}),runQualities:()=>c.qualities,qualities:['even','underdog'],saveMode:'free',tacticListDialog:null,clone:value=>structuredClone(value),
  state:{rules:'lab',teams:[{name:'A',players:[1],tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
@@ -45,10 +45,10 @@ c.qualities=['even','underdog'];fields['#run-venues'].value='both';assert.deepEq
 // The results: three tactics against two opponents, one of them a tested tactic.
 const columns=['matches','net','variance','freedom','xg','xga','gf','ga','points'],figures=(net,matches=40,variance=.01)=>[matches,net,variance,30,1.5+net,1.5,2,1,1.4];
 const job=(stage='done',status='complete')=>({id:'j'+stage+status,status,tactical_screen:{compare:1,tactics:[{name:'Wing'},{name:'Press'},{name:'Block'}],opponent_names:['Press','Wall'],opponent_tactics:[1,null],
- contexts:[{matchup:'even',reverse:0},{matchup:'even',reverse:1},{matchup:'even',reverse:0},{matchup:'even',reverse:1}],plan:{each:10},shared:true,drop:false},
+ contexts:[{matchup:'even',reverse:0},{matchup:'even',reverse:1},{matchup:'underdog',reverse:0},{matchup:'underdog',reverse:1}],plan:{each:10},shared:true,drop:false},
  tactical_report:{stage,matches:120,round:1,rounds:1,dropped:[null,null,null],columns,leader:1,behind:[0],
   tactics:[{figures:figures(-.4)},{figures:figures(.3)},{figures:figures(.2)}],pairs:[[],[[.02,50]],[[.02,50],[.02,50]]],
-  groups:{matchups:[[figures(-.4)],[figures(.3)],[figures(.2)]],venues:[0,1,2].map(()=>[figures(.1),figures(.2)]),opponents:[[figures(-.5),figures(-.3)],[figures(0,10,0),figures(.6)],[figures(.1),null]]}}});
+  groups:{matchups:[-.4,.3,.2].map(net=>[figures(net),figures(net)]),venues:[0,1,2].map(()=>[figures(.1),figures(.2)]),opponents:[[figures(-.5),figures(-.3)],[figures(0,10,0),figures(.6)],[figures(.1),null]]}}});
 const text=html=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(),done=job();
 let html=c.tacticalReport(done);
 assert.doesNotMatch(html,/NaN|undefined|null/);assert.doesNotMatch(html,/共同情境/);
@@ -65,7 +65,7 @@ const same={...done,id:'later'};c.tacticalReport({...job('search','running'),id:
 const difference=(reference,tactic)=>{c.compareView(done).reference=String(reference);return plain(c.compareModel(done)).rows.find(row=>row.id===String(tactic)).difference;};
 assert.ok(Math.abs(difference(0,1).value-.7)<1e-9);assert.ok(Math.abs(difference(1,0).value+.7)<1e-9);assert.equal(difference(1,1),null);
 c.compareView(done).reference='';c.compareView(done).open.add('1');html=c.tacticalReport(done);
-assert.match(html,/实力相当/);assert.match(html,/>主场</);
+assert.match(html,/实力相当/);assert.match(html,/>在主场</);
 // The grid: a tactic against itself is named as such, and a cell without matches is a dash.
 assert.match(html,/title="同一套战术">0\.00/);assert.match(html,/<td>—<\/td>/);assert.match(html,/95% 区间 \+0\.40 ～ \+0\.80 · 40 场/);
 const csv=c.compareCsv(done).split('\r\n');
