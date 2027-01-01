@@ -1823,7 +1823,6 @@ window.FM27English = {
  "打开推演配置": "Open lab config",
  "按": "By",
  "提示": "Tip",
- "支持引擎更新时自动离线降级": "Supports automatic offline fallback after game updates",
  "新": "New",
  "未选择": "Not selected",
  "未采集": "Not collected",

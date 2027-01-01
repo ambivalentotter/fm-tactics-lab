@@ -1,11 +1,10 @@
 """Rows of a match log that the host's crash handler interrupted with a row of its own."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
+import source_path  # noqa: F401  (src and a place for the engine, which no test starts)
 from desktop_warm_batch import read_rows
 
 A, B = '{"event":"a","v":1}\n', '{"event":"b","v":2}\n'

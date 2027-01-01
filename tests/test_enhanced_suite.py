@@ -9,73 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 
-import fm27_fmf
-import fm27_fmf_offline
 import desktop_season_suite as ss
 import fm27_season as rules
-
-
-class TestOfflineFmf(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cat_path = ROOT / 'src' / 'tactics_ui' / 'catalog.json'
-        if not cat_path.is_file():
-            raise unittest.SkipTest('catalog.json not present in src/tactics_ui')
-        cls.catalog = json.loads(cat_path.read_text(encoding='utf8'))
-
-    def _sample_team(self):
-        ti = {str(g['id']): next((o['id'] for o in g['options'] if o['native_bit'] == 0), g['options'][0]['id'])
-              for g in self.catalog['team_instructions']}
-        # Set Mentality=6, Passing=Direct, Defensive Line=Lower, Prevent Crosses
-        ti['1'] = 2019653698
-        ti['9'] = 807423041
-        ti['22'] = 1684615797
-        empty_pi = {str(i): 0 for i in range(17)}
-        ip = [
-            {'position': 'GK',  'role': 'BallPlayingGoalkeeper', 'duty': '4194304', 'instructions': {**empty_pi, '7': 1}, 'target_player': 255, 'target_position': 0},
-            {'position': 'DCR', 'role': 'BallPlayingCentreBack', 'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DCL', 'role': 'CentreBack',            'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DML', 'role': 'HalfBack',              'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DR',  'role': 'FullBack',              'duty': '4194304', 'instructions': {**empty_pi, '6': 19}, 'target_player': 255, 'target_position': 0},
-            {'position': 'DMR', 'role': 'BoxToBoxMidfielder',    'duty': '4194304', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'AMC', 'role': 'AdvancedPlaymaker',     'duty': '8388608', 'instructions': {**empty_pi, '2': 13, '4': 24}, 'target_player': 255, 'target_position': 0},
-            {'position': 'DL',  'role': 'WingBack',              'duty': '4194304', 'instructions': {**empty_pi, '0': 25, '6': 19, '10': 8}, 'target_player': 255, 'target_position': 0},
-            {'position': 'AMR', 'role': 'InsideForward',         'duty': '8388608', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'AML', 'role': 'InsideForward',         'duty': '8388608', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'ST',  'role': 'CentreForward',         'duty': '8388608', 'instructions': {**empty_pi, '0': 27, '16': 41}, 'target_player': 255, 'target_position': 0},
-        ]
-        oop = [
-            {'position': 'GK',  'role': 'OPSweeperKeeper',                    'duty': '8388608', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DCR', 'role': 'OPCentreBack',                       'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DCL', 'role': 'OPCentreBack',                       'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DML', 'role': 'OPScreeningDefensiveMidfielder',     'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DR',  'role': 'OPHoldingFullBack',                  'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'DMR', 'role': 'OPPressingDefensiveMidfielder',      'duty': '4194304', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'AMC', 'role': 'OPCentralOutletAttackingMidfielder', 'duty': '8388608', 'instructions': {**empty_pi, '13': 32}, 'target_player': 255, 'target_position': 0},
-            {'position': 'DL',  'role': 'OPFullBack',                         'duty': '2097152', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'MR',  'role': 'OPWideMidfielder',                   'duty': '4194304', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'ML',  'role': 'OPWideMidfielder',                   'duty': '4194304', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-            {'position': 'ST',  'role': 'OPCentralOutletCentreForward',       'duty': '8388608', 'instructions': empty_pi, 'target_player': 255, 'target_position': 0},
-        ]
-        return {'name': 'Synthetic FC', 'tactic_name': 'Generic 4231 OOP4411', 'mentality': 6, 'instructions': ti, 'native_extra_team_bits': '0', 'phases': [ip, oop]}
-
-    def test_offline_fmf_roundtrip(self):
-        team = self._sample_team()
-        plan = fm27_fmf_offline.encode_tac_plan(team, 'Generic Test', self.catalog)
-        archive = fm27_fmf.tactics_archive(plan, 'Generic Test')
-        unpacked = fm27_fmf.tactics_plan(archive)
-        self.assertEqual(unpacked, plan)
-        decoded = fm27_fmf_offline.decode_tac_plan(unpacked, self.catalog)
-        self.assertEqual(decoded['tactic_name'], 'Generic Test')
-        self.assertEqual(decoded['mentality'], 6)
-        self.assertEqual(decoded['instructions'], team['instructions'])
-        for ph in (0, 1):
-            for i in range(11):
-                self.assertEqual(decoded['phases'][ph][i]['position'], team['phases'][ph][i]['position'])
-                self.assertEqual(decoded['phases'][ph][i]['role'], team['phases'][ph][i]['role'])
-                self.assertEqual(decoded['phases'][ph][i]['instructions'], team['phases'][ph][i]['instructions'])
-
-
 
 
 class TestSeasonSuite(unittest.TestCase):

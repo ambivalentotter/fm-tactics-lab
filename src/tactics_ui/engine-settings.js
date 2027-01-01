@@ -9,6 +9,7 @@ function showEngineStatus(status){
  document.querySelector('#engine-details').open=!e.compatible;
  if(typeof updateExecutionAvailability==='function')updateExecutionAvailability(status.execution_available===true);
  if(typeof updateTelemetryAvailability==='function')updateTelemetryAvailability(status.event_telemetry_available===true);
+ if(typeof updateMatchExportAvailability==='function')updateMatchExportAvailability(e.can_simulate===true);
  if(typeof updateMatchImportanceAvailability==='function')updateMatchImportanceAvailability(e.match_importance_available===true);
 }
 window.addEventListener('DOMContentLoaded',async()=>{

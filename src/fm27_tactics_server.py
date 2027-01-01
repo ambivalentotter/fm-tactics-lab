@@ -745,10 +745,27 @@ def export_fmf(data):
     scenario,corrected=role_duty.correct(sys.modules[__name__],data['scenario']);corrected=role_duty.on_side(corrected,side)
     scenario=validate_scenario(scenario);team=scenario['teams'][side]
     title=str(data.get('name')or team.get('tactic_name')or team['name']or'战术')[:100]
-    if not ENGINE_COMPATIBILITY.get('can_simulate'):
-        return fm27_fmf_offline.export_fmf_offline(scenario, side, title, CATALOG, validate_scenario)
+    offline=not ENGINE_COMPATIBILITY.get('can_simulate')
+    if offline and not fm27_fmf_offline.WRITTEN_FILES_CHECKED_BY_GAME:
+        raise ValueError('导出 FMF 需要比赛引擎：离线写出的文件尚未经游戏验证。请设置游戏目录；也可以先导出完整方案 JSON。')
     title=''.join(c for c in title if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'战术'
-    directory=RUNS.parent/'exports'/secrets.token_hex(8);directory.mkdir(parents=True);config=directory/'scenario.bin';config.write_bytes(encode_scenario(scenario,absolute=True));plan=directory/'tactic.tac';log=directory/'native_write.jsonl'
+    directory=RUNS.parent/'exports'/secrets.token_hex(8);directory.mkdir(parents=True)
+    payload=fm27_fmf_offline.write_tactic(sys.modules[__name__],team,title)if offline else write_native_fmf(directory,scenario,side,title)
+    (directory/(title+'.fmf')).write_bytes(payload)
+    # The file is read back in the way it was written, and is returned only when it holds the same tactic.
+    imported=import_fmf({'side':side,'scenario':scenario,'file_base64':base64.b64encode(payload).decode()},offline=offline);actual=imported['scenario']['teams'][side]
+    keys=['mentality','instructions','native_extra_team_bits','phases']
+    differences=[key for key in keys if actual[key]!=team[key]]
+    if differences:raise ValueError('导出后原版回读不一致：'+','.join(differences))
+    notice='FMF 导出当前球队的双阶段阵型、角色、球队／球员指令及心态。球员属性、针对性指令与定位球不随此文件导出；完整工具配置请另存 JSON。'
+    if offline:notice='此文件未使用比赛引擎写出，仅由本工具回读核对，尚未经游戏验证。'+notice
+    report={'name':title,'sha256':hashlib.sha256(payload).hexdigest(),'native_roundtrip_verified':not offline,'verified_sections':keys,'notice':notice}
+    (directory/'verification.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
+    return {'filename':title+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':report,
+            **({'duty_correction':corrected} if corrected else {})}
+
+def write_native_fmf(directory,scenario,side,title):
+    config=directory/'scenario.bin';config.write_bytes(encode_scenario(scenario,absolute=True));plan=directory/'tactic.tac';log=directory/'native_write.jsonl'
     env={k:v for k,v in os.environ.items()if k not in ['FM27_IMPORT_TAC','FM27_IMPORT_FMF','FM27_FMF_DETAILS','FM27_FMF_AUDIT','FM27_DESKTOP_STATS_AUDIT']};env.update(FM27_EXPORT_TAC=str(plan),FM27_EXPORT_SIDE=str(side),FM27_EXPORT_TITLE=title)
     with IMPORT_LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
@@ -759,26 +776,20 @@ def export_fmf(data):
     if result.returncode or not plan.is_file():
         desktop_engine.require_activation(result.returncode,log)
         raise ValueError('原版战术序列化失败，未导出')
-    payload=fm27_fmf.tactics_archive(plan.read_bytes(),title);path=directory/(title+'.fmf');path.write_bytes(payload)
-    # Verify the archive and the original serialized plan through the same game
-    # parser used by imports. A download is returned only after semantic parity.
-    imported=import_fmf({'side':side,'scenario':scenario,'file_base64':base64.b64encode(payload).decode()});actual=imported['scenario']['teams'][side]
-    keys=['mentality','instructions','native_extra_team_bits','phases']
-    differences=[key for key in keys if actual[key]!=team[key]]
-    if differences:raise ValueError('导出后原版回读不一致：'+','.join(differences))
-    report={'name':title,'sha256':hashlib.sha256(payload).hexdigest(),'native_roundtrip_verified':True,'verified_sections':keys,'notice':'FMF 导出当前球队的双阶段阵型、角色、球队／球员指令及心态。球员属性、针对性指令与定位球不随此文件导出；完整工具配置请另存 JSON。'}
-    (directory/'verification.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
-    return {'filename':title+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':report,
-            **({'duty_correction':corrected} if corrected else {})}
+    return fm27_fmf.tactics_archive(plan.read_bytes(),title)
 
-def import_fmf(data):
+def import_fmf(data,offline=None):
+    """Load a match tactic or a set piece from a file. ``offline`` says how: True without the engine, False only
+    with it, None with it when it runs. Then a file it is not needed for is read without it, and the report says so."""
     side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario'])
     try:payload=base64.b64decode(data['file_base64'],validate=True)
     except (ValueError,TypeError):raise ValueError('FMF 文件编码无效')
-    if not 26<=len(payload)<=4*1024*1024 or payload[:6]not in(bytes.fromhex('02016166652e'),bytes.fromhex('0201666d662e')):raise ValueError('不是受支持的 FMF 归档，或文件超过 4 MB')
-    if not ENGINE_COMPATIBILITY.get('can_simulate'):
-        return fm27_fmf_offline.import_fmf_offline(payload, scenario, side, CATALOG, validate_scenario)
-    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);source=directory/'input.fmf';source.write_bytes(payload);output=directory/'native_import.jsonl'
+    if not 26<=len(payload)<=4*1024*1024 or payload[:6]not in(fm27_fmf_offline.GAME_ARCHIVE,fm27_fmf_offline.OPEN_ARCHIVE):raise ValueError('不是受支持的 FMF 归档，或文件超过 4 MB')
+    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);source=directory/'input.fmf';source.write_bytes(payload)
+    if offline or offline is None and not ENGINE_COMPATIBILITY.get('can_simulate'):
+        if data.get('setpiece_target'):raise ValueError('定位球套路只能由比赛引擎读取，请设置游戏目录并检查诊断。')
+        return apply_fmf(directory,scenario,side,*fm27_fmf_offline.read_tactic(payload,ROLE_MASK),payload,offline=True)
+    output=directory/'native_import.jsonl'
     env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env['FM27_IMPORT_FMF']=str(source)
     with IMPORT_LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
@@ -786,6 +797,11 @@ def import_fmf(data):
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
         try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
+    if result.returncode==82 and offline is None and not data.get('setpiece_target')and payload[:6]==fm27_fmf_offline.OPEN_ARCHIVE:
+        # The game platform is not running. A file this app wrote can be read without it.
+        try:found=fm27_fmf_offline.read_tactic(payload,ROLE_MASK)
+        except ValueError:found=None
+        if found:return apply_fmf(directory,scenario,side,*found,payload,offline=True)
     desktop_engine.require_activation(result.returncode,output)
     try:rows=[json.loads(l)for l in output.read_text(encoding='utf8').splitlines()]
     except (OSError,ValueError):raise ValueError('原版解析未生成完整记录，文件未导入')
@@ -809,11 +825,14 @@ def import_fmf(data):
         (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':scenario,'report':report}
     if result.returncode or not parsed or not decoded or not parsed['accepted']or parsed['stream_error']:
         raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
+    return apply_fmf(directory,scenario,side,bytes.fromhex(decoded['name_utf8_hex']).decode('utf8'),parsed,payload)
+
+def apply_fmf(directory,scenario,side,name,parsed,payload,offline=False):
     team=scenario['teams'][side]
     SAVE_LIBRARY.apply_plan(team,parsed)
-    team['tactic_name']=bytes.fromhex(decoded['name_utf8_hex']).decode('utf8')[:120]
+    team['tactic_name']=name[:120]
     repaired={'scenario':validate_scenario(scenario),'changes':[]}
-    report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'notice':'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
+    report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'native_roundtrip_verified':not offline,'notice':('未使用比赛引擎读取此文件。'if offline else'')+'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
     (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':repaired['scenario'],'report':report}
 
 def import_pool_fmf(data):
@@ -1896,7 +1915,7 @@ class TacticsApi:
         if path=='/api/catalog':return self.send(CATALOG)
         if path=='/api/defaults':return self.send(DEFAULT)
         if path=='/api/phase-defaults':return self.send(phase_inputs.pack(DEFAULT,CATALOG))
-        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','offline_fmf_supported':True,'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
+        if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
         if path=='/api/save/status':
             query=parse_qs(urlparse(self.path).query)
             try: return self.send(SAVE_LIBRARY.status(query.get('id',[None])[0]))

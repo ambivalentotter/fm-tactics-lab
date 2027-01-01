@@ -1044,7 +1044,10 @@ class SaveLibrary:
             values=[o['id'] for o in g['options'] if o['native_bit'] and bits>>o['native_bit']&1]
             if len(values)>1:
                 raise ValueError('源战术含不能无损表示的同组指令')
-            team['instructions'][str(g['id'])]=values[0] if values else next(o['id'] for o in g['options'] if not o['native_bit'])
+            # A few groups have no option without a bit: the source must name one of theirs.
+            values=values or [o['id'] for o in g['options'] if not o['native_bit']][:1]
+            if not values:raise ValueError('源战术缺少球队指令：'+g['label'])
+            team['instructions'][str(g['id'])]=values[0]
         mapping=[i if v==255 else v for i,v in enumerate(plan['mapping'])]
         if sorted(mapping)!=list(range(11)):
             raise ValueError('源战术双阶段对应关系无效')

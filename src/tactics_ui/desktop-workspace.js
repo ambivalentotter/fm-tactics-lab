@@ -1,5 +1,7 @@
 'use strict';
-let matchImportSide=0,matchImportBusy=false;
+let matchImportSide=0,matchImportBusy=false,matchExportAvailable=true;
+// Only the engine writes a file that the game is known to accept.
+function updateMatchExportAvailability(available){if(available!==matchExportAvailable){matchExportAvailable=available;render();}}
 const workspaceToolbarPrevious=toolbar;
 toolbar=function(){
  const base=workspaceToolbarPrevious()+'<p class="tiny muted controlled-state-note">双方全名单开赛体能／比赛状态 100% · 累积疲劳 0 · 士气 20/20 · 球队磨合 80 · 俱乐部磨合 100；比赛中状态正常变化。</p>';if(!['tactics','setpieces'].includes(view))return base;
@@ -9,7 +11,7 @@ toolbar=function(){
   const t=state.teams[s],teamLabel=singleTeam?'己方':s?'客队':'主队';
   const edit=singleTeam?'':`<button class="button small" data-edit-team="${s}">${s===side?'正在编辑':'编辑此队'}</button>`;
   const name=setpiece?t.setpieces.routines[spType].map(r=>r.name).join(' ／ '):t.tactic_name||'默认／手动设置';
-  const actions=setpiece?'<p class="tiny muted">下方编辑该球队的定位球。</p>':`<div class="team-load-actions"><button class="button" data-match-import="${s}" title="直接导入外部 .fmf 游戏战术；存档对战模式下将自动套用到当前球队真实阵容">导入${teamLabel}游戏战术 (.fmf)</button><button class="button" data-match-export="${s}" title="导出为 FM27 游戏可直接读取的 .fmf 文件（支持引擎更新时自动离线降级）">导出游戏战术 (.fmf)</button></div>`;
+  const actions=setpiece?'<p class="tiny muted">下方编辑该球队的定位球。</p>':`<div class="team-load-actions"><button class="button" data-match-import="${s}" title="直接导入外部 .fmf 游戏战术；存档对战模式下将自动套用到当前球队真实阵容">导入${teamLabel}游戏战术 (.fmf)</button><button class="button" data-match-export="${s}" title="${matchExportAvailable?'导出为 FM27 可直接读取的 .fmf 文件':'导出需要比赛引擎，请先设置游戏目录'}">导出游戏战术 (.fmf)</button></div>${matchExportAvailable?'':'<p class="tiny muted">导出需要比赛引擎，请先设置游戏目录</p>'}`;
   return `<section class="team-load-card ${s===side?'editing':''}" data-loaded-team="${s}"><div class="team-load-heading"><span class="tag">${teamLabel}</span><b>${esc(t.name)}</b>${edit}</div><small>${esc(label)}</small><strong class="loaded-tactic-name">${esc(name)}</strong>${actions}${!singleTeam&&!setpiece?boardRosterControls(s):''}${!setpiece&&state.teams[s].players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</section>`;
  });
  return base+`<div class="team-load-grid${singleTeam?' single-team':''}">${cards.join('')}</div>`;
@@ -19,7 +21,7 @@ bind=function(){workspaceBindPrevious();
  bindBoardRosterControls();bindRosterFiles();
  $$('[data-edit-team]').forEach(b=>b.onclick=()=>{side=+b.dataset.editTeam;slot=player=0;render();});
  $$('[data-match-import]').forEach(b=>{b.disabled=matchImportBusy;b.onclick=()=>{matchImportSide=+b.dataset.matchImport;$('#match-file').click();};});
- $$('[data-match-export]').forEach(b=>b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}});
+ $$('[data-match-export]').forEach(b=>{b.disabled=!matchExportAvailable;b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}};});
 };
 $('#match-file').onchange=async e=>{
  const file=e.target.files[0],target=matchImportSide;if(!file)return;
@@ -51,7 +53,7 @@ $('#match-file').onchange=async e=>{
    if(typeof drawSaveMode==='function')drawSaveMode();
   }
  }
- save();toast(`${target?'客队':'主队'}已加载比赛战术：${importedName}`);
+ save();toast(`${target?'客队':'主队'}已加载比赛战术：${importedName}${result.report?.native_roundtrip_verified===false?'。未使用比赛引擎读取此文件。':''}`);
  }catch(e){showActionError('比赛战术导入失败',file.name+' · '+e.message);}finally{matchImportBusy=false;e.target.value='';render();}
 };
 // Document leases survive navigation/reload without leaving a separate service window.

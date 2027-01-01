@@ -2,13 +2,12 @@
 import base64
 import json
 from pathlib import Path
-import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
+import source_path  # noqa: F401  (src and a place for the engine, which no test starts)
 import desktop_engine as engine
 import fm27_career_import
 from fm27_batch import BatchRunner
@@ -40,7 +39,7 @@ class ActivationFailureTests(unittest.TestCase):
             engine.require_activation(0, log)
 
     def test_reading_and_writing_a_tactic_file_say_it(self):
-        import fm27_tactics_server as app
+        from server_inputs import app
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(app, 'RUNS', Path(folder)/'runs'), patch.object(app, 'ENGINE_COMPATIBILITY', {'can_simulate': True}), \
                  patch.object(app, 'native_host', return_value=Path('host')), patch.dict('os.environ', FM27_EXPECTED_DLL_SHA256='x'), \

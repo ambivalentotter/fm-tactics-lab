@@ -28,6 +28,8 @@ def tactics_archive(plan,title):
     payload=b''.join(chunks)
     return HEADER+struct.pack('<QQB',17+len(payload),17,3)+payload+HEADER+zstd_raw(toc)
 
+# A plan has about 2 KB. Repeated blocks can claim any size in a few bytes.
+FRAME_LIMIT=1<<20
 def _zstd_frame(value,start):
     if value[start:start+4]!=ZSTD_MAGIC:raise ValueError('战术归档缺少 Zstandard 数据')
     position=start+4
@@ -46,6 +48,7 @@ def _zstd_frame(value,start):
         if position+3>len(value):raise ValueError('Zstandard 块头越过归档边界')
         header=int.from_bytes(value[position:position+3],'little');position+=3
         last=header&1;kind=header>>1&3;size=header>>3
+        if len(result)+size>FRAME_LIMIT:raise ValueError('战术归档的内容过大')
         if kind==0:
             if position+size>len(value):raise ValueError('Zstandard 原始块越过归档边界')
             if declared is not None and len(result)+size>declared:raise ValueError('Zstandard 帧内容长度与声明不符')

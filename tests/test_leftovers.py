@@ -2,14 +2,13 @@
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
+import source_path  # noqa: F401  (src and a place for the engine, which no test starts)
 import desktop_save_mode as saves
 
 KEY = '0123456789abcdef'
