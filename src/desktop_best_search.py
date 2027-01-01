@@ -14,6 +14,8 @@ different search can change how good the tactic is but never whether the claim h
       best                      {'options': [...], 'changes': [...]}: tactic to recommend;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
                                 two players who swap places are one change of two options
+      estimate                  (gain, standard error) of that tactic over the user's own, in the unit of the measure, or None:
+                                what the matches played so far say, with what such estimates have been wrong by
       noise                     spread of the measure between like matches
   describe(settings, matches)   figures for the depth display
 
@@ -34,7 +36,8 @@ learned from the matches. The recommended tactic is the one with the best cautio
 CAUTION standard errors (and PRICE for each change when more than roles is searched), so a change without support of its own is left out, and a strong
 tactic may keep all its settings. Two players who swap places in one phase are one change throughout: proposed, judged,
 paid for, removed and listed as one, with an effect of their own that all role choices for the two share. A few options may have a large effect of their own: the matches say which.
-The predicted gain of the best of many candidates is too high, so it is not reported.
+The model's own gain of the best of many candidates is too high, most of all after the first round, when its tactic
+has changes that were never played together. So the estimate is a share of it (HONEST), and its error grows with it (FAR).
 
 settings['start'] (optional) holds effects learned from earlier matches, {'role|0|Winger': [value, sd], ...}.
 They are a starting point only: the search weighs "true as given", "half true" and "worthless" by how well
@@ -60,6 +63,9 @@ CHANGED = {'cell': .35, 'player': .12, 'team': .35, None: .4}   # chance that ro
 MOVES = 3               # players moved per phase in one tactic
 CHAINS_TRIED = 8        # chains of two or three moves tried for a tactic
 ADDED = 6               # single moves tried beside those it has
+HONEST = .6             # share of the model's gain that fresh matches confirmed
+DOUBT = .2              # and how far they were off, in xG
+FAR = .5                # and as a share of the model's gain
 CAUTION_WIDE = 1.       # when more than roles is searched: more options, more chances to be fooled
 PRICE = .01             # xG each change must add, unless only roles are searched
 WIDE_LEAST = 2000       # fewest search matches when more than roles is searched (a budget of 2,500)
@@ -588,6 +594,8 @@ class learn:
         self._pieces, self._columns, self._products = {}, [{} for _ in self.parts], [{} for _ in self.parts]
         chosen = self._cautious(self._pick(self.effects))
         self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])
+        gain, error = self._gain([chosen])[0]
+        self.estimate = (unit * HONEST * gain, unit * math.hypot(HONEST * error, DOUBT, FAR * gain)) if chosen else None
 
     def _promising(self, gram, right, usual, spread):
         """Features to keep when many options would get a part of their own; None keeps all."""

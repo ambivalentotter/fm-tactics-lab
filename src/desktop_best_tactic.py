@@ -28,6 +28,9 @@ has its own 95% range. It is a second chance to be lucky: a tactic that gains no
 called better in about 3.3% of cases with two proofs, and in about 3.9% at some point if
 everything on offer is played.
 
+While the search goes on, table['best'] also holds what its matches say about the tactic found so far: 'gain', 'low'
+and 'high' over the user's own, per match, in the measure of the search. It is an estimate and proves nothing.
+
 Every decision is a pure function of the settings and the recorded matches. Rounds
 and looks only use matches assigned to them in advance, so an interrupted
 experiment resumes to exactly the same decisions.
@@ -381,8 +384,21 @@ def _finished_round(settings, matches, sizes, number, valid):
     if not valid(tuple(state.best['options'])):
         raise RuntimeError('the search proposed a tactic that is not allowed')
     following = _rows(lambda: state.rows(number + 1, sizes[number]), valid) if number < len(sizes) else []
-    return dict(best=state.best, noise=state.noise, rows=following,
+    return dict(best={**state.best, **_estimated(settings, state.estimate)}, noise=state.noise, rows=following,
                 rating=state.rating() if settings.get('rating') else None)
+
+
+def _estimated(settings, found):
+    """The search's estimate with its 95% range, or nothing where no tactic looks better than the user's own."""
+    if found is None:
+        return {}
+    gain, error = found
+    variance, freedom = error * error, 1e6
+    if settings.get('measure') == 'points':
+        uneven = sum(quality != 'even' for quality in _qualities(settings)) / len(settings['contexts'])
+        variance, freedom = points.error(variance, 0., gain, (0., 0., 1.), uneven)
+    reach = points.critical(.025, round(freedom, 1)) * math.sqrt(variance)
+    return dict(gain=gain, low=gain - reach, high=gain + reach)
 
 
 def _unusable(search):

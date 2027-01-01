@@ -16,10 +16,13 @@ tactics are almost unrelated (correlation .02 to .03), so sharing would gain not
 from math import sqrt
 from statistics import NormalDist
 
+from desktop_best_search import UNIT
+
 VERSION = 1
 SIZES = (24, 48, 96)    # matches per tactic in round 1 on offer
 SIZE = 48
 MOST = 20               # tactics in one rating, the user's own included
+USUAL = .3              # usual spread between rated tactics, in xG, until the matches show it
 LAST = 5                # tactics in the last round
 ROUNDS = 3
 SURE = .95
@@ -95,7 +98,19 @@ class learn:
         self.short = min(max([0.] + [mean[options] - mean[leader] + scale * sqrt(part[options] + part[leader])
                                      for options in everyone if options != leader]) for mean, part, scale in bounds)
         self.best = {'options': list(leader)}
+        self.estimate = self._estimate(leader, part, contexts) if leader else None
         self.played = {options: sum(len(cells[options, context]) for context in range(contexts)) for options in everyone}
+
+    def _estimate(self, leader, part, contexts):
+        """(gain, standard error) over the user's own. The highest of several averages was lucky, so the gap is shortened
+        by the share of the spread between the tactics that is luck."""
+        usual = (USUAL * UNIT[self.settings.get('measure', 'xg')]) ** 2
+        luck = self.noise ** 2 * (part[leader] + part[()]) / 2 / contexts ** 2
+        middle = sum(self.mean.values()) / len(self.mean)
+        seen = sum((value - middle) ** 2 for value in self.mean.values())
+        true = max(usual / 4, (seen + 4 * (usual + luck)) / (len(self.mean) + 3) - luck)
+        share = true / (true + luck)
+        return share * (self.mean[leader] - self.mean[()]), sqrt(2 * share * luck)
 
     def rows(self, number, size):
         return _set_ups(self.settings, self.left)

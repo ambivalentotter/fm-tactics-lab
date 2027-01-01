@@ -56,6 +56,9 @@ assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(html,/the report$/);
 assert.match(text(html),/T1 已完成 2,500 \/ 2,500 \+0\.10 \+0\.31 \+0\.21 \+0\.08 ～ \+0\.34 4 显示在下方 保存新战术/);
 assert.match(text(card({searches:[row('2',{status:'running',step:'search',completed:900,open_total:true}),row('3',{open_total:true})]})),/T2 正在搜索 900 \/ 最多 2,500 .*T3 已完成 2,500 \/ 2,500/);
 assert.match(text(html),/T2 正在搜索 900 \/ 2,500 打开 T3 等待中/);assert.doesNotMatch(html,/data-series-resume/);
+// Before the proof has figures: what the search estimates, and that it is not proven.
+assert.match(text(card({searches:[row('1',{status:'running',step:'search',changes:3,estimate:{gain:.12,low:-.1,high:.34,measure:'points'}})]})),/— — \+0\.12 -0\.10 ～ \+0\.34 搜索估计，尚未证实 3 /);
+assert.match(text(card({searches:[row('1',{status:'paused',step:'search',changes:3,estimate:{gain:.12,low:-.1,high:.34,measure:'xg'}})]})),/\+0\.12 净 xG -0\.10/);
 // Points won that contradict the estimate are named; a gain of an earlier version, in xG, is not shown as points.
 assert.match(text(card({searches:[row('1',{result:{...result,won:{...result.won,against:true}}})]})),/\+0\.34 与实得积分相悖/);
 assert.match(text(card({searches:[row('1',{result:{...result,won:undefined}})]})),/\+0\.10 \+0\.31 — /);

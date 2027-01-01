@@ -30,6 +30,15 @@ function bestOpponents(blocks,contexts){
  }
  return [...rows.values()];
 }
+// What the matches of the search say about its best tactic so far. Shown until the proof has figures.
+function bestEstimate(best,settings,running){
+ const note='<p class="tiny muted">这是搜索的估计，尚未证实。</p>';
+ if(!best)return running?'<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">第一轮搜索结束后才有估计。</p>':'';
+ if(!best.options.length)return '<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">目前没有看起来更好的战术。</p>';
+ if(best.gain==null)return '';
+ const figures=`${bestSigned(best.gain)}（95% 区间 ${bestSigned(best.low)} ～ ${bestSigned(best.high)}）`;
+ return `<p class="best-verdict unclear best-estimate">${settings.measure==='points'?`目前最佳战术与原战术相比，每场估计积分 ${figures}`:`目前最佳战术与原战术相比，每场净 xG ${figures}`}</p>${note}`;
+}
 function bestReport(job){
  const head=text=>`<section class="card match-statistics tactical-lab-results best-tactic-results"><div class="card-head"><div><h3>${tacticalLabNames.best}</h3>${text?`<div class="subtitle">${text}</div>`:''}</div></div><div class="card-body">`;
  const earlier=job.earlier_version,shown=job.tactical_report?.best&&job.tactical_screen?.plan?.rounds&&job.tactical_screen.options;
@@ -49,7 +58,6 @@ function bestReport(job){
  const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
  const firstLine=again&&first.won?`<p class="tiny muted">第一次验证没有得出结论：估计积分差 ${bestSigned(first.gain)}（95% 区间 ${bestSigned(first.low)} ～ ${bestSigned(first.high)}），各 ${bestCount(first.matches.own)} 场。只有追加的验证决定结果，两次验证不合并。</p>`:'';
  let verdict='';
- // The search's own figures are never shown: only the proof measures a gain.
  // Nothing found: no figures, only the offer to search further.
  if(none)verdict=`<p class="best-verdict unclear">这次搜索没有找到更好的战术。这并不说明原战术已经最好。</p>
  <p>没有进行验证比赛，因此没有测得提升的数值。</p>
@@ -72,6 +80,7 @@ function bestReport(job){
    +early+(done&&proof.earlier==='better'&&proof.verdict!=='better'?'<p>较早的一次检查曾证实它更好；完整的验证没有证实。</p>':'')+(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
    +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
  }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
+ if(!measured&&!done&&!again)verdict=bestEstimate(best,settings,running)+verdict;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
  // A tactic that was not proven better can still be exported, but is not put forward.
  const tried=measured&&proof.verdict!=='better'&&!running&&!live;

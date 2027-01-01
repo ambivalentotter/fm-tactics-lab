@@ -262,14 +262,21 @@ class Flow(unittest.TestCase):
         s['own'], other['own'] = dict(mentality=3), dict(mentality=4)
         self.assertNotEqual(best.design_digest(s), best.design_digest(other))
 
-    def test_the_search_saves_what_it_found_and_no_gain(self):
-        for s, effects, found in ((make(), EFFECTS, {'options', 'changes'}), (rated(), [.9, .2, .1, .0], {'options'})):
+    def test_the_search_saves_what_it_found_and_its_estimate(self):
+        figures = {'gain', 'low', 'high'}
+        for s, effects, found in ((make(), EFFECTS, {'options', 'changes'}), (rated(), [.9, .2, .1, .0], {'options'}),
+                                  ({**make(), 'measure': 'points'}, EFFECTS, {'options', 'changes'})):
             with self.subTest(settings=s['plan']['rounds']):
                 _, tables = finish(s, effects)
                 steps = [row for table in tables for row in table['history']]
                 self.assertTrue(steps)
-                self.assertEqual({frozenset(table['best']) for table in tables if table['best']}, {frozenset(found)})
-                self.assertEqual({frozenset(row) for row in steps}, {frozenset({'round', 'matches', *found})})
+                # None before the first round has ended, then one after each round, of the tactic it found.
+                self.assertIsNone(tables[0]['best'])
+                for best_, known in [(table['best'], found) for table in tables if table['best']] + [(row, {'round', 'matches', *found}) for row in steps]:
+                    self.assertEqual(set(best_), known | figures if best_['options'] else known)
+                    if best_['options']:
+                        self.assertLess(best_['low'], best_['gain'])
+                        self.assertLess(best_['gain'], best_['high'])
 
     def test_labels_stay_short(self):
         # about the whole game: 22 cells, 110 player instructions, 25 team instructions

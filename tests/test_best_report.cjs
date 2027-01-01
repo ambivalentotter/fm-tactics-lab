@@ -50,23 +50,34 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Step 1 of 2 · Search · Round 1 of 6/);
  assert.match(view.text,/2 changes to search · at most 5,000 matches: 4,040 to search, up to 960 to prove/);
  assert.doesNotMatch(view.html,/data-best-save|data-best-stop/);
- // Search: the changes so far and no figure of a gain.
+ assert.match(view.text,/Best tactic so far against yours: —\nThe estimate comes after the first round of the search\./);
+ // Search: the changes so far and what its matches say about them, marked as an estimate. In points where the search learns from points.
+ settings.measure='points';
+ for(const status of ['running','paused','cancelled']){
+  view=show(status,{stage:'search',round:3,rounds:6,best,history:[{round:1,matches:2000,options:[0]}],proof:null});
+  assert.match(view.text,/Best tactic so far against yours: \+0\.41 estimated points per match \(95% range \+0\.10 to \+0\.72\)\nSearch estimate, not yet proven\./);assert.doesNotMatch(view.text,/redict/);
+ }
+ delete settings.measure;
+ // Nothing better so far, and a proof that has no figures yet or already has them.
+ assert.match(show('running',{stage:'search',round:3,rounds:6,best:{options:[]},history:[],proof:null}).text,/Best tactic so far against yours: —\nNo tactic looks better than yours so far\./);
+ assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)}).text,/Search estimate, not yet proven/);
+ assert.doesNotMatch(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Search estimate|\+0\.41/);
  view=show('running',{stage:'search',round:3,rounds:6,best,history:[{round:1,matches:2000,gain:.3,low:-.04,high:.6,options:[0]}],proof:null});
- assert.doesNotMatch(view.text,/95%|redict|estimate|[+-]\d\.\d/);
+ assert.match(view.text,/\+0\.41 xG difference per match \(95% range/);
  assert.match(view.text,/Changes in the best tactic so far \(2\)/);assert.match(view.html,/<td>1<\/td><td>2,000<\/td><td>1<\/td>/);
  assert.match(view.text,/\nExport this tactic\n/);assert.doesNotMatch(view.text,/Save the new tactic/);
  assert.match(view.text,/Tested together, not one by one\./);
  assert.match(view.html,/data-best-save="j1"/);
- assert.doesNotMatch(view.html,/data-best-stop|best-verdict/);
+ assert.doesNotMatch(view.html,/data-best-stop/);
  assert.doesNotMatch(view.text,/support|chance/i);
  // Stopped during the search: nothing was measured, and the page says so.
  view=show('cancelled',{stage:'search',round:3,rounds:6,best,history:[],proof:null});
- assert.match(view.text,/Stopped before the check matches gave a result, so no gain was measured\./);assert.doesNotMatch(view.text,/estimate|[+-]\d\.\d/);
+ assert.match(view.text,/Stopped before the check matches gave a result, so no gain was measured\./);assert.match(view.text,/Search estimate, not yet proven/);
  // Proof before its first check: playing, nothing measured.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)});
  assert.match(view.text,/Step 2 of 2 · Proof · Check 1 of 4/);
  assert.match(view.text,/Now playing fresh matches: new tactic against yours\./);
- assert.doesNotMatch(view.html,/data-best-stop|best-verdict/);
+ assert.doesNotMatch(view.html,/data-best-stop/);
  // After a check the range is shown and the run may be stopped with it.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)});
  assert.match(view.text,/The new tactic is ahead so far on estimated points:\nabout \+0\.35 per match \(95% range \+0\.05 to \+0\.65\)\n/);
@@ -257,10 +268,10 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   assert.equal(english('最多只有 800 场搜索比赛可用（共 2000 场），无法继续搜索：1200 场没有进球、射门或射正数据。'),
    'The search cannot go on. At most 800 of its 2000 matches can be used: 1200 have no goals, shots or shots on target.');
  }
- // Experiments up to version 17 also saved the search's estimate: they read the same with it and without.
+ // A proven result reads the same with the search's estimate and without.
  {
   const step={round:1,matches:2000,options:[0]},old={gain:.3,low:-.04,high:.6},found={options:[0,1]};
-  for(const rest of [{stage:'search',round:3,proof:null},{stage:'done',round:6,proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}}])
+  for(const rest of [{stage:'done',round:6,proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}}])
    assert.equal(show('complete',{rounds:6,...rest,best:{...found,...old},history:[{...step,...old}]}).html,show('complete',{rounds:6,...rest,best:found,history:[step]}).html);
  }
  // The other labs keep their own report.
