@@ -65,7 +65,7 @@ RUNS.mkdir(parents=True,exist_ok=True)
 NATIVE = ROOT / 'fm27_native'
 import desktop_engine
 ENGINE_COMPATIBILITY = desktop_engine.initialize(ROOT)
-ENGINE_DLL_SHA256 = ENGINE_COMPATIBILITY['actual_dll_sha256']
+ENGINE_DLL_SHA256 = ENGINE_COMPATIBILITY.get('actual_dll_sha256')
 EXECUTION_EXPERIMENT_DLLS = {
     '252ff8fb5b7a4a5a5464db6ba632e309eef9b6e65ffa992ae20575a189e66c6a',
     '8c6971ce0b1c8afe6529ea3f46205a5175aea988a97d7421a980da42e23fe340',
@@ -124,6 +124,20 @@ def apply_engine_policy(status):
 
 SHIPPED_RULES={key:CATALOG[key]for key in ('pi_policies','role_eligibility_context')}
 apply_engine_policy(ENGINE_COMPATIBILITY)
+def use_engine(status):
+    """From now on this is the state of the engine. Under LOCK."""
+    global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
+    ENGINE_COMPATIBILITY=status
+    ENGINE_DLL_SHA256=status.get('actual_dll_sha256')
+    apply_engine_policy(status)
+def follow_engine_check():
+    """Takes the result of a check over that was still running when it was asked for."""
+    def follow():
+        status=desktop_engine.settled()
+        with LOCK:use_engine(status)
+    if ENGINE_COMPATIBILITY.get('reason')!='checking'or not desktop_engine.CHECK:return
+    thread=threading.Thread(target=follow,name='fm27-engine-check-follow',daemon=True);thread.start()
+    return thread
 def unpack_oi(value):
     return {'press':value&7,'mark':(value>>3)&7,'tackle':(value>>8)&7,'foot':(value>>11)&7,'personal':bool(value&0x80000)}
 def pack_oi(row):
@@ -836,7 +850,7 @@ def write_native_fmf(directory,scenario,side,title):
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
-        try:result=subprocess.run([str(native_host()),'--scenario-file',str(config),'--output',str(log)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+        try:result=subprocess.run([str(native_host()),'--scenario-file',str(config),'--output',str(log)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版战术写入超时，未生成导出文件')
     if result.returncode or not plan.is_file():
         desktop_engine.require_activation(result.returncode,log)
@@ -860,7 +874,7 @@ def read_native_fmf(directory,**options):
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
-        try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+        try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
     return result,output
 
@@ -2551,7 +2565,6 @@ class TacticsApi:
                 with IMPORT_LOCK,LOCK:return self.send(remove_leftovers())
             if path=='/api/tactic-list':return self.send(save_tactic_list(data))
             if path=='/api/engine/select':
-                global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
                 selected=data.get('path')
                 if not isinstance(selected,str) or not selected.strip():raise ValueError('请填写游戏安装目录')
                 selected=str(Path(selected.strip()).resolve())
@@ -2560,9 +2573,7 @@ class TacticsApi:
                     if SAVE_LIBRARY.active:raise ValueError('存档／历史输入解析中不能更换引擎')
                     try:POOL.require_idle('更换游戏目录')
                     except ValueError as error:return self.send({'error':str(error)},409)
-                    ENGINE_COMPATIBILITY=desktop_engine.initialize(ROOT, selected)
-                    ENGINE_DLL_SHA256=ENGINE_COMPATIBILITY['actual_dll_sha256']
-                    apply_engine_policy(ENGINE_COMPATIBILITY)
+                    use_engine(desktop_engine.initialize(ROOT, selected));follow_engine_check()
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
@@ -2996,4 +3007,5 @@ def main():
                 job['_cancel']=job.get('_cancel')or(True if resume_refusal(job)else 'pause')
                 if job.get('_runner'):job['_runner'].cancel()
         server.server_close()
+follow_engine_check()
 if __name__=='__main__':main()
