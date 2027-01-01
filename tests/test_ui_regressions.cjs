@@ -75,6 +75,16 @@ test('result overview identifies both tactic snapshots and compares B with a com
  assert.equal(c.historyBaseline(now,c.history,false),null);
  assert.match(c.resultDelta(.1,.2,2,'',false,false),/neutral/);
 });
+test('the experiment history gives the same progress as the page of the experiment',()=>{
+ let shown;const button={set onclick(_){}};
+ const dialog={set innerHTML(html){shown=html;},querySelectorAll:()=>[],querySelector:()=>button,append(){},showModal(){}};
+ const job={id:'a',name:'Lab',status:'cancelled',completed:8,total:218780,projected:9537,created:1,tactical_screen:{automatic:7}};
+ const c=context({selectedJob:job,history:[job,{id:'b',name:'Run',completed:1200,total:1500,created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],resultFilterBind(){},
+  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
+ vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
+ c.openExperimentPicker(false);
+ assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
+});
 test('win rate comments use the completed current tactic and strict band boundaries',()=>{
  const c=context({});
  vm.runInContext(fragment('experiment-results.js','function completedMatchResult','function historyBaseline'),c);
