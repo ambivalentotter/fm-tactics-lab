@@ -81,6 +81,11 @@ def finish(s, effects, runs=(), valid=None):
         runs += play(s, table['needs'], effects)
 
 
+def best_index(s, run):
+    """Place of a search match in the plan."""
+    return (run['seed'] - s['seed_start']) * pow(s['seed_step'], -1, best.SEEDS) % best.SEEDS
+
+
 EFFECTS = [.4, -.3, -.2, .5, .0, -.4, .1, .0, .45, -.1]
 
 
@@ -212,11 +217,11 @@ class Flow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 best.split_runs(self.s, self.runs + [twice])
             self.assertEqual(best.split_runs(self.s, self.runs + [self.runs[place]]), best.split_runs(self.s, self.runs))
-        # The proof also rests on goals and shots.
+        # The proof also rests on goals and shots: a match without them is known, but has no value.
         for spoil in (lambda run: run.pop('result'), lambda run: run['result'].update(score=[1]),
                       lambda run: run['statistics']['teams'][1].pop('shots'), lambda run: run['statistics']['teams'][0].update(shots_on_target=None)):
-            with self.assertRaises(ValueError):
-                best.split_runs(self.s, self.changed(-1, spoil))
+            proof = best.split_runs(self.s, self.changed(-1, spoil))[1]
+            self.assertEqual((len(proof), list(proof.values()).count(None)), (len(best.split_runs(self.s, self.runs)[1]), 1))
         label = next(r['variant'] for r in self.runs if r['variant'][1:3] == self.runs[5]['variant'][1:3]
                      and r['variant'] != self.runs[5]['variant'] and r['variant'][0] == 'S')
         with self.assertRaises(ValueError):
@@ -313,12 +318,76 @@ class Flow(unittest.TestCase):
                 weaker = {**s, 'contexts': [{**context, 'matchup': 'underdog'} for context in s['contexts']]}
                 self.assertEqual(best.split_runs(weaker, [run])[0][0][2], .75 * value)
                 for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
-                    self.assertRaises(ValueError, best.split_runs, s, [{**run, 'result': broken}])
+                    self.assertIsNone(best.split_runs(s, [{**run, 'result': broken}])[0][0][2])
                 del teams[side]['shots']
-                self.assertRaises(ValueError, best.split_runs, s, [run])
+                self.assertIsNone(best.split_runs(s, [run])[0][0][2])
             else:
                 self.assertAlmostEqual(value, 1.2)
         self.assertEqual(len({best.design_digest(s) for s in (self.s, {**self.s, 'measure': 'points'})}), 2)
+
+    def lacking(self, runs, gone):
+        """The search matches as they look with goals and shots, those in ``gone`` (numbers in playing order) without some of them."""
+        found = []
+        for number, run in enumerate(runs):
+            teams = [dict(xg=max(0., team['xg']), shots=12, shots_on_target=4) for team in run['statistics']['teams']]
+            run = {**run, 'statistics': {'teams': teams}, 'result': {'score': [1, 1]}}
+            if number in gone:
+                which = number % 3
+                if which == 2:
+                    run['result'] = {'score': [None, 1]}
+                else:
+                    teams[number % 2].pop(('shots', 'shots_on_target')[which])
+            found.append(run)
+        return found
+
+    def test_a_match_without_goals_or_shots_is_left_out_of_a_search_by_points(self):
+        s, runs, gone = make(key='gone'), [], {3, 4, 5, 200, 300, 390}
+        s['measure'] = 'points'
+        while True:
+            table = best.evaluate(s, *best.split_runs(s, runs))
+            if table['stage'] != 'search':
+                break
+            begun = len(runs)
+            self.assertEqual(table['unusable'], len([number for number in gone if number < begun]))
+            runs += self.lacking(play(s, table['needs'], EFFECTS), {number - begun for number in gone if number >= begun})
+            # Played is played: none of them is asked for again.
+            self.assertFalse({(run['variant'], run['seed']) for run in runs}
+                             & set(best.evaluate(s, *best.split_runs(s, runs))['needs']))
+        search, _ = best.split_runs(s, runs)
+        self.assertEqual((table['unusable'], table['matches'], len(runs)), (6, s['plan']['search'], s['plan']['search']))
+        self.assertEqual({number for number, (_, _, value) in search.items() if value is None}, {best_index(s, runs[i]) for i in gone})
+        # What is learned is what the other matches say.
+        rules, matches, size = best._rules(s, None), [search[i] for i in range(len(search))], s['plan']['rounds']
+        whole = desktop_best_search.learn(s, matches, size, rules)
+        part = desktop_best_search.learn(s, [match for match in matches if match[2] is not None], size, rules)
+        self.assertEqual((whole.effects, whole.noise, whole.best), (part.effects, part.noise, part.best))
+
+    def test_a_search_by_points_ends_when_most_matches_are_unusable(self):
+        s = make(key='few')
+        s['measure'], size = 'points', s['plan']['rounds'][0]
+        first = play(s, best.evaluate(s, {}, {})['needs'], EFFECTS)
+        half = self.lacking(first, set(range(size // 2)))
+        self.assertEqual(best.evaluate(s, *best.split_runs(s, half))['round'], 2)
+        most = self.lacking(first, set(range(size // 2 + 1)))
+        with self.assertRaisesRegex(ValueError, f'{size - size // 2 - 1} .*{size} '):
+            best.evaluate(s, *best.split_runs(s, most))
+        # Known before the round is complete: the rest of it could not change that.
+        with self.assertRaisesRegex(ValueError, '场'):
+            best.evaluate(s, *best.split_runs(s, most[:-1]))
+
+    def test_a_match_without_xg_still_ends_a_search_by_points(self):
+        s = make(key='noxg')
+        s['measure'] = 'points'
+        run = self.lacking(play(s, best.evaluate(s, {}, {})['needs'][:1], EFFECTS), ())[0]
+        run['statistics']['teams'][0]['xg'] = None
+        self.assertRaises(ValueError, best.split_runs, s, [run])
+
+    def test_a_rating_by_points_leaves_unusable_matches_out(self):
+        s = rated()
+        s['measure'] = 'points'
+        runs = self.lacking(play(s, best.evaluate(s, {}, {})['needs'], [.9, .2, .1, .0]), {7, 30})
+        table = best.evaluate(s, *best.split_runs(s, runs))
+        self.assertEqual((table['round'], table['unusable']), (2, 2))
 
     def test_design_digest(self):
         self.assertEqual(best.design_digest(self.s), best.design_digest(json.loads(json.dumps(self.s, sort_keys=True))))
@@ -709,6 +778,40 @@ class EndsByItself(unittest.TestCase):
         del kept[(0,), 3, size - 1]
         result, needs = best._proof(self.s, (0,), kept)
         self.assertEqual((result['look'], result['early'], len(needs)), (1, None, 1))
+
+    def test_a_proof_match_without_goals_or_shots_is_left_out_with_its_pair(self):
+        values, lacking = measured(self.s, (.05, .3, .3, .3)), {((0,), 1, 3), ((), 2, 30), ((), 1, 40), ((0,), 1, 40)}
+        part = {key: None if key in lacking else value for key, value in values.items()}
+        result, needs = best._proof(self.s, (0,), part)
+        # The first look has 99 matches of each left, too few to decide anything. None is played again.
+        self.assertEqual((result['look'], result['early'], result['verdict'], needs), (2, 'clear', 'better', []))
+        self.assertEqual((result['matches'], result['unusable']), (dict(own=197, new=197), 6))
+        self.assertEqual([block['matches'] for block in result['blocks']], [100, 96, 98, 100])
+        # Only the pairs left out are missing: whatever the other half of a pair says does not count.
+        strange = {key: (9.,) * 4 if value is not None and (((), *key[1:]) in lacking or ((0,), *key[1:]) in lacking) else value
+                   for key, value in part.items()}
+        self.assertEqual(best._proof(self.s, (0,), strange)[0], result)
+        self.assertEqual(best._proof(self.s, (0,), values)[0]['unusable'], 0)
+        # A look that decides nothing asks for the matches of the next.
+        begun = {key: value for key, value in part.items() if key[2] < 25}
+        result, needs = best._proof(self.s, (0,), begun)
+        self.assertEqual((result['look'], len(needs)), (0, 200))
+        # With fewer than 100 usable matches of each there is no result at all.
+        few = {key: value if key[2] < 24 else None for key, value in values.items()}
+        with self.assertRaisesRegex(ValueError, '100 场'):
+            best._proof(self.s, (0,), few)
+
+    def test_such_a_match_does_not_end_the_experiment(self):
+        s, runs = self.s, []
+        while (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            new = play(s, table['needs'], EFFECTS)
+            if table['stage'] == 'proof':
+                new[5]['result'] = {'score': [None, 1]}
+                del new[9]['statistics']['teams'][0]['shots']
+            runs += new
+        self.assertGreater(table['proof']['unusable'], 0)
+        self.assertEqual(table['proof']['matches']['own'], table['proof']['matches']['new'])
+        self.assertEqual((table['matches'], best.report(s, table)['verdict']), (len(runs), 'better'))
 
     def test_the_whole_experiment_ends_early_and_can_be_paused_anywhere(self):
         s = self.s

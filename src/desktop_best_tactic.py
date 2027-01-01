@@ -3,7 +3,8 @@
 Stage 1 (search) makes no claims. How it searches is up to desktop_best_search.
 
 The search learns from one figure per match, settings['measure']: 'points' is the calm score of
-desktop_points, 'xg' (also when nothing is set) the xG difference.
+desktop_points, 'xg' (also when nothing is set) the xG difference. A match without goals, shots or
+shots on target has no calm score: it is left out of the learning, counted, and not played again.
 
 With settings['rating'] stage 1 is a rating of several whole tactics instead
 (desktop_best_rating), and everything after it is the same.
@@ -55,6 +56,7 @@ RATING_PROOF = 960      # proof matches after a rating
 SMALL = .05             # a proven gain whose range begins below this may be small, in points
 AGAIN_MATCHES = 2400    # the second proof's size, or the first proof's if that is larger
 SEEDS = 1 << 32
+USABLE = .5             # least share of the search matches that must have the measure; with fewer the search ends
 ADDITIONS = ('search', 'proof', 'rest', 'again_rest')  # what may be in settings['more'], see offer()
 
 
@@ -273,7 +275,7 @@ def _value(run, side):
 
 
 def _judged(run, side):
-    """(xG difference, points, goal score, calm score) of one match for the user's side."""
+    """(xG difference, points, goal score, calm score) of one match for the user's side. None without goals or shots."""
     net = _value(run, side)
     try:
         ours, theirs = run['statistics']['teams'][side], run['statistics']['teams'][1 - side]
@@ -283,19 +285,21 @@ def _judged(run, side):
     except (KeyError, IndexError, TypeError, ValueError):
         figures = [math.nan]
     if not all(math.isfinite(value) and value >= 0 for value in figures):
-        raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid goals or shots')
+        return None
     return net, *points.measures(*figures)
 
 
 def _calm_score(run, context):
     """Calm score of one match for the user's side: points, with the least luck in them. Less between unequal teams."""
-    return points.QUALITY[context.get('matchup') or 'even'] * _judged(run, context['side'])[3]
+    found = _judged(run, context['side'])
+    return None if found is None else points.QUALITY[context.get('matchup') or 'even'] * found[3]
 
 
 def split_runs(settings, runs):
     """Recorded matches as search {index: (options, context, value)} and
     proof {(options, context, number): what _judged() says}, for the user's side.
-    In the search the value is the measure chosen for it.
+    In the search the value is the measure chosen for it. A match without the figures this needs
+    has the value None: it is played, but nothing can be learned from it.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
@@ -381,6 +385,10 @@ def _finished_round(settings, matches, sizes, number, valid):
                 rating=state.rating() if settings.get('rating') else None)
 
 
+def _unusable(search):
+    return sum(value is None for _, _, value in search.values())
+
+
 def replay_search(settings, search, rule=None):
     """Replay every round: the finished rounds, and what the current one still needs."""
     layout, planned_search = _layout(settings), settings['plan']['search']
@@ -397,6 +405,10 @@ def replay_search(settings, search, rule=None):
         for i in planned:
             if i in search and search[i][:2] != tuple(rows[(i - offset) % len(rows)]):
                 raise ValueError(f'search match {i} was played with another tactic than planned')
+        lacking = sum(i in search and search[i][2] is None for i in range(offset + size))
+        if offset + size - lacking < USABLE * (offset + size):
+            # The best that is still possible, so this can be said before the round is complete.
+            raise ValueError(f'最多只有 {offset + size - lacking} 场搜索比赛可用（共 {offset + size} 场），无法继续搜索：{lacking} 场没有进球、射门或射正数据。')
         missing = [i for i in planned if i not in search]
         if missing:
             if any(i >= offset + size for i in search):
@@ -420,27 +432,35 @@ def replay_search(settings, search, rule=None):
 # Proof -------------------------------------------------------------------------
 
 def proof_look(settings, options, proof, look, again=False):
-    """Result after this look, from exactly the matches planned for it.
+    """Result after this look, from exactly the matches planned for it, or None where too few of them can be used.
+
+    A match without goals or shots is left out together with the other tactic's match on the same seed, so both
+    sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
 
     ``again``: a look of the second proof, which uses none of the first one's matches.
     gain, low and high are the estimated points gap; own, new and the blocks are xG differences.
     """
     plan = settings['plan']['again'] if again else settings['plan']
     begin, count, contexts = settings['plan']['per_block'] if again else 0, plan['checks'][look - 1], len(settings['contexts'])
-    rows = [[[proof[tactic, context, begin + number] for number in range(count)] for context in range(contexts)]
-            for tactic in ((), options)]
+    usable = [[number for number in range(begin, begin + count) if None not in (proof[(), context, number], proof[options, context, number])]
+              for context in range(contexts)]
+    rows = [[[proof[tactic, context, number] for number in usable[context]] for context in range(contexts)] for tactic in ((), options)]
     first, second = ({(context, None, quality): points.summary([row[1:] for row in block], quality)
                       for context, (block, quality) in enumerate(zip(blocks, _qualities(settings)))} for blocks in rows)
-    gain, low, high = points.of_pair(first, second, plan['chances'][look - 1])
+    estimate = points.of_pair(first, second, plan['chances'][look - 1]) if all(usable) else None
+    if estimate is None:
+        return None
+    (gain, low, high), each = estimate, sum(map(len, usable))
+
     def average(blocks, figure):
         return math.fsum(row[figure] for block in blocks for row in block) / sum(map(len, blocks))
     blocks = []
     for context in range(contexts):
         own, new = (average([side[context]], 0) for side in rows)
-        blocks.append(dict(context=context, own=own, new=new, gain=new - own, matches=2 * count))
+        blocks.append(dict(context=context, own=own, new=new, gain=new - own, matches=2 * len(usable[context])))
     verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'
     return dict(look=look, looks=len(plan['checks']), total=_proof_matches(settings, plan),
-                matches=dict(own=count * contexts, new=count * contexts), gain=gain,
+                matches=dict(own=each, new=each), unusable=2 * (count * contexts - each), gain=gain,
                 low=low, high=high, own=average(rows[0], 0), new=average(rows[1], 0),
                 won=dict(own=average(rows[0], 1), new=average(rows[1], 1),
                          against=verdict != 'unclear' and points.contradicted(first, second)),
@@ -476,7 +496,7 @@ def _proof(settings, options, proof, again=False):
     plan, contexts = settings['plan'], len(settings['contexts'])
     start, begin, checks = ((_layout(settings)['again'], plan['per_block'], plan['again']['checks']) if again else
                             (plan['search'], 0, plan['checks']))
-    result = dict(look=0, looks=len(checks), total=2 * contexts * checks[-1], matches=dict(own=0, new=0), gain=None, low=None, high=None,
+    result = dict(look=0, looks=len(checks), total=2 * contexts * checks[-1], matches=dict(own=0, new=0), unusable=0, gain=None, low=None, high=None,
                   own=None, new=None, won=None, blocks=[], verdict='unclear', early=None, earlier=None)
     earlier = None
     labels = {(tactic, context): _label(settings, 'T', tactic, context)
@@ -487,7 +507,12 @@ def _proof(settings, options, proof, again=False):
                  for tactic in ((), options) if (tactic, context, begin + number) not in proof]
         if needs:
             return result, needs
-        result = proof_look(settings, options, proof, look, again)
+        found = proof_look(settings, options, proof, look, again)
+        if found is None:
+            if look < len(checks):
+                continue        # nothing is decided at this look
+            raise ValueError('验证无法得出结果：每套战术至少需要 100 场有进球、射门和射正数据的比赛。')
+        result = found
         reason = _ends(result)
         if reason and _whole(settings, again):
             earlier, reason = earlier or result['verdict'], None
@@ -506,6 +531,7 @@ def evaluate(settings, search, proof, valid=None):
     the experiment only. No match is ever requested for a tactic it refuses. Pass the same function object
     throughout a run: slow steps are remembered per function.
 
+    ``unusable`` counts the search matches that were left out, which are part of ``matches``; a proof has its own count.
     ``total`` counts every match of the plan; with ``open_total`` the proof may still end before that.
     """
     plan, layout = settings['plan'], _layout(settings)
@@ -513,7 +539,7 @@ def evaluate(settings, search, proof, valid=None):
     progress = replay_search(settings, search, valid)
     last = progress['last']
     table = dict(stage='search', needs=progress['needs'], round=progress['round'], rounds=len(layout['rounds']),
-                 matches=len(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
+                 matches=len(search), unusable=_unusable(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
                  noise=None, proof=None, again=None, rating=None, open_total=True)
     if last:
         table.update(best=copy.deepcopy(last['best']), noise=last['noise'],

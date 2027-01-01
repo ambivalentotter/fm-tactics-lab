@@ -8,7 +8,8 @@ different search can change how good the tactic is but never whether the claim h
   first_rows(settings, size, valid)   match set-ups [(options, context), ...] of round 1; match i of the
                                 round plays set-up i modulo their number
   learn(settings, matches, sizes, valid)   state after the finished rounds; ``matches`` is [(options, context, value), ...]
-                                in playing order, ``sizes`` the sizes of those rounds. The state has
+                                in playing order, ``sizes`` the sizes of those rounds. A match whose value is None is not used.
+                                The state has
       rows(number, size)        set-ups of round ``number`` (2, 3, ...)
       best                      {'options': [...], 'changes': [...]}: tactic to recommend;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
@@ -493,6 +494,7 @@ class learn:
 
     def __init__(self, settings, matches, sizes, valid):
         self.settings, self.valid, self.number = settings, valid, len(sizes)
+        matches = [match for match in matches if match[2] is not None]
         self.space = space = _Space(settings)
         self.blocks = blocks = len(settings['contexts'])
         self.pairs = space.pairs(valid)
