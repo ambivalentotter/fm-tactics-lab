@@ -65,7 +65,7 @@ const same={...done,id:'later'};c.tacticalReport({...job('search','running'),id:
 const difference=(reference,tactic)=>{c.compareView(done).reference=String(reference);return plain(c.compareModel(done)).rows.find(row=>row.id===String(tactic)).difference;};
 assert.ok(Math.abs(difference(0,1).value-.7)<1e-9);assert.ok(Math.abs(difference(1,0).value+.7)<1e-9);assert.equal(difference(1,1),null);
 c.compareView(done).reference='';c.compareView(done).open.add('1');html=c.tacticalReport(done);
-assert.match(html,/实力相当/);assert.match(html,/>在主场</);
+assert.match(html,/实力相当/);assert.doesNotMatch(html,/在主场|主客场/);
 // The grid: a tactic against itself is named as such, and a cell without matches is a dash.
 assert.match(html,/title="同一套战术">0\.00/);assert.match(html,/<td>—<\/td>/);assert.match(html,/95% 区间 \+0\.40 ～ \+0\.80 · 40 场/);
 const csv=c.compareCsv(done).split('\r\n');
@@ -104,7 +104,7 @@ c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
  const whole=job();whole.id='whole';whole.tactical_report.tactics.forEach((row,index)=>{row.figures[0]=120;row.estimate=[-.3,0,-.1][index];});
  const reason=/按此筛选每套不足 100 场：改为显示净 xG 差。/,rests=/结论按全部比赛得出，不随筛选改变。/;
  let shown=text(c.tacticalReport(whole));assert.doesNotMatch(shown,reason);assert.doesNotMatch(shown,rests);
- Object.assign(c.compareView(whole),{filter:{quality:'even',venue:''},part:{filter:{quality:'even',venue:''},table:job().tactical_report}});
+ Object.assign(c.compareView(whole),{filter:{quality:'even'},part:{filter:{quality:'even'},table:job().tactical_report}});
  shown=text(c.tacticalReport(whole));assert.match(shown,reason);assert.match(shown,rests);assert.match(shown,/Press 估计积分最高。/);
 }
 // The line under the tables gives the matches played: the plan at first, then what each tactic has, with both ends.

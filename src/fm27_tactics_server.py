@@ -1685,29 +1685,28 @@ def held_runs(job):
     """The matches in memory, for tables and look-ups that need no evidence."""
     return job['runs'] if 'runs' in job else job['_page_runs']
 
-def asked_split(path):
-    """(team quality, venue) a results page asks for; None for all."""
-    query=parse_qs(urlparse(path).query)
-    return [(query.get(name) or [None])[0] for name in ('quality','venue')]
+def asked_quality(path):
+    """The team quality a results page asks for; None for all."""
+    return (parse_qs(urlparse(path).query).get('quality') or [None])[0]
 
-def comparison_split(job,quality,venue):
-    """The tables of a comparison from its matches at one team quality and venue. Not under LOCK."""
+def comparison_split(job,quality):
+    """The tables of a comparison from its matches at one team quality. Not under LOCK."""
     with LOCK:settings,table=job['tactical_screen'],job['tactical_report']
     def runs():
         load_page_runs(job)
         with LOCK:return list(held_runs(job))
-    return compare_mode.split(settings,runs,table,quality,venue)
+    return compare_mode.split(settings,runs,table,quality)
 
 ANALYTICS_LOCK=threading.Lock()
-def job_analytics(job,quality=None,venue=None):
+def job_analytics(job,quality=None):
     """The detailed analysis, worked out when it is asked for and kept until the experiment changes. Not under LOCK."""
     with ANALYTICS_LOCK:
         load_page_runs(job)
         with LOCK:
-            key=(job['completed'],job['status'],quality,venue);kept=job.get('_analytics')
+            key=(job['completed'],job['status'],quality);kept=job.get('_analytics')
             if kept and kept[0]==key:return kept[1]
             wanted={'schedule':dict(job.get('schedule') or {}),'test_rounds':job.get('test_rounds'),'runs':list(held_runs(job))}
-        value=enhanced_analytics.analyze_job(wanted,job['_dir'],quality,venue)
+        value=enhanced_analytics.analyze_job(wanted,job['_dir'],quality)
         with LOCK:job['_analytics']=(key,value)
         return value
 
@@ -1759,7 +1758,7 @@ def episode_metrics(runs,side):
 def points_gaps(job,runs):
     """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None.
 
-    By the filter of the results page (splitQuery): '' for all matches, 'venue=H', 'quality=even&venue=H' and so on.
+    By the filter of the results page (splitQuery): '' for all matches, 'quality=even' and so on.
     """
     pairs={}
     for run in runs:
@@ -1771,13 +1770,9 @@ def points_gaps(job,runs):
         pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
-    qualities,venues=({key[index] for key in pairs}for index in(1,0))
-    gaps={'':None}
-    for quality in {None,*qualities}:
-        for venue in (None,*venues):
-            part={key:found for key,found in pairs.items() if quality in(None,key[1]) and venue in(None,key[0])}
-            name='&'.join(f'{kind}={value}'for kind,value in(('quality',quality),('venue',venue))if value)
-            gaps[name]=desktop_points.of_pairs(part)
+    gaps={'':desktop_points.of_pairs(pairs)}
+    for quality in {key[1]for key in pairs}-{None}:
+        gaps['quality='+quality]=desktop_points.of_pairs({key:found for key,found in pairs.items()if key[1]==quality})
     return gaps
 
 # How often a running tactical experiment refreshes its results table.
@@ -2370,13 +2365,13 @@ class TacticsApi:
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='analytics':
             with LOCK:job=JOBS.get(parts[2])
             if not job or not enhanced_analytics.offered(job):return self.send({'error':'任务不存在'},404)
-            try:return self.send(job_analytics(job,*asked_split(self.path)))
+            try:return self.send(job_analytics(job,asked_quality(self.path)))
             except (OSError,ValueError) as error:return self.send({'error':f'无法读取实验记录。{error}'},500)
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='split':
             with LOCK:
                 job=JOBS.get(parts[2])
                 if not job or 'compare' not in job.get('tactical_screen',{}) or not job.get('tactical_report'):return self.send({'error':'任务不存在'},404)
-            try:return self.send(comparison_split(job,*asked_split(self.path)))
+            try:return self.send(comparison_split(job,asked_quality(self.path)))
             except (OSError,ValueError) as error:return self.send({'error':str(error)},400)
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='player-leaderboards':
             with LOCK:job=JOBS.get(parts[2])

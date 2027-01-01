@@ -74,9 +74,11 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
 
  // The filter above the tables of two tactics holds here as well.
  {
- const away=await page();away.abFilters.set('one',{quality:'',venue:'A'});away.selectedJob=job();toggle(away,true);
- assert.equal(away.requests[0].url,'/api/jobs/one/analytics?venue=A');away.requests[0].resolve(answer());await settle();
- assert.match(away.box.innerHTML,/<tbody><tr><th scope="row">[^<]*<\/th><td>8<\/td>/);assert.doesNotMatch(away.box.innerHTML,/比赛地点/);
+ const part=await page();part.abFilters.set('one',{quality:'even'});const sorted=job({run_conditions:{matchups:[{id:'even'},{id:'underdog'}]}});
+ for(const game of Object.values(sorted.schedule))game.matchup=game.opponent_key<'club-2'?'even':'underdog';
+ part.selectedJob=sorted;toggle(part,true);
+ assert.equal(part.requests[0].url,'/api/jobs/one/analytics?quality=even');part.requests[0].resolve(answer());await settle();
+ assert.match(part.box.innerHTML,/<tbody><tr><th scope="row">[^<]*<\/th><td>8<\/td>/);
  }
 
  // The totals are those of the A/B card: with several qualities of unequal size, and with two rounds.
@@ -94,17 +96,17 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  }
  assert.equal(analysis.teamTables(rounds,answer()).totals.B.values.n,4);
 
- // Rows by strength, venue and league, by hand for tactic B.
- const [strength,venue,league]=analysis.teamTables(job(),answer()).sections('B');
+ // Rows by strength and league, by hand for tactic B.
+ const [strength,league]=analysis.teamTables(job(),answer()).sections('B');
  const counts=section=>[...section.rows].map(row=>[row.label,row.values.n]);
- assert.deepEqual(counts(strength),[['较强的对手',8],['较弱的对手',8]]);assert.deepEqual(counts(venue),[['主场比赛',8],['客场比赛',8]]);
+ assert.deepEqual(counts(strength),[['较强的对手',8],['较弱的对手',8]]);
  assert.deepEqual(counts(league),[['First League',8],['Second League',8]]);
  // Club 3 scores twice against one or two goals: a loss and a draw. Club 2 never scores.
  const [strong,weak]=strength.rows;
  assert.deepEqual([strong.values.win,strong.values.draw,strong.values.loss,strong.values.points],[.5,.25,.25,1.75*38]);
  assert.deepEqual([weak.values.win,weak.values.clean],[1,1]);assert.equal(weak.ranges.points??null,null);
  assert.deepEqual([strong.values.yellow,strong.values.red,strong.values.otherYellow],[1,0,1]);
- // One opponent, one venue, no league: no rows to compare.
+ // One opponent, no league: no rows to compare.
  assert.deepEqual(Object.keys(analysis.teamTables(uneven,answer({strength:[]})).sections('B')),[]);
  // Cards that failed their check do not count as none.
  const unchecked=job();for(const run of unchecked.runs)run.events.cards_verified_against_native_totals=false;

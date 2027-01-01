@@ -110,12 +110,11 @@ class Plan(unittest.TestCase):
                                                            for c in range(8)]), 3)
             # Against itself a tactic's net xG is nothing, and certain.
             self.assertEqual(table['groups']['opponents'][tactic][tactic][1:3], [0, 0])
-            # Opponents and venues average to the whole.
-            for name in ('opponents', 'venues'):
-                self.assertAlmostEqual(average([group[1] for group in table['groups'][name][tactic]]), row['net'], 3)
-        self.assertNotIn('matchups', table['groups'])
+            # Opponents average to the whole.
+            self.assertAlmostEqual(average([group[1] for group in table['groups']['opponents'][tactic]]), row['net'], 3)
+        self.assertEqual(list(table['groups']), ['opponents'])
 
-    def test_part_of_the_matches_by_team_quality_and_venue(self):
+    def test_part_of_the_matches_by_team_quality(self):
         """Every figure of a part, worked out plainly from exactly its matches."""
         qualities = 'underdog', 'even', 'favourite'
         made = settings(3, 4, each=5, qualities=qualities)
@@ -141,43 +140,41 @@ class Plan(unittest.TestCase):
                                                            for cell in cells]), 3)
 
         for quality in (None, *qualities):
-            for venue in (None, 'H', 'A'):
-                part = compare.split(made, lambda: runs, table, quality, venue)
-                shown = [index for index, row in enumerate(made['contexts'])
-                         if quality in (None, row['matchup']) and venue in (None, 'HA'[row['reverse']])]
-                for tactic in range(3):
-                    check(part['tactics'][tactic]['figures'], tactic, shown)
-                    for name, key in (('opponents', 'entry'), ('matchups', 'matchup'), ('venues', 'reverse')):
-                        rows, values = part['groups'][name][tactic], list(dict.fromkeys(row[key] for row in made['contexts']))
-                        self.assertEqual(len(rows), len(values))
-                        for value, row in zip(values, rows):
-                            inside = [index for index in shown if made['contexts'][index][key] == value]
-                            check(row, tactic, inside) if inside else self.assertIsNone(row)
-                # The leader is the one of all matches, whatever the part says.
-                self.assertEqual((part['leader'], part['columns'], part['matches']), (table['leader'], table['columns'], table['matches']))
-                self.assertFalse({'behind', 'dropped', 'needs'} & set(part))
-                if quality is venue is None:
-                    self.assertEqual({key: part[key] for key in ('pairs', 'groups')},
-                                     {key: table[key] for key in ('pairs', 'groups')})
+            part = compare.split(made, lambda: runs, table, quality)
+            shown = [index for index, row in enumerate(made['contexts']) if quality in (None, row['matchup'])]
+            for tactic in range(3):
+                check(part['tactics'][tactic]['figures'], tactic, shown)
+                for name, key in (('opponents', 'entry'), ('matchups', 'matchup')):
+                    rows, values = part['groups'][name][tactic], list(dict.fromkeys(row[key] for row in made['contexts']))
+                    self.assertEqual(len(rows), len(values))
+                    for value, row in zip(values, rows):
+                        inside = [index for index in shown if made['contexts'][index][key] == value]
+                        check(row, tactic, inside) if inside else self.assertIsNone(row)
+            # The leader is the one of all matches, whatever the part says.
+            self.assertEqual((part['leader'], part['columns'], part['matches']), (table['leader'], table['columns'], table['matches']))
+            self.assertFalse({'behind', 'dropped', 'needs'} & set(part))
+            if quality is None:
+                self.assertEqual({key: part[key] for key in ('pairs', 'groups')},
+                                 {key: table[key] for key in ('pairs', 'groups')})
         self.assertEqual(json.dumps(table), before)
-        # Home among equal teams nothing is shared with the other tactic's home matches: the variances add up.
-        part = compare.split(made, lambda: runs, table, 'underdog', 'H')
+        # Among unequal teams no match counts for both tactics: the variances add up.
+        part = compare.split(made, lambda: runs, table, 'underdog')
         self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
-        for quality, venue in (('strong', None), (None, 'N')):
-            self.assertRaises(ValueError, compare.split, made, lambda: runs, table, quality, venue)
+        self.assertRaises(ValueError, compare.split, made, lambda: runs, table, 'strong')
 
     def test_a_part_has_estimated_points_only_from_enough_matches_of_its_own(self):
-        made = settings(3, 4, each=25)    # 200 matches per tactic, 100 at each venue
+        qualities = 'underdog', 'favourite'
+        made = settings(3, 4, each=13, qualities=qualities)    # 208 matches per tactic, 104 at each quality
         runs, table = play(made, lambda *_: 0)
-        home, away = (compare.split(made, lambda: runs, table, None, venue) for venue in 'HA')
-        for part in (home, away):
+        one, other = (compare.split(made, lambda: runs, table, quality) for quality in qualities)
+        for part in (one, other):
             self.assertNotIn(None, estimates(part))
             self.assertEqual(estimates(part)[table['leader']], 0)
-        self.assertNotEqual(estimates(home), estimates(away))
-        made = settings(3, 4, each=24)
+        self.assertNotEqual(estimates(one), estimates(other))
+        made = settings(3, 4, each=12, qualities=qualities)
         runs, table = play(made, lambda *_: 0)
         self.assertNotIn(None, estimates(table))
-        self.assertEqual(estimates(compare.split(made, lambda: runs, table, None, 'H')), [None] * 3)
+        self.assertEqual(estimates(compare.split(made, lambda: runs, table, 'underdog')), [None] * 3)
 
     def test_a_match_without_shots_is_left_out_of_the_estimated_points(self):
         made = settings(3, 4, each=25)
@@ -192,18 +189,19 @@ class Plan(unittest.TestCase):
 
     def test_a_part_uses_the_matches_of_the_table_it_belongs_to(self):
         """More matches may have ended since the table was made; after a restart they are read again."""
-        made = settings(3, 4)
-        runs, table = play(made, lambda *_: 0, stop=40)
+        qualities = 'underdog', 'favourite'
+        made = settings(3, 4, qualities=qualities)
+        runs, table = play(made, lambda *_: 0, stop=80)
         nothing = lambda: self.fail('the figures of the table are at hand')
-        home, away = (compare.split(made, nothing, table, None, venue) for venue in 'HA')
+        one, other = (compare.split(made, nothing, table, quality) for quality in qualities)
         for tactic in range(3):
-            self.assertEqual(sum(part['tactics'][tactic]['figures'][0] for part in (home, away)), table['tactics'][tactic]['figures'][0])
+            self.assertEqual(sum(part['tactics'][tactic]['figures'][0] for part in (one, other)), table['tactics'][tactic]['figures'][0])
         again = json.loads(json.dumps(made))
-        self.assertEqual(compare.split(again, lambda: runs, table, None, 'H'), home)
-        self.assertEqual(compare.split(again, nothing, table, None, 'A'), away)
+        self.assertEqual(compare.split(again, lambda: runs, table, 'underdog'), one)
+        self.assertEqual(compare.split(again, nothing, table, 'favourite'), other)
         # Before every situation has a match there are figures only where a part is complete.
         runs, table = play(made, lambda *_: 0, stop=3)
-        early = compare.split(made, lambda: runs, table, None, 'H')
+        early = compare.split(made, lambda: runs, table, 'underdog')
         self.assertIsNone(early['leader'])
         self.assertNotIn('pairs', early)
 
@@ -501,13 +499,12 @@ class Experiment(HistoryCase):
         with patch.object(compare, 'evaluate', side_effect=AssertionError('the saved table is complete')):
             self.assertEqual(self.get(f'/api/jobs/{self.id}')['tactical_report'], table)
         job = app.JOBS[self.id]
-        # A part of the matches, by venue; the experiment itself stays as it is.
-        home = self.get(f'/api/jobs/{self.id}/split?venue=H')
-        self.assertEqual(home, compare.split(job['tactical_screen'], lambda: app.held_runs(job), table, None, 'H'))
-        self.assertEqual([row['figures'][0] for row in home['tactics']], [row['figures'][0] // 2 for row in table['tactics']])
+        # The matches at one team quality, here all of them; the experiment itself stays as it is.
+        part = self.get(f'/api/jobs/{self.id}/split?quality=even')
+        self.assertEqual(part, compare.split(job['tactical_screen'], lambda: app.held_runs(job), table, 'even'))
+        self.assertEqual([row['figures'][0] for row in part['tactics']], [row['figures'][0] for row in table['tactics']])
         self.assertEqual(job['tactical_report'], table)
-        for path, status in ((f'/api/jobs/{self.id}/split?venue=N', 400), (f'/api/jobs/{self.id}/split?quality=even&venue=H', 200),
-                             (f'/api/jobs/{self.id}/split?quality=favourite', 400), ('/api/jobs/none/split?venue=H', 404)):
+        for path, status in ((f'/api/jobs/{self.id}/split?quality=favourite', 400), ('/api/jobs/none/split?quality=even', 404)):
             self.assertEqual(app.TacticsApi(path).get()[1], status, path)
         ask = {'id': self.id, 'kind': 'compare', 'tactics': [0, 2], 'matches': 12, 'workers': 1}
         digest = job['tactical_screen']['design_sha256']

@@ -35,10 +35,10 @@ def best_position(player):
     return NATURAL[ratings.index(max(ratings))] if ratings else ''
 
 
-def counted_matches(job, quality=None, venue=None):
+def counted_matches(job, quality=None):
     """(match, group, side, team quality) as abMatches picks them on the page: with two rounds only the latest.
 
-    With a quality or a venue ('H' or 'A') only the matches there, as abFiltered does.
+    With a quality only the matches at it, as abFiltered does.
     """
     schedule, runs = job.get('schedule') or {}, job['runs']
     for stage in reversed(job.get('test_rounds') or []):
@@ -51,7 +51,7 @@ def counted_matches(job, quality=None, venue=None):
     for run in sorted(runs, key=lambda run: (run['seed'], run['variant'])):
         game = schedule.get(run['variant']) or {}
         group = game.get('group', run['variant'])
-        if group in ('A', 'B') and quality in (None, game.get('matchup')) and venue in (None, game.get('venue', 'H')):
+        if group in ('A', 'B') and quality in (None, game.get('matchup')):
             counted.append((run, group, game.get('tested_side', 0), game.get('matchup')))
     return counted
 
@@ -226,9 +226,9 @@ class Squad:
         return sorted(rows, key=lambda row: (-row['goals'] - row['assists'], -row['matches'], row['name'], row['native_id']))
 
 
-def analyze_job(job, directory, quality=None, venue=None):
-    """The analysis of the matches in job['runs'], or of those at one team quality or venue."""
-    groups, matches = {}, counted_matches(job, quality, venue)
+def analyze_job(job, directory, quality=None):
+    """The analysis of the matches in job['runs'], or of those at one team quality."""
+    groups, matches = {}, counted_matches(job, quality)
 
     def scenario(variant):
         return read_scenario(directory, variant)
