@@ -226,7 +226,7 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .tactic-table .ab-toggle{display:flex;gap:4px;text-align:start}
 /* The tick box beside the name; a long name takes two lines and has the rest in its tooltip. */
 .tactic-cell{display:flex;align-items:flex-start;gap:6px}.tactic-cell>input{flex:none;margin:3px 0 0}.tactic-cell .tactic-name{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.tactic-table tr>th:first-child{position:sticky;inset-inline-start:0;z-index:1;background:var(--panel)}
+.tactic-table tr>th:first-child{position:sticky;inset-inline-start:0;z-index:1;background:var(--card)}
 .tactic-note{display:block;padding-inline-start:14px;font-weight:400}
 .ab-table .tactic-heading th{font-weight:600}
 .result-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block-end:10px}
