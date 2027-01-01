@@ -57,6 +57,7 @@ window.FM27EnglishMessages = {
  "主次偏好阵型读回不符": "The preferred and secondary formations do not match after reading back",
  "主教练空缺 · 一线队助教 {} · {}": "Head coach vacant · First-team assistant {} · {}",
  "主教练空缺 · 助教阵型备用方案": "Head coach vacant · Assistant formation fallback",
+ "非当天实战还原": "not a reconstruction of the tactic used on the day",
  "{} · {} · {}；非当天实战还原。": "{} · {} · {}; this is not a reconstruction of the tactic used on the day.",
  "原装预设目录中不存在该战术": "This tactic is not in the built-in preset catalogue",
  "无效教练预设标识": "Invalid coach preset ID",

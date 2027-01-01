@@ -75,9 +75,11 @@ window.FM27I18n = (() => {
   return undefined;
  }
  // Names the app generated itself, such as "角色实验室 #01" or "主队球员 01",
- // are not user text, so they are translated even in name-only elements.
+ // are not user text, so they are translated even in name-only elements. A retest is named after its opponent.
  function label(value) {
   if(language!=='en'||typeof value!=='string'||!cjk.test(value)) return value;
+  const retest=/^(.+) · (主场|客场)复测 · (\d+)场$/s.exec(value.trim());
+  if(retest)return `${label(retest[1])} · ${retest[2]==='主场'?'Home':'Away'} retest · ${retest[3]} ${retest[3]==='1'?'match':'matches'}`;
   const [,base,number]=/^(.*?)((?: #| )\d+)?$/s.exec(value.trim());
   if(!number&&base!=='主队'&&base!=='客队') return value;
   const text=known(base);
@@ -97,7 +99,9 @@ window.FM27I18n = (() => {
   seen.add(value);
   if (Array.isArray(value)) { for (const row of value) remember(row); return; }
   for (const [key, item] of Object.entries(value)) {
-   if (['name','tactic_name','club_name','coach_name','nation','filename','source','path','directory'].includes(key) && typeof item === 'string' && /[\u3400-\u9fff]/.test(item) && !/^(主队|客队)(球员 \d+)?$/.test(item) && label(item)===item) names.add(item);
+   if (['name','tactic_name','club_name','coach_name','nation','filename','source','path','directory'].includes(key) && typeof item === 'string' && /[\u3400-\u9fff]/.test(item) && !/^(主队|客队)(球员 \d+)?$/.test(item) && label(item)===item
+    // A sentence of the app about where a tactic comes from is not a name.
+    && !(key==='source' && message(item,new Set())!==undefined)) names.add(item);
    else if (item && typeof item === 'object' && !['attributes','phases','instructions','notes','role_eligibility_context','pi_policies'].includes(key)) remember(item);
   }
  }

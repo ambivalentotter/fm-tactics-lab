@@ -44,6 +44,14 @@ async function environment(system,browser){
  assert.equal(translate('主队球员 01'),'Home player 01');
  assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
+ assert.equal(en.context.window.FM27I18n.label('Lions · 客场复测 · 10场'),'Lions · Away retest · 10 matches');assert.equal(en.context.window.FM27I18n.label('客场复测'),'客场复测');
+ // Where an opponent's tactic comes from is a sentence of the app, also when the save's data hold it as a field.
+ {
+  const origin='教练偏好预设 · Coach · 边路进攻 · 主偏好 4-2-2-2 / 次偏好 4-2-2-2 · 按同风格最接近阵型匹配；非当天实战还原。',line=text(origin);
+  en.context.saveOpponents={opponents:[{name:'张 三俱乐部',source:origin}]};en.mutate(line);assert.doesNotMatch(line.data,/[\u3400-\u9fff]/);
+  const club=text('张 三俱乐部');en.mutate(club);assert.equal(club.data,'张 三俱乐部');
+  delete en.context.saveOpponents;
+ }
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');
