@@ -32,7 +32,7 @@ The estimated points gap of two tactics is a weighted average of their gaps in t
 | 1,000 | 0 | 0.49 | 0.51 | ±0.08 |
 | 3,000 | 0.24 | 0.48 | 0.28 | ±0.05 |
 
-The 95% range is a Student t interval. Its error has two parts: the luck of the matches, measured in the run itself, and what the figures miss about a tactic, which more matches do not remove. The constants were fixed on recorded matches and are not fitted in the app. Below 100 matches per tactic there is no estimate, and the xG difference decides. A match without shots or shots on target counts in the other figures only.
+The 95% range is a Student t interval. Its error has two parts: the luck of the matches, measured in the run itself, and what the figures miss about a tactic, which more matches do not remove. The constants were fixed on recorded matches and are not fitted in the app. All of them stand in one place, `FIGURES` in `src/desktop_points.py`; plans, verdicts, ranges and the numbers on the page follow from it. An experiment keeps the figures it was planned with. Below 100 matches per tactic there is no estimate, and the xG difference decides. A match without shots or shots on target counts in the other figures only.
 
 An estimate describes the matches played: these opponents, venues and team qualities. In a run with home matches only it is a gap per home match, not per match of a season.
 
@@ -75,15 +75,19 @@ The rows by opponent strength and league describe the matches played. They are n
 
 Every option is played against the unchanged tactic on the same seeds. The two best options of each setting, ranked by estimated points, are played again on new seeds, or all of them if that is chosen.
 
-**Chance from luck** is a two-sided paired t-test on the change in estimated points, with one value per seed, averaged over the contexts. The smaller figure is the Benjamini-Hochberg adjusted value over all options of that stage [1].
+**Chance from luck** is a two-sided paired t-test on the change in estimated points, with one value per seed, averaged over the contexts. Its error holds the luck of the matches and what the estimate misses. The smaller figure is the Benjamini-Hochberg adjusted value over all options explored, also in the retest [1].
+
+The Attribute Lab judges in the same way. Its standard errors and ranges hold both errors.
 
 ## Labs: automatic plan
 
-Every match counts by its estimated points: the points a match with such chances brings on average, the figure of one match with the least luck. Against stronger opponents it is multiplied by 0.75, against weaker ones by 0.85. The xG difference is shown beside the result and decides nothing. Experiments made before keep the xG difference.
+Options are judged by the estimated points described above, with the weights for the matches they have played. The xG difference is shown beside the result and decides nothing. Older experiments go on with the figure they were started with.
 
 The user chooses the target effect (0.03 to 0.32 estimated points per match), the confidence `1 − α` (80, 90, 95 or 99%), improvements only or both directions, and whether interactions are flagged at no extra cost or the first stage is sized to find them.
 
-**What the confidence means.** Of the options reported as real, on average at most `α` are false (false discovery rate). An option with an effect of the target size is confirmed with a probability of about `1 − α`.
+**What the confidence means.** Of the options reported as real, on average at most `α` are false (false discovery rate). This covers the luck of the matches and what the estimate misses about a tactic. An option with an effect of the target size is confirmed with a probability of about `1 − α`.
+
+**Small effects.** What the calm score misses does not shrink with more matches, so it can never prove a small effect. The goal score and the points won miss less and take over as matches are added, so small targets need many more matches. Where a target needs more than 100,000, the page says so beside it and names the smallest one that fits.
 
 The planner takes the cheaper of two designs: a screen followed by a retest, or a retest of every option.
 
@@ -105,11 +109,15 @@ An interaction is the effect of two options together minus the sum of their sepa
 
 The options that are left are played alone against the unchanged tactic, on matches the screen has not used. All of them share one baseline, whose size is chosen to keep the total smallest [2].
 
+What the estimate misses about an option is the same in the screen and in the retest. An option that got through the screen because of it meets it again, so fresh matches are no independent evidence of this part. Options are therefore judged among all that were screened, not only among those retested. Pairs pay for it in the screen.
+
 Each claim is sized for 90% of the target, at the level it has to meet when no other claim is real, and is checked 2 to 8 times:
+
+- the checks are spaced by what is known, one over the squared error, and not by matches. Each estimate has the least error of its matches, so what one check adds is independent of those before, and the bounds hold although the weights change [6];
 
 - the error budget is spent evenly over the checks, the miss budget by a Hwang-Shih-DeCani function with `γ = 1` [3]. The bounds are found by numerical integration [4];
 - a claim whose evidence falls below the lower bound stops as unproven. The upper bounds ignore this, so it does not raise the error rate;
-- each check measures the spread in the claim's own matches (Welch-Satterthwaite) and sizes the next check with it.
+- each check measures the spread in the claim's own matches, adds what the figures miss (Welch-Satterthwaite) and sizes the next check with both.
 
 At every check each claim has a sequential p-value: the smallest error budget at which it would have been a success by now. The Benjamini-Hochberg step-up is applied to these values, separately for each direction and for options and pairs, at the level that belongs to the group's share of all claims.
 
@@ -127,18 +135,27 @@ Six settings with two options each, two contexts, a target of 0.11 estimated poi
 
 | Confidence | Expected total | One option at a time |
 | --- | ---: | ---: |
-| 80% | 3,524 | 17,142 |
-| 90% | 4,940 | 26,260 |
-| 95% | 6,257 | 35,659 |
-| 99% | 9,157 | 58,167 |
+| 80% | 8,335 | 33,094 |
+| 90% | 11,748 | 57,567 |
+| 95% | 15,198 | 84,785 |
+| 99% | 23,280 | 152,935 |
 
 "One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping.
+
+Other sizes at 95% confidence, improvements only:
+
+| Target | 1 option | 6 options in 3 settings | 12 options in 6 settings |
+| --- | ---: | ---: | ---: |
+| 0.05 | 16,767 | 69,441 | 94,585 |
+| 0.11 | 2,635 | 11,186 | 15,198 |
+| 0.22 | 489 | 2,054 | 2,767 |
 
 ### 6. Limits
 
 - Results are averages over the chosen opponents, venues and team qualities.
 - The screen measures an option while other settings vary, the retest measures it on the original tactic. If interactions make the two differ, a useful option can fail the screen.
-- Some tactics win a little more or fewer points than their chances say. The range does not contain this error, which is about 0.04 points per match for the gap between two tactics.
+- What the estimate misses was measured between whole tactics. A single change is given the same error, as none was measured for it; it may be smaller.
+- Repeating an experiment on the same option does not remove what the estimate misses about it.
 - "Unproven" does not mean "no effect".
 - The confidence covers one experiment, not several in a row.
 - Interactions of three or more options are not modelled.

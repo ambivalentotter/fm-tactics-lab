@@ -228,10 +228,10 @@ With home matches only, xP is the gap per home match, and the page says "per hom
 | Three or more tactics | the ranking, which tactics are behind and which are dropped early |
 | Two tactics, A/B | the verdict |
 | Find best tactic | the search learns from the calm score; the proof and the final round are judged by xP |
-| Role, position, instruction and attribute tests | the verdict, by the calm score alone |
+| Role, position, instruction and attribute tests | the verdict |
 | Number of matches | the expected range shown before a run and the target of the automatic plan |
 
-The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
+The one-change tests use the same weights and the same error, and show a running estimate below 100 matches too. Their confidence allows for the luck of the matches and for what xP misses about a tactic.
 
 The xG difference stands beside xP in these results. It alone fills the table of opponents, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
 
@@ -260,7 +260,7 @@ It rests on 148 tactics of eight kinds with 90,533 matches between even teams, c
 
 The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list.
 
-- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes.
+- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes: at 95%, one change takes about 490 matches for a gap of 0.22, 2,600 for 0.11 and 16,800 for 0.05. If a gap needs more than 100,000, the form says so beside it and names the smallest one that fits.
 - **Set match counts manually** keeps fixed counts: every option is played, then by default the two best of each setting are played again on new seeds.
 
 In the results of the automatic plan, **Real signal** means that the change was proven at the chosen confidence. **Not proven** means that no gain was shown, not that the change does nothing. A change is tested alone, in your tactic. Two proven changes together need not bring the sum of both, so compare the finished tactic with the old one.
