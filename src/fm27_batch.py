@@ -32,8 +32,10 @@ def worker_limits():
     return resource_limits(os.cpu_count()or 2,available)
 
 
-def automatic_workers(memory_limit_gib=None):
-    limit = worker_limits()['resource_suggested_maximum']
+def automatic_workers(memory_limit_gib=None, own=0):
+    """As many as the computer has room for now. ``own``: workers playing for this program already, whose place counts as free."""
+    limits = worker_limits()
+    limit = min(limits['logical_processors'], limits['resource_suggested_maximum'] + own)
     if memory_limit_gib is not None:
         limit = max(1, min(limit, memory_limit_gib * 1024 // WORKER_MIB))
     if os.name != 'nt' or limit == 1:
@@ -56,7 +58,7 @@ def automatic_workers(memory_limit_gib=None):
     idle, kernel, user = (last - first for first, last in zip(start, end))
     if kernel + user > 0:
         idle_fraction = max(0, min(1, idle / (kernel + user)))
-        free_threads = int((os.cpu_count() or 2) * idle_fraction)
+        free_threads = int((os.cpu_count() or 2) * idle_fraction) + own
         limit = min(limit, max(1, free_threads))
     return limit
 
@@ -119,6 +121,8 @@ class MatchCancellation:
         if self.handle:self.kernel.CloseHandle(self.handle);self.handle=None
 
 class BatchRunner:
+    slots=None  # this experiment's part of the workers, when several can play at once
+    unplayed=0
     def __init__(self,root,workers=1,retries=1,timeout=190,*,host=None):
         self.root=Path(root);self.workers=workers;self.retries=retries;self.timeout=timeout
         self.host=Path(host) if host is not None else self.root/'fm27_native/FM27Simulator.exe'
@@ -212,17 +216,23 @@ class BatchRunner:
                     if process.stdout:process.stdout.close()
                     handle=getattr(process,'_handle',None)
                     if handle is not None and hasattr(handle,'Close'):handle.Close()
+    def wanted(self):
+        """How many workers this experiment has a use for now."""
+        return self.unplayed
     def run(self,tasks,on_result,on_progress=lambda active:None):
-        tasks=iter(tasks);pending={};exhausted=False
+        tasks=list(tasks);pending={};given=0;self.unplayed=len(tasks)
+        def finished(future):
+            self.unplayed-=1
+            if self.slots:self.slots.give()
         with ThreadPoolExecutor(max_workers=self.workers,thread_name_prefix='fm27-match')as pool:
             try:
-                while pending or not exhausted:
-                    while not exhausted and not self.stop.is_set()and len(pending)<self.workers:
-                        task=next(tasks,None)
-                        if task is None:exhausted=True;break
-                        pending[pool.submit(self.one,task)]=task
+                while pending or given<len(tasks):
+                    while given<len(tasks)and not self.stop.is_set()and len(pending)<self.workers:
+                        if self.slots and not self.slots.take():break
+                        future=pool.submit(self.one,tasks[given]);pending[future]=tasks[given];given+=1
+                        future.add_done_callback(finished)
                     if self.stop.is_set():break
-                    if not pending:break
+                    if not pending:self.stop.wait(.05);continue  # other experiments have the workers
                     done,_=wait(pending,timeout=.25,return_when=FIRST_COMPLETED)
                     for future in done:
                         task=pending.pop(future)

@@ -44,6 +44,7 @@ import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
 import desktop_locale
+import desktop_queue
 import desktop_generation_catalog
 import desktop_source_plans
 from desktop_storage import require_space, replace_file, page_run
@@ -505,27 +506,22 @@ def metrics(runs):
     p=w/n
     return {'n':n,'wins':w,'draws':draw,'losses':n-w-draw,'win_rate':p,'win_interval':win_interval(p,n),'goals_for':sum(a for a,b in scores)/n,'goals_against':sum(b for a,b in scores)/n,'points':(3*w+draw)/n}
 
-LOCK=threading.RLock();JOBS={};POOL=ThreadPoolExecutor(max_workers=1)
-# The one worker thread plays one job at a time. A queued job waits for it and for nothing else.
-WORKER={'job':None}
+LOCK=threading.RLock();JOBS={}
+POOL=desktop_queue.ExperimentQueue(sys.modules[__name__])
 def picked_up(job):
-    """A queued job reaches the worker thread. False if it was cancelled while it waited: there is nothing to do then."""
+    """An experiment's turn has come. False if it was cancelled while it waited: there is nothing to do then."""
     with LOCK:
-        if job.get('_stale'):
-            job['_stale']-=1;return False
-        job['_picked']=True;WORKER['job']=job['id'];return True
+        if job['status']=='cancelled':return False
+        job['_picked']=True;return True
 def released(job):
-    with LOCK:
-        job.pop('_picked',None)
-        if WORKER['job']==job['id']:WORKER['job']=None
+    with LOCK:job.pop('_picked',None)
 def waiting_stage(job):
-    """Say what a newly queued job waits for, if the worker thread is busy."""
-    if WORKER['job'] and WORKER['job']!=job['id']:job['stage']='正在等待上一项任务结束'
+    """Say that a newly added experiment waits, if others play."""
+    if POOL.busy():job['stage']=desktop_queue.WAITING
 def cancel_waiting(job):
-    """Cancel a queued job the worker thread has not reached yet; nothing else would ever read its cancel flag in time."""
+    """Cancel an experiment that has not begun; nothing else would ever read its cancel flag in time."""
     if job['status']!='queued' or job.get('_picked'):return False
-    job['_stale']=job.get('_stale',0)+1
-    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job)
+    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job);POOL.take_out(job)
     return True
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
@@ -536,11 +532,12 @@ import desktop_test_rounds
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
-def require_league_idle(label):
+def require_league_idle(engines_for=None):
+    """The save library is free; for work that starts as many engines as there are workers, so are those."""
     if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成')
     if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成')
-    with LOCK:
-        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('请等待比赛结束后再'+label)
+    if engines_for:
+        with LOCK:POOL.require_idle(engines_for)
 
 def experiment_name(value, fallback):
     if value is None: return fallback
@@ -561,7 +558,7 @@ def experiment_workers(data, default=None):
         budget = data.get('worker_memory_limit_gib')
         if budget is not None:
             budget = integer(budget, 1, 1024, '并行内存预算')
-        return automatic_workers(budget)
+        return automatic_workers(budget, sum(part.used for part in POOL.share.members))
     if mode != 'manual':
         raise ValueError('并行模式无效')
     limits = worker_limits()
@@ -615,7 +612,6 @@ def create_save_job(data):
     event_telemetry=event_telemetry_requested(data,event_details)
     with LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
-        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('已有比赛运行中')
         key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir()
         job={'batch_schema':1,'id':key,'status':'queued','preparing':True,'stage':'正在准备同联赛对手',
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
@@ -632,7 +628,7 @@ def create_save_job(data):
         with LOCK:
             if job.get('_cancel'):raise CancelledError('已取消比赛准备')
             job['stage']=text;persist(job)
-    def prepare():
+    def prepare(job):
         if not picked_up(job):return
         try:
             admitted=SAVE_LIBRARY.inspect_opponents(data['save_id'],own)['opponents']
@@ -698,12 +694,12 @@ def create_save_job(data):
                         opponents=[choice['key'] for choice in selected],
                         rounds=rounds, fixture=provenance['fixture_sha256'])}
                 prepared['created']=job['created'];job.update(prepared);job['preparing']=False;job['stage']=None;persist(job)
-            execute(job,variants,seeds)
+            POOL.submit(execute,job,variants,seeds)
         except CancelledError:
             with LOCK:job.update(status='cancelled',preparing=False,stage='已取消比赛准备',finished=time.time());released(job);persist(job)
         except Exception as error:
             with LOCK:job.update(status='error',preparing=False,stage='比赛准备失败',error=str(error),finished=time.time());released(job);persist(job)
-    POOL.submit(prepare)
+    POOL.submit(prepare,job)
     return {'id':key}
 
 def match_opposition(owner, previous_opponent, opponent, save_id):
@@ -1526,7 +1522,8 @@ def execute(job,scenarios,seeds):
         next_table=time.perf_counter()+TABLE_REFRESH_SECONDS
     try:
         host=native_host()
-        runner=BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
+        runner=POOL.attach(job,BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
+        pace=POOL.pace()
         execution_settings = {label:s['experimental_execution'] for label,s in scenarios if 'experimental_execution' in s}
         if execution_settings:
             if runner.counted_sessions:
@@ -1548,7 +1545,7 @@ def execute(job,scenarios,seeds):
         if check:check.finish(cancelled=True)
         with LOCK:
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
-            job.pop('_picked',None);WORKER['job']=None;persist(job)
+            released(job);persist(job)
         return
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
@@ -1597,9 +1594,9 @@ def execute(job,scenarios,seeds):
             refresh_table()
         def progress(active):
             with LOCK:
-                elapsed=time.perf_counter()-began;n=job['completed']-initial
+                elapsed=time.perf_counter()-began;n=job['completed']-initial;seconds,part=pace(elapsed,n)
                 if getattr(runner,'start_retries',0):job['start_retries']=retried_before+runner.start_retries
-                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(n*60/elapsed,2)if elapsed else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*elapsed/n)if n else None)
+                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(part*60/seconds,2)if seconds else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*seconds/part)if part else None)
                 if time.perf_counter()>=next_save:checkpoint()
         if job.get('attribute_screen'):
             details=job['attribute_screen']
@@ -1633,7 +1630,7 @@ def execute(job,scenarios,seeds):
                     if not restart_after_crash(job,crashes):
                         if stopped:raise stopped
                         break
-                    runner=DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
+                    runner=POOL.attach(job,DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
                     job['_runner']=runner;persist(job)
         elif job.get('tactical_screen'):
             settings = job['tactical_screen']
@@ -1692,7 +1689,7 @@ def execute(job,scenarios,seeds):
             if job['status']=='complete':job['eta_seconds']=0
             persist(job);job.pop('_run_json',None)
 
-def resume_automatic_plan(job, provenance, scenarios):
+def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
     if not tactical_analysis.supported(settings):
         raise ValueError('由早期版本生成，此版本无法继续')
@@ -1708,7 +1705,9 @@ def resume_automatic_plan(job, provenance, scenarios):
     for label, scenario in scenarios:
         if encode_scenario(planned.scenario(label)) != encode_scenario(scenario):
             raise ValueError('方案与已保存的比赛输入不一致')
-    if 'best' in settings:
+    if waited:
+        pass
+    elif 'best' in settings:
         # Its table replays the whole search, which can take a minute or more: never on a request, which
         # holds up every other answer. The saved table says whether it is finished; the run itself works out the rest.
         report = job.get('tactical_report') or {}
@@ -1728,7 +1727,11 @@ def resume_refusal(job):
     if job.get('batch_schema')!=1:return '旧任务缺少批量校验记录，请新建实验'
 
 
-def resume_job(job,workers):
+def saved_inputs(job,waited=True):
+    """(scenarios, seeds, plan) of a saved experiment, each checked against its record.
+
+    One that waited was checked for being finished already when it was added.
+    """
     refusal=resume_refusal(job)
     if refusal:raise ValueError(refusal)
     provenance=json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))
@@ -1779,12 +1782,18 @@ def resume_job(job,workers):
                 'draws':{'total':len(draws),'counts':{str(index):0 for index in range(len(entries))}}}
     planned=None
     if tactical_analysis.planned(job.get('tactical_screen') or {}):
-        planned=resume_automatic_plan(job,provenance,scenarios)
+        planned=resume_automatic_plan(job,provenance,scenarios,waited)
     # Paused with every match played: finished ones still have to be checked.
-    if not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    if not waited and not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    return scenarios,provenance['seeds'],planned
+
+
+def resume_job(job,workers):
+    if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+    scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
     job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
-    persist(job);POOL.submit(resume_checked,job,scenarios,provenance['seeds'],planned)
+    persist(job);POOL.submit(resume_checked,job,scenarios,seeds,planned)
 
 
 def resume_checked(job,scenarios,seeds,planned):
@@ -1857,10 +1866,10 @@ class TacticsApi:
         path=urlparse(self.path).path
         if path=='/api/desktop-idle':
             with LOCK:
-                idle = not (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or
-                            any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values()))
+                idle = not (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
                 return self.send({'idle':idle})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
+        if path=='/api/queue':return self.send(POOL.status())
         if path=='/api/locale':return self.send(desktop_locale.system_language())
         if path=='/api/catalog':return self.send(CATALOG)
         if path=='/api/defaults':return self.send(DEFAULT)
@@ -2056,7 +2065,7 @@ class TacticsApi:
                         return self.send(SAVE_LIBRARY.league_library(data['id'],data['league']))
                 if path=='/api/save/league-export':
                     with IMPORT_LOCK:
-                        require_league_idle('导出存档战术')
+                        require_league_idle()
                         return self.send(SAVE_LIBRARY.export_league_tactics(data['id'],data['league'],data['directory']))
                 if path=='/api/save/real-generation-status':
                     with IMPORT_LOCK:
@@ -2069,7 +2078,7 @@ class TacticsApi:
                         return self.send(SAVE_LIBRARY.start_real_generation(data['id'],data['league'],data.get('clubs'),bool(data.get('force'))))
                 if path=='/api/save/league-pool':
                     with IMPORT_LOCK:
-                        require_league_idle('导入客队战术池')
+                        require_league_idle()
                         return self.send(SAVE_LIBRARY.import_league_tactics_pool(data['id'],data['league'],data['scenario']))
                 if path=='/api/save/import': return self.send(SAVE_LIBRARY.start(data['path']),202)
                 if path in ('/api/save/player-display','/api/save/import-player-display'):
@@ -2083,14 +2092,13 @@ class TacticsApi:
                     return self.send(SAVE_LIBRARY.board_roster(data['id'],data['club_uid'],data['side'],data['scenario']))
                 if path=='/api/save/club': return self.send(SAVE_LIBRARY.club(data['id'],data['club_uid']))
                 if path=='/api/save/load':
-                    with IMPORT_LOCK,LOCK:
-                        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('请等待比赛结束后载入新球队')
+                    with IMPORT_LOCK:
                         return self.send(SAVE_LIBRARY.load_team(data['id'],data['club_uid'],data['tactic_index'],data.get('lineup'),0,data['scenario'],data.get('bench')))
                 if path=='/api/save/selection':
                     return self.send({'scenario':SAVE_LIBRARY.select_squad(data['scenario'],0,data['lineup'],data['bench'])})
                 if path=='/api/save/opponents':
                     with LOCK:
-                        if any(j['status']in ('queued','running')for j in JOBS.values()): raise ValueError('请等待比赛结束后解析历史输入')
+                        if POOL.preparing(): raise ValueError('正在为新实验读取存档中的对手，请稍候')
                         return self.send(SAVE_LIBRARY.begin_opponents(data['id'],data['club_uid']))
                 if path=='/api/save/preview':
                     with IMPORT_LOCK:
@@ -2112,10 +2120,11 @@ class TacticsApi:
                 with IMPORT_LOCK,LOCK:
                     if SAVE_LIBRARY.real_active:return self.send({'error':'真实AI战术生成中不能更换游戏目录'},409)
                     if SAVE_LIBRARY.active:raise ValueError('存档／历史输入解析中不能更换引擎')
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'比赛运行中不能更换游戏目录'},409)
+                    try:POOL.require_idle('更换游戏目录')
+                    except ValueError as error:return self.send({'error':str(error)},409)
                     ENGINE_COMPATIBILITY=desktop_engine.initialize(ROOT, selected)
                     ENGINE_DLL_SHA256=ENGINE_COMPATIBILITY['actual_dll_sha256']
-                    apply_engine_policy(ENGINE_COMPATIBILITY)
+                    apply_engine_policy(ENGINE_COMPATIBILITY);POOL.reload()
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
@@ -2203,7 +2212,6 @@ class TacticsApi:
                     scenario=next(item for label,item in variants if label[0]=='B')
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中，请等待或取消'},409)
                     key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir(parents=True)
                     for label,item in variants:
                         (directory/f'{label}.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8');(directory/f'{label}.bin').write_bytes(encode_scenario(item))
@@ -2299,7 +2307,6 @@ class TacticsApi:
                 load_runs(JOBS.get(data.get('id')))
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data.get('id'))
                     if not job:return self.send({'error':'实验不存在'},404)
                     if 'best' not in (job.get('tactical_screen') or {}) or job['status']!='complete' or data.get('kind') not in ('search','proof'):
@@ -2328,11 +2335,20 @@ class TacticsApi:
                 load_runs(JOBS.get(data['id']))
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')or '_runner' in j for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data['id'])
                     if not job:raise ValueError('任务不存在')
                     resume_job(job,workers)
+                    if POOL.entry(job):POOL.move(job,0)
                 return self.send({'id':job['id']},202)
+            if path=='/api/queue/move':
+                with LOCK:POOL.move(JOBS.get(data.get('id')),integer(data.get('place'),0,100000,'队列位置'))
+                return self.send(POOL.status())
+            if path=='/api/queue/settings':
+                POOL.change(at_once=integer(data.get('at_once'),1,desktop_queue.MOST_AT_ONCE,'同时运行数'))
+                return self.send(POOL.status())
+            if path in ('/api/queue/start','/api/queue/stop'):
+                POOL.change(held=path.endswith('stop'))
+                return self.send(POOL.status())
             if path=='/api/cancel':
                 with LOCK:
                     j=JOBS.get(data['id']);runner=None
@@ -2407,7 +2423,8 @@ def initialize_service():
     import desktop_match_log
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
-    for folder in sorted(folders,reverse=True)[:40]:
+    queued=POOL.saved();listed=sorted(folders,reverse=True);named={*queued['waiting'],*queued['paused']}
+    for folder in listed[:40]+[folder for folder in listed[40:] if folder.name.rsplit('_',1)[-1] in named]:
         try:
             from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
             # The matches stay on disk until the experiment is opened.
@@ -2424,11 +2441,11 @@ def initialize_service():
                 job['_one_file']=True
             job['_dir']=folder
             job['output_dir']=str(folder)
-            if job.get('status')in ('queued','running'):
-                job.update(status='interrupted',error='服务重启，任务未完整完成；已完成比赛仍可查看。',current=None,active=[],eta_seconds=None)
+            if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
             JOBS[job['id']]=job
             if unpublished: persist(job)
         except (ValueError,OSError,KeyError):continue
+    POOL.restore(queued)
 
 
 def main():
@@ -2446,9 +2463,10 @@ def main():
     except KeyboardInterrupt:pass
     finally:
         with LOCK:
-            for job in JOBS.values():
-                if job.get('status')in ('queued','running'):
-                    job['_cancel']=True
-                    if job.get('_runner'):job['_runner'].cancel()
-        server.server_close();POOL.shutdown(wait=False,cancel_futures=True)
+            # What waits is waiting still when the program is opened again.
+            POOL.shutdown(wait=False,cancel_futures=True)
+            for job in POOL.playing.values():
+                job['_cancel']=job.get('_cancel')or(True if resume_refusal(job)else 'pause')
+                if job.get('_runner'):job['_runner'].cancel()
+        server.server_close()
 if __name__=='__main__':main()

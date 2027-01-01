@@ -285,7 +285,7 @@ class MatchLogTests(MatchLogCase):
             # A crash of the whole service: only what the last save counted is there; the rest is played again.
             with patch.object(app, 'persist', app.persist):
                 play(5, 'crash')
-            saved = restart('interrupted')['completed']
+            saved = restart('paused')['completed']
             self.assertIn(saved, range(1, 6))  # on a slow computer every match has its own save
             self.post('/api/resume', {'id': name, 'workers': 1}, 202)
             play(4, 'fail')
@@ -329,7 +329,7 @@ class MatchLogTests(MatchLogCase):
         self.assertFalse(list(folder.glob('summary*')))
         self.start()
         job = app.JOBS[reply['id']]
-        self.assertEqual((job['status'], job['completed']), ('interrupted', 2))
+        self.assertEqual((job['status'], job['completed']), ('paused', 2))
         self.submitted.clear()
         self.post('/api/resume', {'id': reply['id'], 'workers': 1}, 202)
         self.assertEqual(job['runs'], runs)

@@ -174,7 +174,7 @@ class HistoryTests(HistoryCase):
         for reads in ([folder.name], []):
             self.assertEqual(self.start(), reads)
             job = app.JOBS[reply['id']]
-            self.assertEqual((job['status'], job['current'], job['active']), ('interrupted', None, []))
+            self.assertEqual((job['status'], job['current'], job['active']), ('paused', None, []))
         self.assertEqual(json.loads((folder / 'summary.json').read_text('utf8')), saved)
         self.get('/api/jobs/' + reply['id'])
         self.submitted.clear()
