@@ -41,7 +41,7 @@ function desktopMove(p,i,target){
   }else{
    const moved=clone(cells);
    moved[i].position=target;
-   moved.forEach((c,j)=>harmonizeCell(c,p,j,side,moved));
+   moved.forEach((c,j)=>harmonizeCell(c,p,j,side,moved,j===i));
    const adjusted=moved.filter((c,j)=>c.role!==cells[j].role||c.duty!==cells[j].duty||
     Object.keys(c.instructions).some(key=>c.instructions[key]!==cells[j].instructions[key]));
    if(adjusted.length){

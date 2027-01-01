@@ -82,16 +82,6 @@ class OldDuties(HistoryCase):
         self.assertEqual(len(reply['duty_correction']['instructions']), 1)
         self.assertEqual(reply['scenario']['rules'], 'game')
 
-    def test_an_imported_tactic_still_counts_as_imported(self):
-        value = old(())
-        team = value['teams'][0]
-        locked_cell(value)
-        app.desktop_source_plans.sign(app, team)
-        fixed = self.load(value)['scenario']['teams'][0]
-        source = app.desktop_source_plans.baseline(app, fixed)
-        self.assertEqual(source['phases'], fixed['phases'])
-        self.assertEqual(fixed['phases'][0][5]['duty'], '4194304')
-
     def test_the_opponent_mix(self):
         value = old(())
         team = old(((1, 0, 4),))['teams'][1]

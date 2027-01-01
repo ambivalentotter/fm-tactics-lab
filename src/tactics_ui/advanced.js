@@ -3,38 +3,43 @@ const baseRender=render,baseBind=bind;
 const PI_GROUPS=()=>Object.fromEntries(catalog.player_instructions.map(g=>[g.id,g]));
 function policyFor(c,p=phase,i=slot,s=side){const duty=c.duty??defaults.teams[s].phases[p][i].duty;return catalog.pi_policies[`${p}:${c.position}:${c.role}:${duty}`]?.[catalog.pi_policy_version]||'1'.repeat(43)}
 function allowedRoles(c,p=phase,s=side,cells=state.teams[s].phases[p]){const count=cells.filter(x=>positions()[x.position].mask&16).length,dm=cells.filter(x=>positions()[x.position].mask&128).length;return catalog.role_eligibility_context[`${count>=3?3:0}:${dm===1?1:0}`][c.position][p]}
-function retainedSourceCell(c,p,s){return state.teams[s].native_source_plan?.value?.phases?.[p]?.find(b=>['position','role','duty'].every(k=>b[k]===c[k]))}
-function harmonizeCell(c,p,i,s,cells=state.teams[s].phases[p]){
+// The rules of desktop_legality.py: the game keeps an instruction the role fixes anyway, and one it offers only at another place.
+function keptInstruction(c,p,value){
+ return Object.keys(positions()).some(position=>['0','3'].includes(policyFor({...c,position},p)[value]));
+}
+// changed: the user gives this player another place or role. Then only what the game offers there stays.
+function harmonizeCell(c,p,i,s,cells=state.teams[s].phases[p],changed=false){
  if(state.rules!=='game')return;
  const allowed=allowedRoles(c,p,s,cells);
- if(!retainedSourceCell(c,p,s)&&!allowed.includes(c.role)){const preferred=fallbackRole(c.position,p);giveRole(c,allowed.includes(preferred)?preferred:allowed[0])}
+ if(!allowed.includes(c.role)&&!keepsLostRole(c,p)){const preferred=fallbackRole(c.position,p);giveRole(c,allowed.includes(preferred)?preferred:allowed[0]);changed=true}
  const policy=policyFor(c,p,i,s);
- const retained=retainedSourceCell(c,p,s);
- for(const g of catalog.player_instructions){const value=c.instructions[g.id];if(value&&(g.phase!==p||policy[value]!=='0')&&retained?.instructions[g.id]!==value)c.instructions[g.id]=0}
+ for(const g of catalog.player_instructions){const value=c.instructions[g.id];if(value&&(g.phase!==p||policy[value]!=='0'&&(changed||!keptInstruction(c,p,value))))c.instructions[g.id]=0}
 }
-function harmonizeAll(){state.teams.forEach((t,s)=>{t.phases.forEach((cells,p)=>cells.forEach((c,i)=>harmonizeCell(c,p,i,s)));if(teamConflict(t.instructions)&&JSON.stringify(t.native_source_plan?.value?.instructions)!==JSON.stringify(t.instructions))t.instructions[31]=catalog.team_instructions.find(g=>g.id===31).options.find(o=>o.native_bit===0).id})}
+function keepsLostRole(c,p){return catalog.lost_role==='note'&&Object.values(catalog.role_eligibility_context).some(places=>places[c.position][p].includes(c.role))}
+function harmonizeAll(changed=()=>false){state.teams.forEach((t,s)=>{t.phases.forEach((cells,p)=>cells.forEach((c,i)=>harmonizeCell(c,p,i,s,cells,changed(c))));if(teamConflict(t.instructions))t.instructions[31]=catalog.team_instructions.find(g=>g.id===31).options.find(o=>o.native_bit===0).id})}
 function teamConflict(instructions){const bits=new Set(catalog.team_instructions.map(g=>g.options.find(o=>o.id===instructions[g.id]).native_bit));return catalog.team_conflicting_bits.some(([a,b])=>bits.has(a)&&bits.has(b))}
 function teamRuleControls(){if(view!=='tactics')return;$$('[data-ti]').forEach(e=>{const g=+e.dataset.ti;[...e.options].forEach(o=>{o.disabled=teamConflict({...team().instructions,[g]:+o.value});o.title=o.disabled?'与另一项同侧内套／外套指令互斥':''});const old=e.onchange;e.onchange=event=>{if(teamConflict({...team().instructions,[g]:+event.target.value})){toast('同侧内套和外套不能同时启用');render();return}old?.(event);render()}})}
 function policyControls(){
  if(view!=='tactics')return;
- const strict=state.rules==='game',c=current(),policy=policyFor(c),allowed=allowedRoles(c),retained=retainedSourceCell(c,phase,side);
- const selector=$('#slot-role');if(selector)selector.innerHTML=catalog.roles.filter(r=>allowed.includes(r.id)||(retained&&r.id===c.role)).map(r=>`<option value="${esc(r.id)}" ${r.id===c.role?'selected':''}>${esc(r.label)}</option>`).join('');
+ const strict=state.rules==='game',c=current(),policy=policyFor(c),allowed=allowedRoles(c);
+ const selector=$('#slot-role');if(selector)selector.innerHTML=catalog.roles.filter(r=>allowed.includes(r.id)||(r.id===c.role&&keepsLostRole(c,phase))).map(r=>`<option value="${esc(r.id)}" ${r.id===c.role?'selected':''}>${esc(r.label)}</option>`).join('');
  $$('[data-pi]').forEach(e=>{
   const g=PI_GROUPS()[e.dataset.pi],label=e.closest('label');label.hidden=strict&&g.phase!==phase;
   const forced=g.options.find(o=>o.id&&policy[o.id]==='3'),editable=g.options.some(o=>o.id&&policy[o.id]==='0');
-  e.disabled=strict&&(!!forced||!editable);
+  const own=c.instructions[g.id],noted=strict&&own&&g.phase===phase&&'12'.includes(policy[own]);
+  e.disabled=strict&&(!!forced||!editable)&&!noted;
   [...e.options].forEach(o=>{o.disabled=strict&&+o.value!==0&&policy[+o.value]!=='0'});
-  const retainedValue=c.instructions[g.id]&&retained?.instructions[g.id]===c.instructions[g.id];
-  if(strict&&forced&&!retainedValue)e.value=String(forced.id);
+  if(strict&&forced&&!noted)e.value=String(forced.id);
   const note=document.createElement('small');note.className='constraint-note';
-  if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
+  if(noted)note.textContent='游戏在此不提供，但会保留';
+  else if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
   if(note.textContent)label.append(note);
  });
  if(c.duty==='0'&&selector&&!catalog.role_duties[c.role])selector.closest('label').insertAdjacentHTML('afterend',unknownDuty([c.role]));
  const count=$('.group-heading .tiny');if(count)count.textContent=strict?`${phase?'无球':'有球'}阶段 · ${phase?4:13} 组`:'实验输入 · 17 组';
  const note=$('.instructions-note');if(note)note.textContent=strict?'位置可用角色和指令锁定由原生代码判定。显示“角色固定”的选项由角色自动执行，不作为额外覆盖项写入。':'实验输入允许提交被角色忽略的覆盖项；原生引擎仍按自身角色规则执行。';
- if(selector)selector.onchange=e=>{giveRole(c,e.target.value);harmonizeCell(c,phase,slot,side);save();render()};
- for(const id of ['#slot-position','#formation']){const element=$(id);if(element){const old=element.onchange;element.onchange=e=>{old?.(e);harmonizeAll();save();render()}}}
+ if(selector)selector.onchange=e=>{giveRole(c,e.target.value);harmonizeCell(c,phase,slot,side,undefined,true);save();render()};
+ for(const id of ['#slot-position','#formation']){const element=$(id);if(element){const old=element.onchange;element.onchange=e=>{const before=new Map(team().phases[phase].map(c=>[c,c.position+c.role]));old?.(e);harmonizeAll(c=>before.has(c)&&before.get(c)!==c.position+c.role);save();render()}}}
  const lineup=$('#lineup-player');if(lineup){const old=lineup.onchange;lineup.onchange=e=>{
   const ownSide=side,own=state.teams[ownSide],markers=state.teams[1-ownSide];
   const order=t=>t.lineup.concat(t.players.map((_,i)=>i).filter(i=>!t.lineup.includes(i)));

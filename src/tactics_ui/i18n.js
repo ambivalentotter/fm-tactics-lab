@@ -92,7 +92,7 @@ window.FM27I18n = (() => {
   if (Array.isArray(value)) { for (const row of value) remember(row); return; }
   for (const [key, item] of Object.entries(value)) {
    if (['name','tactic_name','club_name','coach_name','nation','filename','source','path','directory'].includes(key) && typeof item === 'string' && /[\u3400-\u9fff]/.test(item) && !/^(主队|客队)(球员 \d+)?$/.test(item) && label(item)===item) names.add(item);
-   else if (item && typeof item === 'object' && !['attributes','phases','instructions','native_source_plan','role_eligibility_context','pi_policies'].includes(key)) remember(item);
+   else if (item && typeof item === 'object' && !['attributes','phases','instructions','native_source_plan','notes','role_eligibility_context','pi_policies'].includes(key)) remember(item);
   }
  }
  function refreshNames() {
@@ -104,6 +104,8 @@ window.FM27I18n = (() => {
  }
  function translate(source, protectedNames = names) {
   if (language !== 'en' || !/[\u3400-\u9fff]/.test(source)) return source;
+  // A message of several lines holds one statement per line.
+  if (source.includes('\n') && !Object.hasOwn(messages, source.trim())) return source.split('\n').map(line=>translate(line, protectedNames)).join('\n');
   const whole = source.trim();
   // Phrases mixing Chinese with Latin text, such as xG, are only found whole.
   const complete = message(source, protectedNames) ?? (protectedNames.has(whole) || !Object.hasOwn(dictionary, whole) ? undefined : dictionary[whole]);
@@ -118,7 +120,7 @@ window.FM27I18n = (() => {
   }
   text = text.replace(/[\u3400-\u9fff]+/g, word => dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `)
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ')
-   .replace(/\s+([,;:.!?])/g,'$1')
+   .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);
   text=text.replace(/^([a-z])/,(letter)=>letter.toUpperCase());

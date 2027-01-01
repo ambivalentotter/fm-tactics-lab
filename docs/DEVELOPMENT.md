@@ -68,6 +68,16 @@ It finds the DLL's startup spin routine (`48 8d a4 24 d8 ff ff ff 83 3d <rel32> 
   - The 27.1.1 build from this tree reproduces the published host's results.
 - **Not yet proven.** That match outcomes equal the game's own. 27.2.0 adds rules-version windows (`0x1b020001..0x1b02000a`, `>= 0x1b02000e`). The adapter stamps the game's own plan version `0x1b020001`, but the game's live-match setup writes `0x1c000000` (also on 27.1.x), and versions below `0x1b050001` take legacy branches in some engine paths on every build.
 
+## Rules for tactics
+
+`src/desktop_legality.py` decides whether the game's own screens can make or keep a tactic. `check()` lists every problem and every note. `validate_scenario` runs it on every tactic that is loaded, and `encode_scenario`, the only way to the engine, runs it in full whatever the `rules` field says. There is no key and no signature; a `native_source_plan` field in an older file is ignored.
+
+- **Tables.** `role_eligibility_context` and `pi_policies` in the catalogue hold the roles per place and line-up, and the status of every instruction per place, role and duty (0 can be set, 1 not available, 2 fixed off, 3 fixed on). Status 0 and 3 are legal. Status 1 and 2 are a note if any place offers the instruction to that role, otherwise illegal.
+- **Unknown build.** `use_tables` asks the installed game once through the host's `--policy-audit`, which plays no match, and keeps the answer in `game_rules` in the data folder under the hash of `game_plugin.dll`. If the answer is missing or incomplete, the shipped tables stay in use and the engine message says so.
+- **A role that the line-up rules out.** `LOST_ROLE` is `'illegal'`: a role is refused when another player's move took it off the list of its place. Set it to `'note'` if the game keeps such a role; the server, the optimizer and the page follow this one value.
+- **The host's own check.** Input record 13 switches it on. It refuses everything but status 0, so the server switches it on only for tactics that pass it. It has no effect on a match, and comparing saved inputs on resume leaves this record out (`same_input`).
+- **Experiments without `legality` in their provenance** go on under the rules they began with. Their tactics are checked as well; only a role that the line-up rules out may stay.
+
 ## Run from source
 
 ```powershell

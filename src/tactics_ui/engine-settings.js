@@ -51,7 +51,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   const button=document.querySelector('#engine-check');button.disabled=true;
   try{
    const status=await api('/api/engine/select',{path:document.querySelector('#engine-path').value});
-   if(typeof catalog!=='undefined'&&catalog)catalog.pi_policy_version=status.tactic_version||'1b000000';
+   if(typeof catalog!=='undefined'&&catalog)Object.assign(catalog,window.FM27I18n.catalogue(await api('/api/catalog'))); // the rules of the new build
    showEngineStatus(status);
   }
   catch(e){document.querySelector('#engine-message').textContent=e.message;}

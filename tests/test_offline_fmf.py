@@ -93,8 +93,8 @@ class OfflineTests(unittest.TestCase):
         group, teams = next((key, [o['native_bit'] for o in group['options'] if o['native_bit']]) for key, group in app.GROUPS.items()
                             if sum(bool(o['native_bit']) for o in group['options']) > 1)
         always = next(key for key, group in app.GROUPS.items() if all(o['native_bit'] for o in group['options']))
-        for made, text in ((dict(entries=[((0, 3), 1 << unknown)]), '个人指令'), (dict(entries=[((0, 3), 1 << double[0] | 1 << double[1])]), '同组个人指令'),
-                           (dict(team_bits=self.bits(group) | 1 << teams[0] | 1 << teams[1]), '同组指令'),
+        for made, text in ((dict(entries=[((0, 3), 1 << unknown)]), '不认识的个人指令'), (dict(entries=[((0, 3), 1 << double[0] | 1 << double[1])]), '个人指令“.+”同时有多个选项'),
+                           (dict(team_bits=self.bits(group) | 1 << teams[0] | 1 << teams[1]), '球队指令“.+”同时有多个选项'),
                            (dict(team_bits=self.bits(always)), '缺少球队指令'), (dict(mapping=[0]*11), '对应关系'),
                            (dict(tail=offline.TAIL[1:]), '离线无法读取'), (dict(tail=offline.TAIL+b'\0'), '离线无法读取')):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, text):
@@ -123,7 +123,9 @@ class OfflineTests(unittest.TestCase):
         for group in app.GROUPS.values():
             self.team['instructions'][str(group['id'])] = group['options'][-1]['id']
         payload = offline.write_tactic(app, self.team, 'Ünïcode 战术')
-        result = self.read(payload)
+        # The values are chosen for the format, not by the game's rules.
+        with patch.object(app.legality, 'check', return_value=[]):
+            result = self.read(payload)
         written = result['scenario']['teams'][1]
         self.assertEqual({key: written[key] for key in KEYS}, {key: self.team[key] for key in KEYS})
         self.assertEqual(written['tactic_name'], 'Ünïcode 战术')
@@ -132,6 +134,8 @@ class OfflineTests(unittest.TestCase):
         folder, = (self.data/'imports').iterdir()
         self.assertEqual((folder/'input.fmf').read_bytes(), payload)
         self.assertEqual(json.loads((folder/'import_report.json').read_text('utf8')), result['report'])
+        with self.assertRaisesRegex(ValueError, '不符合游戏规则'):
+            self.read(payload)
 
     def test_what_cannot_be_written_is_refused(self):
         self.team['native_extra_team_bits'] = str(1 << 96)

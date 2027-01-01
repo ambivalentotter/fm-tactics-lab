@@ -82,7 +82,6 @@ def correct(app, data):
         scenario['rules'] = plain.get('rules')
     roles, instructions = [], []
     for number, (side, tactic) in enumerate(_tactics(scenario)):
-        source = app.desktop_source_plans.baseline(app, tactic)
         for phase, cells in enumerate(tactic['phases']):
             for slot, cell in enumerate(cells):
                 adjustments = _correct_cell(app, side, phase, slot, cell)
@@ -90,13 +89,6 @@ def correct(app, data):
                     place = f"{number}:{tactic.get('tactic_name', '')}:{phase}:{slot}:{cell['role']}"
                     roles.append(place)
                     instructions += [f'{place}:{label}' for label in adjustments]
-        if source is not None:
-            # The signed copy of an imported tactic is corrected alike, so the cell still counts as imported.
-            source = copy.deepcopy(source)
-            changed = [_correct_cell(app, side, phase, slot, cell)
-                       for phase, cells in enumerate(source['phases']) for slot, cell in enumerate(cells)]
-            if any(item is not None for item in changed):
-                app.desktop_source_plans.sign_value(app, tactic, source)
     return scenario, {'roles': roles, 'instructions': instructions} if roles else None
 
 

@@ -48,7 +48,7 @@ import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_generation_catalog
-import desktop_source_plans
+import desktop_legality as legality
 import desktop_storage
 from desktop_storage import require_space, replace_file, page_run
 
@@ -94,6 +94,7 @@ CATALOG = json.loads((WEB/'catalog.json').read_text(encoding='utf8'))
 phase_inputs.annotate(CATALOG)
 CATALOG['setpieces']=setpieces.CATALOG
 CATALOG['role_duties']=role_duty.DUTIES
+CATALOG['lost_role']=legality.LOST_ROLE
 CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
@@ -111,8 +112,11 @@ def apply_engine_policy(status):
     if version not in CATALOG['policy_versions']:
         raise ValueError('缺少当前引擎的个人指令规则，请更新桌面工具的数据包。')
     CATALOG['pi_policy_version']=version
+    source=legality.use_tables(sys.modules[__name__],status,SHIPPED_RULES,RUNS.parent/'game_rules')
+    if source=='unconfirmed':status['message']+=' 未能读取此版本的战术规则，战术按本工具自带的规则检查。'
 
 
+SHIPPED_RULES={key:CATALOG[key]for key in ('pi_policies','role_eligibility_context')}
 apply_engine_policy(ENGINE_COMPATIBILITY)
 def unpack_oi(value):
     return {'press':value&7,'mark':(value>>3)&7,'tackle':(value>>8)&7,'foot':(value>>11)&7,'personal':bool(value&0x80000)}
@@ -220,7 +224,10 @@ def match_seeds(data, count=None):
         raise ValueError('种子超出范围')
     return mode, list(range(first, first + count))
 
-def validate_scenario(data):
+def validate_scenario(data,began=False):
+    """The scenario in its complete form, or ValueError. Its tactics must pass the game's rules (desktop_legality).
+
+    began: for the saved input of an experiment that began before that check."""
     data=phase_inputs.unpack(data,CATALOG)
     if isinstance(data,dict)and data.get('schema')==1:
         # v1 indexed OOP entries by raw native cell; v2 indexes both phases by
@@ -243,10 +250,10 @@ def validate_scenario(data):
     # Normalize to a bounded, typed document. No address, path, native offset or code input.
     normalized=tactical_analysis.copied(DEFAULT)
     normalized['rules']=data['rules']
+    legality.refuse([(legality.name_of(t),legality.check(sys.modules[__name__],t,DEFAULT['teams'][side]))for side,t in enumerate(teams)],
+                    forms_only=data['rules']!='game',began=began)
     for side,t in enumerate(teams):
         n=normalized['teams'][side];base=DEFAULT['teams'][side]
-        source=desktop_source_plans.baseline(sys.modules[__name__],t)
-        if source is not None:n['native_source_plan']=tactical_analysis.copied(t['native_source_plan'])
         # The binding belongs to the editor and is never sent to the native match engine.
         binding = t.get('roster_source')
         if isinstance(binding,dict) and re.fullmatch('[a-f0-9]{16}',str(binding.get('id',''))):
@@ -257,13 +264,9 @@ def validate_scenario(data):
         except (TypeError,ValueError):raise ValueError('附加原生战术选项格式无效')
         if extra<0 or extra>=1<<128 or extra&TEAM_KNOWN_MASK:raise ValueError('附加原生选项越界或与已命名指令重复')
         n['native_extra_team_bits']=str(extra)
-        n['mentality']=integer(t['mentality'],1,7,'比赛心态')
+        n['mentality']=t['mentality']
         if 'roster_size'in t:n['roster_size']=integer(t['roster_size'],11,len(base['players']),'比赛名单人数')
-        for g in GROUPS.values():
-            val=t['instructions'].get(str(g['id']),base['instructions'][str(g['id'])]);integer(val,0,0xffffffff,'球队指令')
-            if val not in [o['id']for o in g['options']]:raise ValueError('未知球队指令选项')
-            n['instructions'][str(g['id'])]=val
-        if data['rules']=='game'and team_conflicts(n['instructions'])and not(source and source['instructions']==n['instructions']):raise ValueError('同一侧的内套与外套互斥，请将其中一项恢复标准')
+        n['instructions']={key:t['instructions'].get(key,value)for key,value in base['instructions'].items()}
         if not isinstance(t['players'],list)or len(t['players'])!=len(base['players']):raise ValueError('名单长度不匹配')
         for i,p in enumerate(t['players']):
             if p.get('native_id')!=base['players'][i]['native_id']:raise ValueError('球员顺序或标识不匹配')
@@ -330,34 +333,13 @@ def validate_scenario(data):
                     raise ValueError('针对性指令的球员编号无效')
                 checked[uid]=oi_row(row)
             n['opposition']['by_player_uid']=checked
-        if len(t['phases'])!=2:raise ValueError('必须配置有球和无球阶段')
         for phase,cells in enumerate(t['phases']):
-            if len(cells)!=11:raise ValueError('每个阶段必须有11个位置')
-            positions=[c['position']for c in cells]
-            if positions.count('GK')!=1 or positions[0]!='GK' or len(set(positions))!=11:raise ValueError('每个阶段必须有一名门将且位置不能重复；0号位置为门将')
             for i,c in enumerate(cells):
-                if c['position']not in POSITIONS or c['role']not in ROLES or ROLES[c['role']]['phase']!=phase:raise ValueError('未知位置或阶段角色')
-                ncell=n['phases'][phase][i];ncell['position']=c['position'];ncell['role']=c['role']
-                retained=desktop_source_plans.cell(source,phase,c)
-                if data['rules']=='game'and not retained and c['role']not in role_options(cells,phase,c['position']):raise ValueError('该位置或当前阵型不可使用所选原版角色')
-                original=base['phases'][phase][i]
-                duty=str(c.get('duty',role_duty.of(c['role'])if c['role']!=original['role']else original['duty']))
-                if duty not in ('0','2097152','4194304','8388608','33554432','67108864','17179869184'):raise ValueError('未知角色职责位')
-                ncell['duty']=duty
-                policy=cell_policy(side,phase,i,ncell)
-                for g in PIS.values():
-                    v=c['instructions'].get(str(g['id']))
-                    if type(v)is not int or v not in [o['id']for o in g['options']]:raise ValueError('未知个人指令选项')
-                    ncell['instructions'][str(g['id'])]=v
-                    preserved=retained is not None and retained['instructions'].get(str(g['id']))==v
-                    if data['rules']=='game'and v and not preserved and (g['phase']!=phase or policy[v]!='0'):raise ValueError(f'{g["label"]}被当前角色限制；请使用角色预设或更换角色')
-                target=integer(c['target_player'],0,255,'盯防球员')
-                if target!=255 and target>=len(DEFAULT['teams'][1-side]['players']):raise ValueError('盯防球员不存在')
-                ncell['target_player']=target
-                if c['target_position']not in [0]+[p['mask']for p in POSITIONS.values()]:raise ValueError('盯防位置不存在')
-                ncell['target_position']=c['target_position']
-                if ncell['instructions']['14']==34 and target==255:raise ValueError('指定盯防需要选择对方名单序号')
-                if ncell['instructions']['14']==35 and not ncell['target_position']:raise ValueError('指定盯防需要选择位置')
+                if c['target_player']!=255 and c['target_player']>=len(DEFAULT['teams'][1-side]['players']):raise ValueError('盯防球员不存在')
+                n['phases'][phase][i]={'position':c['position'],'role':c['role'],
+                    'duty':str(c.get('duty',legality.duty_of(c['role'],base['phases'][phase][i]))),
+                    'instructions':{str(g):c['instructions'][str(g)]for g in PIS},
+                    'target_player':c['target_player'],'target_position':c['target_position']}
     if 'save_morale_fallback' in data:
         if type(data['save_morale_fallback']) is not bool or 'save_player_state' not in data:
             raise ValueError('赛前士气默认值仅适用于存档球员状态')
@@ -406,8 +388,11 @@ def initial_state_policy(variants):
     return {'id':'controlled-start-v3','player_values':copy.deepcopy(profiles.CONTROLLED_START),'morale_verified':True,'cohesion_verified':True}
 
 
-def encode_scenario(data,absolute=False):
-    data=validate_scenario(data);records=[]
+def encode_scenario(data,absolute=False,began=False):
+    """The engine's input. Nothing reaches the engine any other way, so every tactic is checked here in full."""
+    data=validate_scenario(data,began);records=[]
+    if data['rules']!='game':
+        legality.refuse([(legality.name_of(t),legality.check(sys.modules[__name__],t))for t in data['teams']],began=began)
     if 'save_player_state' in data:
         records.append((65,0,0,0,1))
     if 'match_importance' in data:
@@ -424,9 +409,8 @@ def encode_scenario(data,absolute=False):
         base=DEFAULT['teams'][side];records.append((10,side,0,0,1))
         if 'roster_size'in t:records.append((17,side,0,0,t['roster_size']))
         records.extend(setpieces.encode(t['setpieces'],side))
-        # Signed native-source values may include fixed/non-editable PI bits.
-        # Newly edited values still pass the strict server policy above.
-        records.append((13,side,0,0,int(data['rules']=='game'and not desktop_source_plans.baseline(sys.modules[__name__],t))))
+        # The host's own check is stricter than the game: see legality.settable.
+        records.append((legality.HOST_CHECK,side,0,0,int(data['rules']=='game'and legality.settable(sys.modules[__name__],t))))
         records.extend((12,side,i,0,native)for i,native in enumerate(OOP_MAP[side]))
         for i,p in enumerate(t['players']):
             if i>=t.get('roster_size',len(t['players'])):continue
@@ -476,20 +460,19 @@ def repair_saved_scenario(data):
     source=copy.deepcopy(data);source['rules']='lab'
     n=validate_scenario(source);n['rules']='game';changes=[]
     for side,t in enumerate(n['teams']):
-        source=desktop_source_plans.baseline(sys.modules[__name__],t)
-        if team_conflicts(t['instructions'])and not(source and source['instructions']==t['instructions']):
+        if team_conflicts(t['instructions']):
             t['instructions']['31']=next(o['id']for o in GROUPS[31]['options']if o['native_bit']==0)
             changes.append('同侧内套／外套冲突已恢复其中一项为标准')
         for phase,cells in enumerate(t['phases']):
             for i,c in enumerate(cells):
                 allowed=role_options(cells,phase,c['position']);base=DEFAULT['teams'][side]['phases'][phase][i]
-                retained=desktop_source_plans.cell(source,phase,c)
-                if not retained and c['role']not in allowed:
+                given=c['role']not in allowed and not legality.may_stay(sys.modules[__name__],phase,c)
+                if given:
                     role_duty.give(c,base['role']if base['role']in allowed else allowed[0]);changes.append('已调整不适用于位置／阵型的角色')
-                policy=cell_policy(side,phase,i,c)
                 for g in PIS.values():
                     v=c['instructions'][str(g['id'])]
-                    if v and (g['phase']!=phase or policy[v]!='0')and not(retained is not None and retained['instructions'].get(str(g['id']))==v):
+                    if v and (g['phase']!=phase or not(legality.status(sys.modules[__name__],phase,c['position'],c['role'],c['duty'],v)=='0'
+                            or not given and legality.elsewhere(sys.modules[__name__],phase,c['role'],c['duty'],v))):
                         c['instructions'][str(g['id'])]=0;changes.append('已恢复角色固定／不适用的个人指令')
     return {'scenario':validate_scenario(n),'changes':sorted(set(changes))}
 
@@ -596,6 +579,7 @@ def create_save_job(data):
     scenario=validate_scenario(data['scenario'])
     reference=validate_scenario(data['reference']) if data.get('reference') else None
     if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('对手战术组合仅支持自由推演，存档对战不可用')
+    legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None))
     own=integer(data.get('club_uid'),0,0xffffffff,'己方球队')
     selected=data.get('opponents')
     if not isinstance(selected,list) or not 1<=len(selected)<=MAX_SAVE_OPPONENTS or len({v['key'] for v in selected})!=len(selected):
@@ -683,7 +667,7 @@ def create_save_job(data):
                     (directory/f'{label}.json').write_text(json.dumps(s,ensure_ascii=False),encoding='utf8')
                     (directory/f'{label}.bin').write_bytes(encode_scenario(s))
                 source=SAVE_LIBRARY.status(data['save_id'])
-                provenance={'host_sha256':desktop_engine.sha(native_host()),
+                provenance={'legality':legality.RULES,'host_sha256':desktop_engine.sha(native_host()),
                     'fixture_sha256':hashlib.sha256((NATIVE/'fixtures/match.pkm').read_bytes()).hexdigest(),
                     'native_dll_sha256':ENGINE_DLL_SHA256,'engine_resource_fingerprint':ENGINE_COMPATIBILITY['resource_fingerprint'],
                     'engine_compatibility':copy.deepcopy(ENGINE_COMPATIBILITY),'seed_mode':seed_mode,'seeds':seeds,'event_details':event_details,'event_telemetry':event_telemetry,
@@ -830,10 +814,10 @@ def import_fmf(data,offline=None):
 
 def apply_fmf(directory,scenario,side,name,parsed,payload,offline=False):
     team=scenario['teams'][side]
-    SAVE_LIBRARY.apply_plan(team,parsed)
     team['tactic_name']=name[:120]
+    SAVE_LIBRARY.apply_plan(team,parsed,named=True)
     repaired={'scenario':validate_scenario(scenario),'changes':[]}
-    report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'native_roundtrip_verified':not offline,'notice':('未使用比赛引擎读取此文件。'if offline else'')+'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
+    report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'notes':legality.notes(sys.modules[__name__],team),'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'native_roundtrip_verified':not offline,'notice':('未使用比赛引擎读取此文件。'if offline else'')+'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
     (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':repaired['scenario'],'report':report}
 
 def import_pool_fmf(data):
@@ -1278,10 +1262,11 @@ def play_automatic_plan(job, runner, settings, result, progress):
                 label, config = task['variant'], task['config']
                 task['scenario'] = planned.scenario(label)
                 if label not in planned.written:
-                    encoded = encode_scenario(task['scenario'])
-                    if config.exists() and config.read_bytes() != encoded:
+                    encoded = encode_scenario(task['scenario'], began=planned.began)
+                    if not config.exists():
+                        config.write_bytes(encoded)
+                    elif not legality.same_input(encoded, config.read_bytes()):
                         raise ValueError('保存的战术输入已改变')
-                    config.write_bytes(encoded)
                     planned.written.add(label)
         # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
         later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
@@ -1752,9 +1737,10 @@ def resume_automatic_plan(job, provenance, scenarios):
         if hashlib.sha256(content).hexdigest() != digest:
             raise ValueError('保存的战术输入已改变')
         bases.append(json.loads(content))
-    planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], settings, bases)
+    began = 'legality' not in provenance
+    planned = tactical_analysis.PlannedScenarios(sys.modules[__name__], settings, bases, began)
     for label, scenario in scenarios:
-        if encode_scenario(planned.scenario(label)) != encode_scenario(scenario):
+        if encode_scenario(planned.scenario(label), began=began) != encode_scenario(scenario, began=began):
             raise ValueError('方案与已保存的比赛输入不一致')
     if 'best' in settings:
         # Its table replays the whole search, which can take a minute or more: never on a request, which
@@ -1791,12 +1777,13 @@ def resume_job(job,workers):
     if provenance.get('native_dll_sha256')!=ENGINE_DLL_SHA256 or provenance.get('engine_resource_fingerprint')!=ENGINE_COMPATIBILITY['resource_fingerprint']:raise ValueError('实际引擎或比赛资源与本实验不同，请新建实验以免混合结果')
     for name,path in [('host_sha256',native_host()),('fixture_sha256',NATIVE/'fixtures/match.pkm')]:
         if provenance[name]!=hashlib.sha256(path.read_bytes()).hexdigest():raise ValueError('引擎或比赛样本已改变，请新建实验以免混合结果')
-    scenarios=[]
+    # An experiment that began before the rules check goes on with the tactics it has; its tactics are checked all the same.
+    scenarios=[];began='legality' not in provenance
     for label,digest in provenance['config_hashes'].items():
         config=job['_dir']/f'{label}.bin'
         if hashlib.sha256(config.read_bytes()).hexdigest()!=digest:raise ValueError('保存的战术输入已改变')
         scenario=json.loads((job['_dir']/f'{label}.json').read_text(encoding='utf8'))
-        if encode_scenario(scenario)!=config.read_bytes():raise ValueError('方案与已保存的比赛输入不一致')
+        if not legality.same_input(encode_scenario(scenario,began=began),config.read_bytes()):raise ValueError('方案与已保存的比赛输入不一致')
         scenarios.append((label,scenario))
     pool=provenance.get('pool')
     if pool:
@@ -1811,7 +1798,7 @@ def resume_job(job,workers):
             if hashlib.sha256(config.read_bytes()).hexdigest()!=item['config_sha256']:raise ValueError('保存的客队战术池输入已改变')
             if hashlib.sha256(document.read_bytes()).hexdigest()!=item['scenario_sha256']:raise ValueError('保存的客队战术池方案已改变')
             scenario=json.loads(document.read_text(encoding='utf8'))
-            if encode_scenario(scenario)!=config.read_bytes():raise ValueError('客队战术池方案与已保存的比赛输入不一致')
+            if not legality.same_input(encode_scenario(scenario,began=began),config.read_bytes()):raise ValueError('客队战术池方案与已保存的比赛输入不一致')
             groups.setdefault(item['label'],{})[item['entry']]=scenario
         if set(groups)!={label for label,_ in scenarios}:raise ValueError('客队战术池展开方案与实验方案不符')
         for label,items in groups.items():
@@ -2067,7 +2054,9 @@ class TacticsApi:
                     retest_source = {'id':old['id'],'variant':label}
                     provenance = json.loads((old['_dir']/'provenance.json').read_text(encoding='utf8'))
                     snapshot = json.loads((old['_dir']/f'{label}.json').read_text(encoding='utf8'))
-                    if hashlib.sha256(encode_scenario(snapshot)).hexdigest() != provenance['config_hashes'][label]:
+                    saved_input = (old['_dir']/f'{label}.bin').read_bytes()
+                    if (hashlib.sha256(saved_input).hexdigest() != provenance['config_hashes'][label]
+                            or not legality.same_input(encode_scenario(snapshot, began='legality' not in provenance), saved_input)):
                         raise ValueError('比赛快照校验失败')
                     count = integer(data.get('count',10),1,100,'复测场数')
                     used = set(provenance['seeds'])
@@ -2234,6 +2223,7 @@ class TacticsApi:
                 event_telemetry=event_telemetry_requested(data,event_details,path=='/api/run')
                 if path=='/api/run-episodes'and not event_details:raise ValueError('定位球片段需要事件明细；快速模式仅适用于整场比赛')
                 scenario=validate_scenario(data['scenario']);reference=validate_scenario(data['reference']) if data.get('reference')else None
+                legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None))
                 if path=='/api/run-episodes'and(enabled_pool(scenario)or enabled_pool(reference)):
                     raise ValueError('对手战术组合不支持定位球片段')
                 episode=None
@@ -2315,7 +2305,7 @@ class TacticsApi:
                                 configs.append({'label':label,'entry':entry_index,'entry_name':pool['entries'][entry_index]['name'],
                                     'config_file':f'{label}_pool{entry_index}.bin','config_sha256':hashlib.sha256(payload).hexdigest(),
                                     'scenario_file':f'{label}_pool{entry_index}.json','scenario_sha256':hashlib.sha256(document).hexdigest()})
-                    provenance={'host_sha256':desktop_engine.sha(native_host()),'fixture_sha256':hashlib.sha256((NATIVE/'fixtures/match.pkm').read_bytes()).hexdigest(),'native_dll_sha256':ENGINE_DLL_SHA256,'engine_compatibility':copy.deepcopy(ENGINE_COMPATIBILITY),'engine_resource_fingerprint':ENGINE_COMPATIBILITY['resource_fingerprint'],'seeds':seeds,'fixture_me_version':'26.8.0.0','config_hashes':{label:hashlib.sha256((directory/f'{label}.bin').read_bytes()).hexdigest()for label,_ in variants}}
+                    provenance={'legality':legality.RULES,'host_sha256':desktop_engine.sha(native_host()),'fixture_sha256':hashlib.sha256((NATIVE/'fixtures/match.pkm').read_bytes()).hexdigest(),'native_dll_sha256':ENGINE_DLL_SHA256,'engine_compatibility':copy.deepcopy(ENGINE_COMPATIBILITY),'engine_resource_fingerprint':ENGINE_COMPATIBILITY['resource_fingerprint'],'seeds':seeds,'fixture_me_version':'26.8.0.0','config_hashes':{label:hashlib.sha256((directory/f'{label}.bin').read_bytes()).hexdigest()for label,_ in variants}}
                     if retest_fixture and provenance_source:provenance['save_source']=provenance_source
                     provenance['event_details']=event_details
                     provenance['event_telemetry']=event_telemetry

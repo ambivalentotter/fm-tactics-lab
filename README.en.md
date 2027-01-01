@@ -133,6 +133,8 @@ Open **战术板** (Tactics Board):
 - Configure or import set-piece routines separately in **定位球与职责** (Set Pieces and Responsibilities).
 - **Opponent mix**: tick the option beside Run matches to import FMF files and set each tactic's share. Every tactic plays its exact share of the matches, spread evenly over the seeds. Save tactics can add tactics without switching the mix on. Without the tick the current opponent tactic is used, and the mix is kept.
 
+**Rules for tactics**: every tactic is checked against the game's own rules when it is loaded and again before a match. The answer depends only on the tactic and the game version. A tactic that breaks a rule is refused with all its problems at once: the phase, the position, the player and the reason. Examples are a role the game does not offer at that position, two goalkeepers, overlap together with underlap, or an instruction the role cannot have. Instructions that the role fixes anyway are fine, and so is marking a specific player without naming one. An instruction that the game keeps but does not offer at that position is shown as a note and blocks nothing.
+
 Imported tactics remain editable. With an opponent mix, the opposing starters get full familiarity with the positions of the tactic they play.
 
 **Team quality and venue**: instead of the edited squads, a run can use uniform squads in which the tested team is the underdog, even or the favourite, one or several at a time. Every setup can be played both home and away. **Set all position familiarity** gives every player of a team full familiarity with his position in one step.

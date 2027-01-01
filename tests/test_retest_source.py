@@ -31,16 +31,18 @@ class RetestSourceTests(unittest.TestCase):
             native=root/'native';(native/'fixtures').mkdir(parents=True)
             for path in (native/'FM27Simulator.exe',native/'fixtures/match.pkm'):path.write_bytes(b'test fixture')
             snapshot={'teams':[{'name':'Opponent'},{'name':'Own'}],'match_importance':19}
-            encode=lambda s:json.dumps(s,sort_keys=True).encode()
+            encode=lambda s,began=False:json.dumps(s,sort_keys=True).encode()
             variants=('A_2_H','B_0_A')
-            for variant in variants:(old_dir/f'{variant}.json').write_text(json.dumps(snapshot),encoding='utf8')
+            for variant in variants:
+                (old_dir/f'{variant}.json').write_text(json.dumps(snapshot),encoding='utf8')
+                (old_dir/f'{variant}.bin').write_bytes(encode(snapshot))
             (old_dir/'provenance.json').write_text(json.dumps({'config_hashes':{v:hashlib.sha256(encode(snapshot)).hexdigest() for v in variants},'seeds':[42,43]}),encoding='utf8')
             old={'id':'old','status':'complete','experiment_type':'save_opponents','_dir':old_dir,
                  'event_telemetry':True,
                  'schedule':{v:{'group':v[0],'opponent':'Opponent','opponent_key':'opponent','venue':v[-1],'tested_side':int(v[-1]=='A')} for v in variants}}
             jobs={'old':old}
             ns=dict(json=json,urlparse=urlparse,LOCK=threading.RLock(),JOBS=jobs,hashlib=hashlib,
-                    encode_scenario=encode,integer=lambda v,*_:int(v),
+                    encode_scenario=encode,sys=sys,legality=SimpleNamespace(RULES=1,require=lambda *_:None,same_input=lambda a,b:a==b),integer=lambda v,*_:int(v),
                     SAVE_LIBRARY=SimpleNamespace(real_active=False,active=False),validate_scenario=copy.deepcopy,
                     enabled_pool=lambda _:False,worker_limits=lambda:{'recommended':1,'maximum':8},
                     desktop_engine=SimpleNamespace(require_available=lambda _:None,sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()),

@@ -67,13 +67,14 @@ async function importPoolFiles(files){
 }
 async function poolImportFiles(event){
  const files=[...event.target.files];if(!files.length)return;
+ clearActionError();
  const button=$('#pool-import-fmf');if(button){button.disabled=true;button.textContent='正在导入…'}
  const {imported,failures}=await importPoolFiles(files);
  if(imported&&randomSelectionPending){poolData().enabled=true;randomSelectionPending=false;save()}
  event.target.value='';
  render();
  toast(imported?`已导入 ${imported} 套战术`+(failures.length?`，${failures.length} 个失败`:''):'没有导入成功');
- if(failures.length)setTimeout(()=>toast(failures[0]),1200);
+ if(failures.length)showActionError('部分战术未导入',failures.join('\n'));
 }
 function bindPool(){
  if(randomOptions.hidden)return;

@@ -34,12 +34,10 @@ def moved_cells(app, scenario, side, phase, slot, position):
     team = scenario['teams'][side]
     cells = copy.deepcopy(team['phases'][phase])
     cells[slot]['position'] = position
-    if scenario['rules'] == 'game':
-        source = app.desktop_source_plans.baseline(app, team)
-        for index, cell in enumerate(cells):
-            if (index != slot and app.desktop_source_plans.cell(source, phase, cell) is None
-                    and cell['role'] not in app.role_options(cells, phase, cell['position'])):
-                return cells, index
+    for index, cell in enumerate(cells):
+        if (index != slot and cell['role'] not in app.role_options(cells, phase, cell['position'])
+                and cell['role'] in app.role_options(team['phases'][phase], phase, cell['position'])):
+            return cells, index
     return cells, None
 
 
@@ -113,7 +111,9 @@ def candidates(app, scenario, side, kind, phases, slots, groups, mark_position, 
                     key = str(group['id'])
                     for option in group['options']:
                         value = option['id']
-                        if value == cell['instructions'][key] or value and policy[value] != '0':
+                        # Where the role fixes the current value, taking it away would change nothing.
+                        if (value == cell['instructions'][key] or value and policy[value] != '0'
+                                or not value and policy[cell['instructions'][key]] == '3'):
                             continue
                         if (value == 34 and mark_player is None) or (value == 35 and not mark_position):
                             continue
@@ -128,13 +128,13 @@ def candidates(app, scenario, side, kind, phases, slots, groups, mark_position, 
                                'cell': change, 'adjustments': []}
 
 
-def orient(app, scenario, reverse):
+def orient(app, scenario, reverse, began=False):
     if reverse:
         teams = scenario['teams']
         scenario['teams'] = [app.transplant_team(teams[1], 0), app.transplant_team(teams[0], 1)]
         if 'experimental_execution' in scenario:
             scenario['experimental_execution'].reverse()
-    return app.validate_scenario(scenario)
+    return app.validate_scenario(scenario, began)
 
 
 def smallest_edit(team, change):
@@ -251,8 +251,9 @@ def copied(value):
 class PlannedScenarios:
     """Builds the match input behind any label of an automatic plan."""
 
-    def __init__(self, app, settings, bases):
+    def __init__(self, app, settings, bases, began=False):
         self.app, self.settings, self.bases = app, settings, bases
+        self.began = began  # the experiment is older than the check of its tactics, see desktop_legality.refuse
         self.ready, self.written = {}, set()
         self.lock = threading.Lock()
 
@@ -272,7 +273,7 @@ class PlannedScenarios:
         else:
             for index in active:
                 apply_edit(team, self.settings['options'][index])
-        scenario = orient(self.app, scenario, where['reverse'])
+        scenario = orient(self.app, scenario, where['reverse'], self.began)
         baseline = self.ready.get(own_label(self.settings, context))
         return shared_copy(scenario, baseline) if baseline else scenario
 
