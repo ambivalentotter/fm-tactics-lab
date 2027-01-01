@@ -412,6 +412,13 @@ function experimentOverview(job){
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
+// When an experiment was made: the day in words where it is near, and the time to the minute.
+function historyTime(created,now=new Date()){
+ const made=new Date(created*1000),language=window.FM27I18n.language,midnight=date=>new Date(date.getFullYear(),date.getMonth(),date.getDate());
+ const days=Math.round((midnight(now)-midnight(made))/864e5),time=made.toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'});
+ return `${days===0?FM27I18n.translate('今天'):days===1?FM27I18n.translate('昨天'):made.toLocaleDateString(language,made.getFullYear()===now.getFullYear()?{day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'})} ${time}`;
+}
+const historyState={complete:'已完成',cancelled:'已取消',interrupted:'已中断',paused:'已暂停',error:'有比赛失败',queued:'等待中',running:'进行中'};
 function openExperimentPicker(baseline){
  const id=selectedJob.id;
  const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
@@ -424,13 +431,16 @@ function openExperimentPicker(baseline){
    <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
    <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
   ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
-   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${esc(FM27I18n.translate(jobProgress(job)))} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
+   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.status==='complete'||!historyState[job.status]?'':`<b>${historyState[job.status]}</b> · `}${esc(FM27I18n.translate(jobProgress(job)))} · ${[historyTime(job.created),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}<p class="muted" data-no-match hidden>没有符合的实验</p></div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
  const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
  dialog.querySelector('[data-filter]').oninput=event=>{
   search=event.target.value.trim().toLocaleLowerCase();narrow();
  };
- const narrow=()=>entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+ const narrow=()=>{
+  entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+  dialog.querySelector('[data-no-match]').hidden=!entries.length||entries.some(button=>!button.hidden);
+ };
  if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
  const applyChoice=value=>{
   if(value===undefined)historyBaselines.delete(id);else historyBaselines.set(id,value);

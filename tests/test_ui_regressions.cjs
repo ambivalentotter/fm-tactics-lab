@@ -81,9 +81,22 @@ test('the experiment history gives the same progress as the page of the experime
  const job={id:'a',name:'Lab',status:'cancelled',completed:8,total:218780,projected:9537,created:1,tactical_screen:{automatic:7}};
  const c=context({selectedJob:job,history:[job,{id:'b',name:'Run',completed:1200,total:1500,created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],resultFilterBind(){},
   FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
+ vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
  c.openExperimentPicker(false);
- assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
+ // One that did not simply finish says how it stands.
+ assert.match(shown,/<small><b>已取消<\/b> · 8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
+ const now=new Date(2027,0,2,12),at=(...day)=>c.historyTime(new Date(...day)/1000,now);
+ assert.match(at(2027,0,2,9,5),/^今天 09:05/);assert.match(at(2027,0,1,23,59),/^昨天 11:59/);assert.match(at(2026,11,24,8),/^Dec 24, 2026 08:00/);
+});
+test('a search of the history without a match says so',()=>{
+ const element=more=>({hidden:false,textContent:'',dataset:{},...more}),entry=element({textContent:'Adelaide',dataset:{experiment:'a'}}),none=element({hidden:true}),search=element();
+ const dialog={set innerHTML(_){},querySelectorAll:what=>what==='[data-experiment]'?[entry]:[],querySelector:what=>what==='[data-filter]'?search:what==='[data-no-match]'?none:element(),showModal(){}};
+ const c=context({selectedJob:{id:'a'},history:[{id:'a',name:'Adelaide',status:'complete',created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],jobProgress:()=>'',resultFilterBind(){},resultExperimentShown:()=>true,
+  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
+ vm.runInContext(fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
+ c.openExperimentPicker(false);
+ const type=value=>{search.oninput({target:{value}});return [entry.hidden,none.hidden];};
+ assert.deepEqual(type('lions'),[true,false]);assert.deepEqual(type('ade'),[false,true]);
 });
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});
