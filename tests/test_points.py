@@ -38,6 +38,29 @@ class Points(unittest.TestCase):
         row = (1, 1, 1.5, 1.5, 12, 12, 4, 4)
         self.assertLess(points.measures(*row)[1], points.measures(2, *row[1:])[1])
 
+    def test_looks_share_the_chance_of_one(self):
+        self.assertEqual(points.looks((400,)), (points.looks((1000,))[0],))
+        self.assertAlmostEqual(points.looks((400,))[0], .025, 6)
+        chances = points.looks((100, 200, 300, 400))
+        self.assertEqual(sorted(chances), list(chances))
+        self.assertTrue(.025 > chances[-1] and sum(chances) > .025)
+        for found, known in zip(chances, (.00252, .00669, .01161, .01747)):  # worked out on a finer grid
+            self.assertAlmostEqual(found, known, 4)
+
+    def test_usual_range(self):
+        gap, low, high = points.of_pair(*({('one', 'home', 'even'): (500, [0.] * 3, points.LUCK)} for _ in range(2)))
+        self.assertAlmostEqual(points.usual_reach(2 / 500), high, 3)
+        self.assertLess(points.usual_reach(2 / 500, ('underdog',)), points.usual_reach(2 / 500))
+        self.assertGreater(points.usual(2 / 500)[0], points.usual(2 / 500)[1])
+
+    def test_points_won_against_the_estimate(self):
+        def side(won, score):
+            return {('one', 'home', 'even'): (500, [won, score, score], points.LUCK)}
+        for won, against in ((.2, False), (0., True), (-.1, True), (.5, False)):
+            self.assertEqual(points.contradicted(side(1.3, 1.3), side(1.3 + won, 1.5)), against, won)
+            self.assertEqual(points.contradicted(side(1.3 + won, 1.5), side(1.3, 1.3)), against, won)
+        self.assertIsNone(points.contradicted({}, {}))
+
     def test_ranges_of_equal_tactics(self):
         draw, inside = random.Random(5), 0
         for _ in range(200):

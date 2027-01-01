@@ -176,3 +176,82 @@ def of_pair(first, second, chance=.025):
     freedom = total * total / math.fsum(part * part / free for part, free in parts)
     reach = critical(chance, round(freedom, 1)) * math.sqrt(total)
     return [round(value, 4) for value in (gap, gap - reach, gap + reach)]
+
+
+# Proofs ------------------------------------------------------------------------------
+
+def contradicted(first, second, chance=.025):
+    """Whether the points really won speak against the estimate by more than luck explains; None where there is no estimate.
+
+    The gap in points won is compared with the estimate from the same matches. They share most of their luck, so it is
+    the luck and the misfit of their difference that count. Against the estimate: towards 0 and beyond it. If the
+    estimate is right, this is said with the given chance, also of a proof that ended because of its estimate.
+    """
+    estimate = of_pair(first, second)
+    if estimate is None:
+        return None
+    share = 1 / len(first)
+    weight = weights(math.fsum(share * share / one[key][0] for one in (first, second) for key in first))
+    short = [weight[0] - 1, weight[1], weight[2]]     # the estimate minus the points won
+    gap = variance = below = 0.
+    for sign, one in ((-1, first), (1, second)):
+        for count, means, spread in one.values():
+            gap += sign * share * math.fsum(map(mul, short, means))
+            part = share * share * math.fsum(short[a] * short[b] * spread[a][b] for a in range(3) for b in range(3)) / count
+            variance += part
+            below += part * part / (count + 1)
+    uneven = share * sum(quality != 'even' for _, _, quality in first)
+    other = (2 * math.fsum(w * w * miss for w, miss in zip(short, MISFIT))
+             + (estimate[0] * (1 - weight[0])) ** 2 * (WORTH_ERROR[0] ** 2 + (uneven * WORTH_ERROR[1]) ** 2))
+    total, free = variance + other, max(1., variance * variance / below - 2) if below else 1e6
+    freedom = total * total / (variance * variance / free + other * other / FREEDOM)
+    return math.copysign(gap, gap * estimate[0]) > critical(chance, round(freedom, 1)) * math.sqrt(total)
+
+
+def usual(size, qualities=('even',)):
+    """(variance, the part of it that more matches do not lower) of an estimated gap near 0. ``size``: as in weights()."""
+    weight, luck = weights(size), 0.
+    for quality in qualities:
+        scaled = [value * scale for value, scale in zip(weight, (1., QUALITY[quality], QUALITY[quality]))]
+        luck += math.fsum(scaled[a] * scaled[b] * LUCK[a][b] for a in range(3) for b in range(3)) / len(qualities)
+    misfit = 2 * math.fsum(w * w * miss for w, miss in zip(weight, MISFIT))
+    return size * luck + misfit, misfit
+
+
+def usual_reach(size, qualities=('even',), chance=.025):
+    """How far a range usually reaches to each side of the estimate."""
+    variance, misfit = usual(size, qualities)
+    return critical(chance, round(FREEDOM * (variance / misfit) ** 2, 1)) * math.sqrt(variance)
+
+
+@lru_cache(256)
+def looks(matches, qualities=('even',), chance=.025):
+    """One-sided chance for each look at the same two tactics, after so many matches of each, so that all looks
+    together are wrong with ``chance``.
+
+    What a look adds to the one before is independent of it, because every estimate has the least error of its
+    matches. A share t of what is known at the end is given t x t of the chance. The chance of leaving the limits
+    follows by adding up over a grid, from look to look.
+    """
+    known = [1 / usual(2 / count, qualities)[0] for count in matches]
+    steps, found, spent, before = 120, [], 0., None
+    for number, value in enumerate(known):
+        add, spent = chance * (value / known[-1]) ** 2 - spent, chance * (value / known[-1]) ** 2
+        width = math.sqrt(value - (known[number - 1] if number else 0.))
+
+        def beyond(limit):
+            edge = limit * math.sqrt(value)
+            return math.fsum(weight * math.erfc((edge - at) / width / math.sqrt(2)) / 2 for at, weight in before or [(0., 1.)])
+        low, high = 0., 10.
+        while high - low > 1e-7:
+            middle = (low + high) / 2
+            low, high = (middle, high) if beyond(middle) > add else (low, middle)
+        found.append(math.erfc(high / math.sqrt(2)) / 2)
+        bottom, top = -7 * math.sqrt(value), high * math.sqrt(value)
+        step, after = (top - bottom) / steps, []
+        for place in range(steps + 1):
+            at = bottom + place * step
+            density = math.fsum(weight * math.exp(-((at - one) / width) ** 2 / 2) for one, weight in before or [(0., 1.)])
+            after.append((at, density / width / math.sqrt(2 * math.pi) * step * (.5 if place in (0, steps) else 1.)))
+        before = after
+    return tuple(found)
