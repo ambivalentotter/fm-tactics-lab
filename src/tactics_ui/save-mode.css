@@ -142,7 +142,8 @@
 .tactical-lab-dialog .pitch-lines{opacity:.4}
 .lab-pitch{aspect-ratio:auto;height:430px;max-height:none;background:repeating-linear-gradient(0deg,#24493b 0,#24493b 43px,#294e40 43px,#294e40 86px)}
 .lab-position{position:absolute;transform:translate(-50%,-50%);display:grid;place-content:center;width:16.2%;min-height:44px;padding:3px 1px;border:1px solid #ffffff59;border-radius:7px;background:#15372f;color:#fff;font-size:12px;cursor:pointer}
-.lab-place-roles{display:grid;gap:6px;margin-top:8px}.lab-place-roles label{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.lab-place-roles span{min-width:11em}.lab-place-roles select{width:auto;min-width:15em}
+.lab-place-roles{display:grid;gap:6px;margin-top:8px}.lab-place-roles label{display:grid;grid-template-columns:12em 19em minmax(0,1fr);align-items:center;gap:4px 10px}.lab-place-roles select{width:100%}
+@media(max-width:700px){.lab-place-roles label{grid-template-columns:1fr}}
 .lab-position small{font-size:10px;line-height:1.2;color:#d7e9db;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lab-position:hover:not(:disabled){border-color:#bd98ef}
 .lab-position:focus-visible{outline:2px solid #bd98ef;outline-offset:2px}
