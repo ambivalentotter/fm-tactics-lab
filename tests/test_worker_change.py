@@ -88,8 +88,11 @@ class EngineTests(test_worker_share.SharedEngines):
             self.share.resize(2)
             self.until(lambda: self.running() == 2)
             self.share.resize(5)
-            runner.run(tasks(range(12, 60)), done.append)
-            self.assertEqual(runner.slots.used, 5)
+            # These matches take no time: four engines could play them all before the fifth is there. So they
+            # are held back until it is, and the engines kept waiting for them do not count as idle.
+            self.share.patience = 60
+            five = lambda task: self.until(lambda: runner.slots.used == 5)
+            runner.run([{**task, 'prepare': five} for task in tasks(range(12, 60))], done.append)
         runner.slots.leave()
         self.assertEqual(sorted(run['seed'] for run in done), list(range(60)))
         self.gone()
