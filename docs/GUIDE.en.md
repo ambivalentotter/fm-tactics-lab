@@ -103,7 +103,7 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 
 **Dropping tactics early.** With **Drop weak tactics early**, tactics that are clearly behind stop after a quarter and after half of the matches, but never before 100 each. The matches they no longer play go to the others, so the total stays the same. It needs at least 200 matches per tactic. A dropped tactic keeps its row and its results, marked as clearly behind, with the round it left after.
 
-You can also switch this on during a comparison of three or more tactics, while it waits, plays or is paused: tick **Drop weak tactics early** in the queue line and select **Apply**. All finished matches count, and nothing is played twice. No matches can be added to that comparison afterwards. In the last tenth of the matches it can no longer be changed.
+You can also switch this on during a comparison of three or more tactics, while it waits, plays or is paused: tick **Drop weak tactics early** in the queue line and select **Apply**. All finished matches count, and nothing is played twice. What a dropped tactic no longer plays is then saved, not given to the others. No matches can be added to that comparison afterwards. In the last tenth of the matches it can no longer be changed.
 
 **Adding matches.** When a comparison of three or more has ended, and early dropping was not switched on while it ran, tick tactics, set **More matches per tactic** and select **Play more with the ticked tactics**. At first those not clearly behind are ticked; dropped ones can be ticked too. After that the ranges are approximate.
 

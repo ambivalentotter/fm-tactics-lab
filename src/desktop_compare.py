@@ -17,11 +17,14 @@ Tactics are judged by the estimated points gap (desktop_points.py) once each has
 that by their net xG.
 
 With ``drop``, tactics clearly behind the best one leave after a quarter and after half of the matches. What
-they would have played goes to the others, so the number of matches stays the same. This can also be switched
-on or off while matches are played (``switch``). The looks and the matches they judge are those of a comparison
-with ``drop`` from its start; looks that were passed meanwhile are left out, except the last one. Switched on
-later, the final verdict keeps the limit it had without early leaving, each look gets EARLY, and no matches can
-be added afterwards, because nothing is left of the allowed error.
+they would have played goes to the others, so the number of matches stays the same.
+
+Without ``drop`` from the start, this can be switched on and off again while matches are played (``switch``). The
+looks and the matches they judge are the same; looks that were passed meanwhile are left out, except the last one.
+What a tactic no longer plays is then not played at all: if it went to the others, the moment of switching would
+decide how long they are tested, and a moment chosen by the results so far makes wrong verdicts more frequent. So
+the final verdict is that of a comparison without early leaving and keeps its limit. Each look gets EARLY, and no
+matches can be added afterwards, because nothing is left of the allowed error.
 """
 import hashlib
 import json
@@ -32,7 +35,7 @@ import threading
 import desktop_points as points
 
 VERSION = 1
-SWITCHED = 2        # ``drop`` was switched during play; earlier versions of the app must not continue it
+SWITCHED = 2        # ``drop`` was switched on during play; earlier versions of the app must not continue it
 MOST = 48           # tactics in one comparison
 LEAST = 2           # matches per cell, so that each has a spread
 SURE = .05          # chance that any tactic is called behind one that is no better, all tactics and looks together
@@ -43,7 +46,6 @@ COLUMNS = ('matches', 'net', 'variance', 'freedom', 'xg', 'xga', 'gf', 'ga', 'po
 
 
 # Matches ---------------------------------------------------------------------
-
 
 class Layout:
     """Which cells there are and which tactics each one's matches count for."""
@@ -146,7 +148,6 @@ def split_runs(settings, runs):
 
 
 # Figures ---------------------------------------------------------------------
-
 
 class Cells:
     """Averages and spread of each cell, from all of its matches or from the first ``limit[cell]``."""
@@ -357,7 +358,6 @@ def _differences(judged, leader, chances):
 
 # Plan --------------------------------------------------------------------------
 
-
 def _matches(settings, each):
     return sum(layout(settings).targets(each).values())
 
@@ -391,7 +391,7 @@ def size(settings, matches):
 
 
 def _judged(settings):
-    """The numbers of the looks that are judged; listed in the settings once ``drop`` was switched during play."""
+    """The numbers of the looks that are judged; listed in the settings once ``drop`` was switched on during play."""
     return settings.get('looks', range(1, len(looks(settings)) + 1) if settings['drop'] else [])
 
 
@@ -413,11 +413,6 @@ def _rounds(settings, found):
     def needed(left):
         """Matches per cell of every tactic, when those still in need ``left``."""
         return [out[tactic][1] if tactic in out else left for tactic in range(count)]
-    def total(need):
-        if 'looks' not in settings:
-            return _matches(settings, need)
-        # Switched on during play, a tactic that left may have played more than was judged.
-        return sum(max(target, len(found.get(cell, ()))) for cell, target in layout(settings).targets(need).items())
 
     if settings['drop'] or 'looks' in settings:
         for number, look in enumerate(looks(settings), 1):
@@ -434,14 +429,14 @@ def _rounds(settings, found):
             if len(out) == count - 1:
                 break
         else:
-            # The most each remaining tactic can play within the same total.
             number, low, high = _count(settings), plan['each'] // 2, plan['total']
+            if _late(settings):
+                low = high = plan['each']
+            # Otherwise the most each remaining tactic can play within the same total.
             while low < high:
                 middle = (low + high + 1) // 2
-                low, high = (middle, high) if total(needed(middle)) <= plan['total'] else (low, middle - 1)
+                low, high = (middle, high) if _matches(settings, needed(middle)) <= plan['total'] else (low, middle - 1)
             each = needed(low)
-    # Matches added since then count for no tactic's part of the plan.
-    each = settings.get('played', each)
     for part, more in enumerate(settings.get('more', []) if not waiting else [], 1):
         if not _full(settings, found, each):
             break
@@ -452,13 +447,15 @@ def _rounds(settings, found):
 
 
 def switch(settings, runs, on):
-    """Switch early leaving on or off while the comparison is played.
+    """Switch early leaving on, or off again, while a comparison planned without it is played.
 
     What was judged stays. Switched on, the last look whose matches are complete is judged now and the later ones
     when their matches are; the looks before it are left out. Each look judges the matches planned for it, whatever
     was played since, and has its own limit. So all of them together are wrong no more often than SURE, whenever and
     for whatever reason early leaving is switched.
     """
+    if 'looks' in settings['plan']:
+        raise ValueError('从一开始就提前淘汰，不能更改')
     found = split_runs(settings, runs)
     _, state, judged = _rounds(settings, found)
     sizes = list(enumerate(looks(settings), 1))
@@ -470,7 +467,7 @@ def switch(settings, runs, on):
     else:
         changes.append(dict(on=on, matches=len(runs)))
     settings.update(drop=on, looks=judged + later, compare=SWITCHED, drop_changes=changes)
-    if _late(settings) and not settings['looks']:    # nothing was judged: as if it had never been switched on
+    if not settings['looks']:    # nothing was judged: as if it had never been switched on
         del settings['looks']
         settings['compare'] = VERSION
 
@@ -492,7 +489,7 @@ def evaluate(settings, runs):
     table['at_most'] = table['projected'] = played + len(needs) + later
     plan.latest = played, cells
     everywhere, tactics = range(plan.contexts), range(plan.tactics)
-    if 'looks' in settings and not settings.get('more'):
+    if _late(settings):
         # What a tactic has played when it leaves can be more than the look judged.
         each = [_played(plan, found, tactic) if state['dropped'][tactic] else value for tactic, value in enumerate(each)]
     table['tactics'] = [dict(figures=cells.figures(tactic, everywhere), each=each[tactic]) for tactic in tactics]
@@ -575,8 +572,6 @@ def add(settings, table, tactics, matches):
         raise ValueError('请选择要继续比赛的战术和场数')
     before = [row['each'] for row in table['tactics']]
     each = max(1, round(matches / len(settings['contexts'])))
-    if 'looks' in settings:
-        settings.setdefault('played', before)
     after = [value + each if tactic in tactics else value for tactic, value in enumerate(before)]
     settings.setdefault('more', []).append(dict(tactics=sorted(tactics), each=each))
     return _matches(settings, after) - _matches(settings, before)

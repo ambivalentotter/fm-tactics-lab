@@ -336,9 +336,7 @@ class Plan(unittest.TestCase):
 
     def test_early_leaving_switched_on_during_play_uses_the_looks_of_the_plan(self):
         strength = lambda tactic, context: -2. * (tactic > 2)
-        whole = settings(5, 3, False, 80, True)
-        runs, table = play(whole, strength)
-        each, total = [row['each'] for row in table['tactics']], whole['plan']['total']
+        total = settings(5, 3, False, 80)['plan']['total']
         for share, judged, left in ((0, [1, 2], 1), (.1, [1, 2], 1), (.4, [1, 2], 1), (.8, [2], 2)):
             made = settings(5, 3, False, 80)
             first = compare.evaluate(made, [])['needs']
@@ -356,14 +354,14 @@ class Plan(unittest.TestCase):
             played = [row['each'] for row in last['tactics']]
             least = max(80 // 4, int(80 * share))
             self.assertTrue(all(least <= number <= least + (share > .25) for number in played[3:]))
-            # The others keep every match planned for them, and get what the two no longer play.
-            self.assertGreater(min(played[:3]), 80)
-            self.assertLessEqual({item for item in first if int(item[0][1:3]) < 3}, {(run['variant'], run['seed']) for run in runs})
-            self.assertTrue(total - 3 * 6 <= len(runs) <= total)
-            if share <= .1:
-                self.assertEqual(played, each)
+            # The others play exactly the matches planned for them; what the two no longer play is saved.
+            self.assertEqual(played[:3], [80] * 3)
+            self.assertEqual({item for item in first if int(item[0][1:3]) < 3},
+                             {(run['variant'], run['seed']) for run in runs if int(run['variant'][1:3]) < 3})
+            self.assertEqual(len(runs), last['matches'])
+            self.assertLessEqual(len(runs), total - 2 * 6 * (80 - least - 1))
             # A stop at any time, and the matches in any order, decide the same.
-            for stop in (len(before) + 7, total - 20):
+            for stop in (len(before) + 7, len(runs) - 20):
                 part = play(made, strength, before, stop=stop)[0]
                 self.assertEqual(json.dumps(play(json.loads(json.dumps(made)), strength, part[::-1])[1]), json.dumps(last))
             # The allowed error is used up: no more matches can be added, also not after switching off.
@@ -418,19 +416,18 @@ class Plan(unittest.TestCase):
 
     def test_switched_off_again_those_that_left_stay_out_and_no_other_leaves(self):
         strength = lambda tactic, context: -2. * (tactic == 4) - .4 * (tactic == 3)
-        made = settings(5, 3, False, 80, True)
-        runs, table = play(made, strength, stop=1000)
-        self.assertEqual(table['dropped'], [None] * 4 + [1])
+        made = settings(5, 3, False, 80)
+        runs, _ = play(made, strength, stop=700)
+        compare.switch(made, runs, True)
+        self.assertEqual(compare.evaluate(made, runs)['dropped'], [None] * 4 + [1])
         self.assertEqual(play(made, strength, runs)[1]['dropped'], [None] * 3 + [2, 1])
         compare.switch(made, runs, False)
         self.assertEqual((made['drop'], made['looks']), (False, [1]))
         runs, last = play(made, strength, runs)
         self.assertEqual((last['dropped'], last['rounds']), ([None] * 4 + [1], 3))
-        self.assertLessEqual(len(runs), made['plan']['total'])
-        # Switched off before anything was judged, all of them play the whole plan.
-        made = settings(5, 3, False, 80, True)
-        compare.switch(made, [], False)
-        self.assertEqual([row['each'] for row in play(made, strength)[1]['tactics']], [80] * 5)
+        self.assertEqual([row['each'] for row in last['tactics']][:4], [80] * 4)
+        # Chosen from the start it stays as planned.
+        self.assertRaises(ValueError, compare.switch, settings(5, 3, False, 80, True), [], False)
 
     def test_more_matches_for_some_tactics(self):
         made = settings()
@@ -676,8 +673,9 @@ class Experiment(HistoryCase):
         job = app.JOBS[self.id]
         table = job['tactical_report']
         self.assertEqual((job['status'], len(self.played), len(set(self.played))), ('complete', job['completed'], job['completed']))
-        self.assertTrue(total - 32 < job['completed'] <= total)
-        self.assertGreater(table['tactics'][3]['each'], 32)
+        self.assertEqual([row['each'] for row in table['tactics']][1:], [32] * 3)
+        self.assertEqual(job['completed'], 3 * 8 * 32 + table['tactics'][0]['figures'][0])
+        self.assertEqual(job['total'], job['completed'])
         self.post('/api/queue/drop', {'id': self.id, 'on': False}, 400)
         # Before the start and while it is paused it only changes the plan, which the saved record follows.
         job = self.begin(**ask)
@@ -685,7 +683,7 @@ class Experiment(HistoryCase):
             self.post('/api/queue/drop', {'id': self.id, 'on': on})
             self.assertEqual(json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))['tactical_screen'], json.loads(json.dumps(job['tactical_screen'])))
             self.assertEqual(job['tactical_screen']['drop'], on)
-            self.assertEqual(app.compare_mode.drop_state(job), dict(on=on, refusal=None, more=False))
+            self.assertEqual(app.compare_mode.drop_state(job), dict(on=on, refusal=None, planned=False))
         self.post('/api/queue/drop', {'id': self.id, 'on': 1}, 400)
 
     def test_where_early_leaving_cannot_be_switched_the_reason_is_given(self):
@@ -693,11 +691,12 @@ class Experiment(HistoryCase):
         for more, words in ((dict(tactics=made[:2], opponents=made[3:], matches=64), '三套或更多'), (dict(tactics=made[:3], opponents=made[3:]), '场数太少')):
             self.begin(**more)
             self.assertIn(words, self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
-        # The switch is shown for three or more tactics only. Chosen from the start, matches can be added at the end.
+        # The switch is shown for three or more tactics only. Chosen from the start, it stays.
         self.assertIsNone(app.compare_mode.drop_state(self.begin(tactics=made[:2], opponents=made[3:])))
         self.assertIsNone(app.compare_mode.drop_state({}))
         job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50, drop=True)
-        self.assertEqual(app.compare_mode.drop_state(job), dict(on=True, refusal=None, more=True))
+        self.assertEqual(app.compare_mode.drop_state(job), dict(on=True, refusal='从一开始就提前淘汰，不能更改', planned=True))
+        self.assertIn('不能更改', self.post('/api/queue/drop', {'id': self.id, 'on': False}, 400)['error'])
         job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50)
         job['completed'] = round(.9 * job['total']) + 1
         self.assertIn('即将结束', self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])

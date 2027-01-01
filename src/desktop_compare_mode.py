@@ -138,7 +138,7 @@ def drop_state(job):
     settings = job.get('tactical_screen') or {}
     if 'compare' not in settings or len(settings['tactics']) < 3 or 'series' in job:
         return None
-    return dict(on=settings['drop'], refusal=drop_refusal(job), more='looks' in settings['plan'])
+    return dict(on=settings['drop'], refusal=drop_refusal(job), planned=settings['plan']['rounds'] > 1)
 
 
 def drop_refusal(job):
@@ -150,8 +150,8 @@ def drop_refusal(job):
         return '此实验进行中不能更改'
     if settings.get('more'):
         return '追加的比赛不提前淘汰'
-    if settings['drop'] and 'looks' not in settings and 'looks' not in settings['plan']:
-        return '此实验由较早版本开始，不能更改'
+    if settings['plan']['rounds'] > 1:
+        return '从一开始就提前淘汰，不能更改'
     if not compare.looks(settings):
         return '每套战术的场数太少，不能提前淘汰'
     if job['completed'] >= NEARLY * settings['plan']['total']:

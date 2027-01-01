@@ -44,7 +44,7 @@ function drawDrop(put){
  $('#queue-drop-part').hidden=false;
  box.checked=queueDropTicked?.on??row.drop.on;box.disabled=!!row.drop.refusal;
  box.title=row.drop.refusal||'';$('#queue-drop-part').title=row.drop.refusal?'':$('#queue-drop-part').dataset.tip;
- $('#queue-drop-last').hidden=row.drop.more;
+ $('#queue-drop-note').hidden=row.drop.planned;
  put($('#queue-drop-name'),queueState.experiments.length>1?queueName(row):'');
  return false;
 }
@@ -195,7 +195,7 @@ async function queueAct(id,act,button){
 }
 {
  const section=document.createElement('section');section.id='queue';section.className='queue';section.hidden=true;section.setAttribute('aria-labelledby','queue-title');
- section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list"><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status"></span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><span id="queue-workers-part" hidden><label id="queue-drop-part" data-tip="在四分之一和一半的比赛后检验，但不早于每套 100 场。已完成的比赛都算数。"><input id="queue-drop" type="checkbox"><span>提前淘汰落后的战术</span><span id="queue-drop-name" translate="no"></span><small id="queue-drop-note"><span>明显落后的战术停止，余下的比赛分给其他战术。</span><span id="queue-drop-last"> 之后不能追加比赛。</span></small></label><label id="queue-workers-label" title="进行中的实验平分这些并行；减少时，多出的引擎先打完手上的比赛。">进行中的并行数<input id="queue-workers" type="number" step="1" aria-label="进行中的实验的并行数"></label><button type="button" id="queue-workers-apply" class="button small" disabled>应用</button><span id="queue-workers-now" role="status"></span></span><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
+ section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list"><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status"></span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><span id="queue-workers-part" hidden><label id="queue-drop-part" data-tip="在四分之一和一半的比赛后检验，但不早于每套 100 场。已完成的比赛都算数。"><input id="queue-drop" type="checkbox"><span>提前淘汰落后的战术</span><span id="queue-drop-name" translate="no"></span><small id="queue-drop-note"><span>明显落后的战术停止，余下的比赛不再进行。</span> <span>之后不能追加比赛。</span></small></label><label id="queue-workers-label" title="进行中的实验平分这些并行；减少时，多出的引擎先打完手上的比赛。">进行中的并行数<input id="queue-workers" type="number" step="1" aria-label="进行中的实验的并行数"></label><button type="button" id="queue-workers-apply" class="button small" disabled>应用</button><span id="queue-workers-now" role="status"></span></span><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
  $('.runbar').prepend(section);
  const list=$('#queue-list'),rowOf=event=>event.target.closest?.('[data-queue-id]');
  $('#queue-toggle').onclick=()=>{queueChoice=queueOpen()?'folded':'open';localStorage.setItem('fm27-queue',queueChoice);drawQueue();};
