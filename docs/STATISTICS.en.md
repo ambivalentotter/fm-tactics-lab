@@ -176,7 +176,7 @@ They change only how the results table is shown and ordered. Matches, retests, v
 
 The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. What a match counts for is its calm score in points: the points that its chances, with a small part of its goals, bring on average (`src/desktop_points.py`). It has less luck than the goals or the points themselves. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
 
-The search makes no claim, and its own figures are not shown: the best of many candidates looks better than it is. Only the proof measures a gain. Without it the page says that no gain was measured.
+The search proves nothing: the best of many candidates looks better than it is. Until the proof has figures, the page shows what the search estimates for its best tactic so far, marked as not yet proven. Only the proof measures a gain. Without it the page says that no gain was measured.
 
 The code can also rate 2 to 20 whole tactics; the interface does not offer this. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
 
@@ -186,7 +186,7 @@ The tactic found plays the user's own on new seeds, half the matches each, after
 
 A fifth of the matches is kept for the proof, at least 800, or 400 where the search needs the rest (about 960 after a rating). There are up to four looks, after each quarter. The estimate is checked from 100 matches per tactic on, so an earlier look is left out. Each look has its own small chance of a false result: after a share `t` of what the whole proof tells, `t²` of the 2.5% on each side is used (error spending [3, 6]). With 95% confidence the ranges of all looks contain the true gap, so the proof may end after any look, for any reason.
 
-The proof ends by itself at the first look whose range leaves 0, on either side, and at a look where the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. A match without goals, shots or shots on target is left out together with the other tactic's match on the same seed, and the page counts both. Until the proof ends, also while its rest is played, the page says whether the new tactic is ahead or behind so far, by the range of the last look. In simulations with the usual luck and misfit:
+The proof ends by itself at the first look whose range leaves 0, on either side, and at a look where the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. A match without goals, shots or shots on target is left out together with the other tactic's match on the same seed, and the page counts both. Until the proof ends, also while its rest is played, the page says whether the new tactic is ahead or behind so far, by the range of the last look. In simulations with the usual luck and misfit, for a tactic that was not chosen by the calm score:
 
 | True gap, points per match | 800 matches: better / played | 1,000 matches | 2,000 matches |
 |---|---|---|---|
@@ -200,13 +200,15 @@ An early end has a price: a wider range, and a proven gain that is shown too hig
 
 The page says so when the points really won speak against the estimate by more than luck explains. Both come from the same matches and share most of their luck, so only the luck and misfit of their difference count. If the estimate is right, this warning appears by chance in about 2% of proofs.
 
-If the whole proof is unclear but in favour of the new tactic, the user can add one second proof of at least 2,400 matches. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. With two proofs, a tactic that gains nothing is called better in about 3.3% of cases, against 2.3% with one. Playing everything on offer, the rest of ended proofs included, calls it better at some point in about 3.9%.
+If the whole proof is unclear but in favour of the new tactic, the user can add one second proof of at least 2,400 matches. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. A second proof is a second chance to be lucky, so a tactic that gains nothing is called better more often than with one proof.
+
+Fresh matches remove the luck of the search, but not what the calm score misses about a tactic. The search chooses by that score, so it favours tactics the score flatters.
 
 ### 3. Several starting tactics
 
 The search and its proof run once for each tactic, one after the other, each on its own. Every gain is measured against that tactic's own original, so gains do not rank the tactics.
 
-The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. That the searches chose the new versions therefore does not bias it. It plays the same opponents as the searches, so its ranking holds for these opponents.
+The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. They remove the luck of the searches, but not what the calm score misses about the tactics they chose. It plays the same opponents as the searches, so its ranking holds for these opponents.
 
 ## Seeds
 

@@ -25,8 +25,10 @@ Afterwards the user may, once each, search further when nothing was found, or pr
 tactic again when the whole proof was unclear but in its favour. The second proof is judged
 on its own fresh matches alone, never pooled with the first, and by the same rule: each proof
 has its own 95% range. It is a second chance to be lucky: a tactic that gains nothing is
-called better in about 3.3% of cases with two proofs, and in about 3.9% at some point if
-everything on offer is played.
+called better more often with two proofs than with one.
+
+Fresh matches remove the luck of the search, but not what the calm score misses about a tactic. The search
+chooses by that score, so it favours tactics the score flatters.
 
 While the search goes on, table['best'] also holds what its matches say about the tactic found so far: 'gain', 'low'
 and 'high' over the user's own, per match, in the measure of the search. It is an estimate and proves nothing.
