@@ -93,5 +93,13 @@ assert.equal(c.compareDifference(limits.tactical_report,0,1).critical,3);assert.
 c.catalog={points_range:{even:[[100,.2],[200,.14],[400,.1]],underdog:[[100,.1],[200,.07],[400,.05]]}};c.qualities=[];
 assert.deepEqual([50,100,200,400].map(matches=>c.usualRange(matches)),['0.53','0.20','0.14','0.10']);assert.equal(c.usualRange(141),'0.17');
 c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
+// The line under the tables gives the matches played: the plan at first, then what each tactic has, with both ends.
+{
+ const line=job=>/· 每套 (.*?) 场/.exec(text(c.tacticalReport(job)))[1],again=job();again.id='again';
+ assert.equal(line(again),'40');
+ again.tactical_report.tactics[1].figures=figures(.3,160);assert.equal(line(again),'40–160');
+ assert.equal(line({...again,id:'again1',status:'running'}),'40');
+ assert.equal(line({...again,id:'again2',status:'running',tactical_screen:{...again.tactical_screen,more:[{tactics:[1],each:30}]}}),'40–160');
+}
 console.log('Tactic comparison verified');
 })().catch(error=>{console.error(error);process.exit(1);});

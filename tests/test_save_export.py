@@ -17,6 +17,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
 import desktop_coach_presets
 import desktop_game_db_names
+import desktop_generation_inputs
 import desktop_real_generation
 import desktop_real_library
 import desktop_generation_protocol
@@ -469,6 +470,29 @@ class SaveLibraryLeagueTests(unittest.TestCase):
         self.lib.real_active={'key':key,'league':'17:200:2026','token':'t'}
         with self.assertRaises(ValueError)as caught:self.lib.start(str(source))
         self.assertIn('真实AI战术',str(caught.exception))
+
+class ManagedLeagueTests(unittest.TestCase):
+    def find(self,clubs,rounds,club):
+        pairs=[(a,b)for a in range(1,clubs+1)for b in range(1,clubs+1)if a!=b]
+        fixtures=[dict(home_club_uid=a,away_club_uid=b,home_team_slot=0,away_team_slot=0,competition_id=7,stage_id=1,
+                       season_start_year=2026,round=None,date='2026-10-16'if i==0 else'2027-05-09',played=False)
+                  for i,(a,b)in enumerate(pairs+pairs[:rounds])]
+        return desktop_generation_inputs.managed_league(fixtures,[{'uid':i,'teams':[]}for i in range(1,clubs+1)],'2026-09-12',club)
+
+    def test_league_whose_clubs_meet_more_than_twice_is_found(self):
+        for rounds in(0,24):self.assertEqual(self.find(12,rounds,3)['club_uids'],list(range(1,13)),rounds)
+
+    def test_unknown_league_is_named_to_the_user(self):
+        with self.assertRaisesRegex(ValueError,desktop_generation_inputs.LEAGUE_UNKNOWN):self.find(12,24,99)
+        failed=types.SimpleNamespace(returncode=1)
+        with tempfile.TemporaryDirectory()as root:
+            root=Path(root);save=root/'career.fm';save.write_bytes(b'x');out=root/'real_generation';out.mkdir()
+            lib=types.SimpleNamespace(folder=lambda _:root,index_data=lambda _:{'source_sha256':hashlib.sha256(b'x').hexdigest()})
+            for log,text in((desktop_generation_inputs.LEAGUE_UNKNOWN,'^'+desktop_generation_inputs.LEAGUE_UNKNOWN+'$'),('boom','inputs.log')):
+                def run(*_):(out/'inputs.log').write_text('ValueError: '+log,encoding='utf8');return failed
+                with mock.patch.multiple(desktop_real_generation,binding=lambda *_:{},_source=lambda *_:str(save),_run=run):
+                    with self.assertRaisesRegex(ValueError,text):desktop_real_generation.ensure(lib,'k')
+
 
 class RealGenerationTests(unittest.TestCase):
     @classmethod

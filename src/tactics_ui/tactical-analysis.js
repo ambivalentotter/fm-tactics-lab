@@ -153,8 +153,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>两项组合效应 ${select([{id:'flag',label:'顺带标记（不加场次）'},{id:'size',label:'按目标差异寻找（更多场次）'}],'flag','data-lab-interactions')}</label>
  </div><p class="tiny muted" data-lab-promise></p></div>
  <div data-lab-manual hidden><div class="attribute-options">
- <label>探索种子数 <input type="number" data-lab-discovery min="4" max="100" value="8" required></label>
- <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required></label>
+ <label>探索种子数 <input type="number" data-lab-discovery min="4" max="100" value="8" required><small class="lab-estimate-line over" data-lab-discovery-range hidden>请输入 4–100 的整数</small></label>
+ <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required><small class="lab-estimate-line over" data-lab-verification-range hidden>请输入 2–200 的整数</small></label>
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
  <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div></details>
@@ -179,7 +179,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    ...(!get('player-wrap').hidden&&get('player').value!==''?{mark_player:Number(get('player').value)}:{}),
    ...(career?{save_id:saveId,club_uid:clubId,opponents:selected.map(row=>row.key)}:{}),...conditions.payload(),
    seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value),
-   exploration_count:Number(get('discovery').value),validation_count:Number(get('verification').value),
+   ...(get('manual').hidden?{}:{exploration_count:Number(get('discovery').value),validation_count:Number(get('verification').value)}),
    home_away:get('both').checked,validate_all:get('all').checked,plan:get('plan').value,
    target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value,
    event_details:get('events').checked};
@@ -189,7 +189,13 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   clearTimeout(estimateTimer);
   const current=++requestNumber;
   submit.disabled=true;
-  if(!dialog.open||starting||!form.checkValidity())return;
+  if(!dialog.open||starting)return;
+  // Match counts that are not used cannot stop the start; one outside its limits has no estimate.
+  for(const name of ['discovery','verification']){
+   const field=get(name);field.disabled=get('manual').hidden;
+   get(name+'-range').hidden=field.disabled||field.checkValidity();
+  }
+  if(!form.checkValidity()){get('estimate').textContent='';return;}
   const problem=career&&!selected.length?'请选择存档对手':conditions.problem()||(kind==='position'&&!chosenPositions.size?'请在球场上选择至少一个位置':'');
   if(problem){get('estimate').textContent=problem;return;}
   get('estimate').textContent='正在计算场次数';

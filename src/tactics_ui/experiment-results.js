@@ -215,7 +215,9 @@ function abVerdict({points_gap:estimate,status},{range,n},matches){
   const verdict=playing?'目前估计积分，B − A：':tone==='up'?'估计积分：B 更好':tone?'估计积分：B 更差':'估计积分没有明确差别：';
   return [tone,`<span>${verdict}</span> ${abEstimate(estimate,matches)}`];
  }
- return [abTone(range),`<span>${abNetVerdict(range)}</span>${estimate===null&&n<100?' <small>估计积分需要每套至少 100 场</small>':''}`];
+ // The server never stored an estimate for what was finished before version 19; null is too few matches or no shots.
+ const note=estimate===undefined&&!['queued','running'].includes(status)?'按净 xG 判断：此实验早于版本 19':estimate===null&&n<100?'估计积分需要每套至少 100 场':'';
+ return [abTone(range),`<span>${abNetVerdict(range)}</span>${note?` <small>${note}</small>`:''}`];
 }
 function abNetVerdict(range){
  if(!range)return '比赛太少，还不能给出 95% 区间';

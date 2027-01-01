@@ -31,7 +31,7 @@ function open(saved){
   automaticPromise:()=>'',automaticEstimate:()=>'',bind(){},
   api:async(url,data)=>{
    sent.push(JSON.parse(JSON.stringify(data)));
-   return {mode:'direct',contexts:2,left_out:[],place_roles:data.place_roles==='all'?[]:data.positions.map(id=>({position:id,role:data.place_roles[id]||roles[id][0].id,guess:roles[id][0].id,reason:'强战术在此位置最常用的角色',roles:roles[id]}))};
+   return {mode:data.plan==='automatic'?'direct':undefined,contexts:2,left_out:[],place_roles:data.place_roles==='all'?[]:data.positions.map(id=>({position:id,role:data.place_roles[id]||roles[id][0].id,guess:roles[id][0].id,reason:'强战术在此位置最常用的角色',roles:roles[id]}))};
   }});
  // The page's own helpers that this test does not look at, replaced after loading.
  context.labConditionsStub=()=>({payload:()=>({opponents:['current']}),problem:()=>'',redraw(){},opponentCount:()=>1,matchupCount:()=>1,squadNote:()=>'',squadSize:()=>11});
@@ -39,7 +39,7 @@ function open(saved){
  vm.runInContext('var activeJob,polledJob,selectedJob,view;'+read('tactical-analysis.js').split('const leftOutPosition')[0]
   +';labMemory=labMemoryStub;labConditions=labConditionsStub;labTabs=()=>"";bindLabTabs=()=>{};markLabTab=()=>{};openTacticalLab("position");',context);
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {get,sent,settle,
+ return {get,sent,settle,form:element('form'),submit:element('[type=submit]'),
   tick:async id=>{get('pitch').querySelectorAll('[data-lab-position]').find(button=>button.dataset.labPosition===id).onclick();await settle();},
   menus:()=>get('role-list').querySelectorAll('[data-role-for]'),
   choose:async(id,role)=>{const menu=get('role-list').querySelectorAll('[data-role-for]').find(menu=>menu.dataset.roleFor===id);menu.value=role;menu.oninput();element('form').oninput({target:menu});await settle();},
@@ -55,6 +55,20 @@ test('the suggested role is shown with its reason and can be changed and put bac
  assert.match(p.get('role-list').innerHTML,/自选/);
  await p.choose('DMC','DefensiveMidfielder');
  assert.deepEqual(p.sent.at(-1).place_roles,{});
+});
+test('a match count outside its limits says so and leaves no old number of matches on screen',async()=>{
+ const p=open(),valid={discovery:true,verification:true};
+ for(const name in valid)p.get(name).checkValidity=()=>p.get(name).disabled||valid[name];
+ p.form.checkValidity=()=>Object.keys(valid).every(name=>p.get(name).checkValidity());
+ await p.tick('DMC');
+ assert.ok(!('exploration_count' in p.sent.at(-1)));
+ await p.change('plan','manual');assert.equal(p.submit.disabled,false);
+ await p.change('discovery','8');assert.equal(p.sent.at(-1).exploration_count,8);
+ valid.discovery=false;const asked=p.sent.length;await p.change('discovery','2');
+ assert.deepEqual([p.get('discovery-range').hidden,p.get('verification-range').hidden,p.get('estimate').textContent,p.sent.length],[false,true,'',asked]);
+ // The automatic plan does not use the entry, so it does not wait for it either.
+ await p.change('plan','automatic');
+ assert.equal(p.get('discovery-range').hidden,true);assert.equal(p.sent.length,asked+1);assert.ok(!('exploration_count' in p.sent.at(-1)));
 });
 test('only roles of ticked places are sent, and all roles hides the menus',async()=>{
  const p=open();await p.tick('DMC');await p.tick('ML');await p.choose('ML','WideMidfielder');
