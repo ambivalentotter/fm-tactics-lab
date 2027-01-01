@@ -127,8 +127,10 @@ function compareVerdict(job){
   <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}${short}</p>`;
  return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'估计积分最高。':'净 xG 最高。'}</span>
  ${level.length?`<span title="任何战术被误判为落后的机会不超过 5%，已计入所有战术和轮次。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
- <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${short}</p>`;
+ <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${splitQuery(compareShown(job).filter)?' <span>结论按全部比赛得出，不随筛选改变。</span>':''}${short}</p>`;
 }
+// Why a part of the matches is not shown in estimated points, when all of them are.
+const comparePartNote=({tactical_report:all},table)=>compareEstimated(all)&&compareShort(table)?'<p class="tiny muted">按此筛选每套不足 100 场：改为显示净 xG 差。</p>':'';
 function compareReport(job){
  const settings=job.tactical_screen,table=compareReported(job),view=compareView(job);
  const progress=!table?'':table.stage==='done'?'分析完成':table.rounds>1?`第 ${table.round}/${table.rounds} 轮`:'';
@@ -139,7 +141,7 @@ function compareReport(job){
  const model=compareModel(job),more=compareMore(job);
  const filter=splitFilter(compareValues(settings,'matchup'),compareValues(settings,'reverse').map(reverse=>reverse?'A':'H'),view.filter);
  const reference=`<label>对照 <select data-compare-reference><option value="">排名第一</option>${settings.tactics.map((row,index)=>`<option value="${index}" translate="no" ${view.reference===String(index)?'selected':''}>${esc(row.name)}</option>`).join('')}</select></label>`;
- return head+compareVerdict(job)+`<div class="combined-tools">${filter}${reference}</div>${tacticTableHtml(model)}
+ return head+compareVerdict(job)+`<div class="combined-tools">${filter}${reference}</div>${comparePartNote(job,compareShown(job).table)}${tacticTableHtml(model)}
  ${more?`<div class="combined-tools compare-more"><label>每套再赛 <input type="number" min="1" max="100000" step="1" value="${settings.plan.each*settings.contexts.length}" data-compare-matches> 场</label>
  <button type="button" class="button small" data-starts="more" data-compare-more ${view.ticked.size?'':'disabled'}><span>勾选的战术继续比赛（${view.ticked.size}）</span></button></div>`:''}
  ${compareSplits(settings,compareShown(job).filter).map(split=>compareSplitTable(job,split)).join('')}<h4>各对手净 xG</h4>${compareGrid(job)}${plan}${labConditionsSummary(settings)}</div></section>`;

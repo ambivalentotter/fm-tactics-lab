@@ -93,6 +93,14 @@ assert.equal(c.compareDifference(limits.tactical_report,0,1).critical,3);assert.
 c.catalog={points_range:{even:[[100,.2],[200,.14],[400,.1]],underdog:[[100,.1],[200,.07],[400,.05]]}};c.qualities=[];
 assert.deepEqual([50,100,200,400].map(matches=>c.usualRange(matches)),['0.53','0.20','0.14','0.10']);assert.equal(c.usualRange(141),'0.17');
 c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
+// A part of the matches too small for estimated points shows xG, and says why; the headline still counts all matches.
+{
+ const whole=job();whole.id='whole';whole.tactical_report.tactics.forEach((row,index)=>{row.figures[0]=120;row.estimate=[-.3,0,-.1][index];});
+ const reason=/按此筛选每套不足 100 场：改为显示净 xG 差。/,rests=/结论按全部比赛得出，不随筛选改变。/;
+ let shown=text(c.tacticalReport(whole));assert.doesNotMatch(shown,reason);assert.doesNotMatch(shown,rests);
+ Object.assign(c.compareView(whole),{filter:{quality:'even',venue:''},part:{filter:{quality:'even',venue:''},table:job().tactical_report}});
+ shown=text(c.tacticalReport(whole));assert.match(shown,reason);assert.match(shown,rests);assert.match(shown,/Press 估计积分最高。/);
+}
 // The line under the tables gives the matches played: the plan at first, then what each tactic has, with both ends.
 {
  const line=job=>/· 每套 (.*?) 场/.exec(text(c.tacticalReport(job)))[1],again=job();again.id='again';
