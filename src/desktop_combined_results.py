@@ -1,34 +1,40 @@
-"""Results of the same tactic in the same circumstances, pooled across experiments.
+"""The record of one tactic: every match it played, against whom and how it went.
 
-A match is identified by what the engine was given for it: its input records with the tested team
-placed at home (so that both venues read alike), the engine, the venue and the seed. Names, ids,
-notes and run settings are not part of it. The records are split into the tested tactic and
-everything else, the circumstances.
+A tactic is recognised by its content, whatever its name. The engine's input records are split into
+the two teams' tactics, each read as if its team played at home, and the setting: squads, familiarity,
+match settings and engine. A match is the input with its seed. Experiments that played the same input
+with the same seed played the same match, whichever tactic each of them was testing.
 
 New experiments save these fingerprints for every match input in fingerprint.json, with the app
-version. Older ones are worked out from their saved inputs when first asked for. What pooling needs
-of a finished experiment is kept in a cache folder beside the experiments. A match whose inputs
-cannot be established is left out and counted.
+version. Older ones are worked out from their saved inputs when first asked for. What is needed of a
+finished experiment is kept in a cache folder beside the experiments. A match whose inputs cannot be
+established is left out and counted.
 """
 import hashlib
 import json
 import math
 import struct
 import threading
+from array import array
 from collections import Counter
+from itertools import chain
 
-VERSION = 1
+VERSION = 2
 CACHE = 'combined-cache'
 SHARE = 100  # tactics of one experiment from which on separate processes work them out
 FINGERPRINTS = 'fingerprint.json'
-# Input record kinds that make up a team's tactic. Every other record describes the circumstances.
+UNNAMED = '当前对手'  # what the app calls an opponent without a name
+TURNED = {'underdog': 'favourite', 'favourite': 'underdog'}  # the team quality as the other team sees it
+# Input record kinds that make up a team's tactic. Every other record describes the setting.
 PARTS = {'mentality': (3,), 'team': (2, 13, 60), 'positions': (4, 5, 7, 14, 18), 'player': (6,),
          'lineup': (11,), 'opposition': (20, 21), 'setpieces': (30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 64)}
 TACTIC_KINDS = frozenset(kind for kinds in PARTS.values() for kind in kinds)
-MOST_ROWS = 300
+CONDITIONS = (61, 63)  # familiarity and match importance, which the page shows by name
+MOST_SETUPS = 20  # different squads or engines that a tactic's record tells apart
 ENGINE_FIELDS = ('native_dll_sha256', 'engine_resource_fingerprint', 'fixture_sha256', 'host_sha256')
 
 _memory = {}
+_catalogue = (None, None)
 _queue = []
 _progress = {'done': 0, 'total': 0, 'name': ''}
 _worker = None
@@ -37,6 +43,11 @@ _guard = threading.Lock()
 
 def _digest(*parts):
     return hashlib.sha256(json.dumps(parts, separators=(',', ':'), sort_keys=True).encode('utf8')).hexdigest()[:20]
+
+
+def _rows(rows):
+    """The digest of some input records."""
+    return hashlib.sha256(array('I', chain.from_iterable(rows)).tobytes()).hexdigest()[:20]
 
 
 def _records(app, scenario):
@@ -54,20 +65,47 @@ def _swap(app, scenario):
         scenario['experimental_execution'] = scenario['experimental_execution'][::-1]
 
 
-def fingerprint(app, scenario, side, engine):
-    """The tested tactic, its parts, the circumstances and the opponent's tactic, as digests."""
+def _generated(generation, side):
+    """What the game itself makes a team's tactic from, if it does."""
+    if not generation:
+        return None
+    payload = bytes.fromhex(generation['payload_hex'])[8 + 288 * side:8 + 288 * (side + 1)]
+    return None if struct.unpack_from('<I', payload, 272)[0] else payload.hex()
+
+
+def fingerprint(app, scenario, engine, known=None):
+    """Each team's tactic, its parts and the setting, as digests.
+
+    ``setting`` is everything but the two tactics, seen from that team; ``setup`` leaves out
+    familiarity and importance as well. ``known`` is a team's side and its result, if only the other
+    team's tactic has changed since.
+    """
     scenario = app.tactical_analysis.copied(scenario)
     generation = scenario.pop('native_generation', None)
     for team in scenario['teams']:
         team.setdefault('roster_size', len(team['players']))
-    if side:
-        _swap(app, scenario)
-    records = _records(app, scenario)
-    tactic = [row for row in records if row[1] == 0 and row[0] in TACTIC_KINDS]
-    rest = [row for row in records if not (row[1] == 0 and row[0] in TACTIC_KINDS)]
-    opponent = [row for row in records if row[1] == 1 and row[0] in TACTIC_KINDS]
-    parts = {name: _digest([row for row in tactic if row[0] in kinds]) for name, kinds in PARTS.items()}
-    return _digest(tactic), parts, _digest(rest, engine, generation), _digest(opponent, generation)
+    sides, surplus = [], []
+    for side in (0, 1):
+        if known and known[0] == side:
+            sides.append(known[1])
+            continue
+        if side:
+            # The home side holds fewer players than the away side. Who does not fit still counts for the setting.
+            team, room = scenario['teams'][1], len(app.DEFAULT['teams'][0]['players'])
+            if team['roster_size'] > room:
+                surplus, team['roster_size'] = team['players'][room:team['roster_size']], room
+            _swap(app, scenario)
+        records = _records(app, scenario)
+        tactic = [row for row in records if row[1] == 0 and row[0] in TACTIC_KINDS]
+        rest = [row for row in records if row[0] not in TACTIC_KINDS]
+        made = _generated(generation, side)
+        around = [engine, generation, side] if generation else [engine]
+        around += [surplus] if surplus else []
+        sides.append({'tactic': _digest(_rows(tactic), made) if made else _rows(tactic),
+                      'parts': {name: _rows(row for row in tactic if row[0] in kinds) for name, kinds in PARTS.items()},
+                      'setting': _digest(_rows(rest), *around),
+                      'setup': _digest(_rows(row for row in rest if row[0] not in CONDITIONS), *around)})
+    return sides
 
 
 try:
@@ -104,6 +142,7 @@ class _Experiment:
         self.settings = job.get('tactical_screen') or None
         self.planned = bool(self.settings) and app.tactical_analysis.planned(self.settings)
         self._bases = None
+        self.opponents = {}
         self.sides = {}
         for details in (self.settings, job.get('attribute_screen')):
             for case in (details or {}).get('cases') or []:
@@ -218,13 +257,29 @@ def _stem(experiment, variant, entry):
     return variant if entry is None or not experiment.provenance.get('pool') else f'{variant}_pool{entry}'
 
 
-def _entry(app, experiment, scenario, side, payload):
+def _entry(app, experiment, variant, scenario, payload):
     """What is saved of one match input."""
-    tactic, parts, circumstances, opponent = fingerprint(app, scenario, side, experiment.engine)
-    own, other = scenario['teams'][side], scenario['teams'][1 - side]
-    return {'side': side, 'bin': hashlib.sha256(payload).hexdigest(), 'tactic': tactic, 'parts': parts,
-            'circumstances': circumstances, 'opponent': opponent, 'name': _text(own.get('tactic_name')),
-            'other': _text(other.get('tactic_name')) or _text(other.get('name'))}
+    tested, place = experiment.side_and_context(variant)[0], None
+    if experiment.planned:
+        # The tactics of a plan meet the same opponents: these are worked out once.
+        number = app.tactical_analysis.planner(experiment.settings).parse_label(experiment.settings, variant)[1]
+        place = number, *scenario['teams'][tested]['lineup']
+    sides = fingerprint(app, scenario, experiment.engine, experiment.opponents.get(place))
+    if place:
+        experiment.opponents[place] = 1 - tested, sides[1 - tested]
+    sides = [{**side, 'name': _text(team.get('tactic_name'))} for side, team in zip(sides, scenario['teams'])]
+    return {'bin': hashlib.sha256(payload).hexdigest(), 'sides': sides,
+            'match': _digest(sides[0]['tactic'], sides[1]['tactic'], sides[0]['setting']),
+            'familiarity': [_familiarity(value) for value in scenario.get('experimental_execution') or (None, None)],
+            'importance': scenario.get('match_importance')}
+
+
+def _familiarity(value):
+    """A team's familiarity as the page shows it: one number, or one for each of its parts."""
+    if isinstance(value, dict):
+        parts = [str(part) for part in value.values()]
+        return parts[0] if len(set(parts)) == 1 else '/'.join(parts)
+    return None if value is None else str(value)
 
 
 # Saved fingerprints -------------------------------------------------------------
@@ -239,24 +294,23 @@ def _stored(app, directory):
     return {}
 
 
-def record(app, experiment, items):
+def save(app, experiment, items):
     """Save the fingerprints of new match inputs: (variant, file stem, scenario)."""
     from desktop_storage import write_text_atomic
     inputs = _stored(app, experiment.directory)
     for variant, stem, scenario in items:
-        side = experiment.side_and_context(variant)[0]
-        inputs[stem] = _entry(app, experiment, scenario, side, app.encode_scenario(scenario))
-        inputs[stem]['whole'] = experiment.whole(variant)
+        inputs[stem] = {**_entry(app, experiment, variant, scenario, app.encode_scenario(scenario)),
+                        'tested': experiment.side_and_context(variant)[0], 'whole': experiment.whole(variant)}
     write_text_atomic(experiment.directory / FINGERPRINTS, [json.dumps(
         {'version': VERSION, 'app_version': app.APP_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
         ensure_ascii=False, separators=(',', ':'))])
 
 
 def record_safe(app, job, items):
-    """record() for a run: it never fails by it."""
+    """save() for a run: it never fails by it."""
     try:
         provenance = json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8'))
-        record(app, _Experiment(app, job, provenance), items)
+        save(app, _Experiment(app, job, provenance), items)
     except Exception:
         pass  # Then the fingerprints are worked out from the saved inputs when the experiment is read.
 
@@ -265,14 +319,13 @@ def _solve(experiment, variant, stem):
     """What is saved of one tactic's input, or why it cannot be established (a text)."""
     app = experiment.app
     try:
-        side = experiment.side_and_context(variant)[0]
         saved = experiment.stored.get(stem)
         # A saved fingerprint counts as long as the input it was made from is unchanged.
-        if (saved and saved['side'] == side and hashlib.sha256(
-                _read(experiment.directory, experiment.input_file(variant, stem))).hexdigest() == saved['bin']):
+        if (saved and hashlib.sha256(_read(
+                experiment.directory, experiment.input_file(variant, stem))).hexdigest() == saved['bin']):
             return saved
         scenario, payload, reason = experiment.scenario(variant, stem)
-        return reason or _entry(app, experiment, scenario, side, payload)
+        return reason or _entry(app, experiment, variant, scenario, payload)
     except OSError:
         return 'inputs'
     except (ValueError, KeyError, IndexError, TypeError, struct.error):
@@ -280,12 +333,12 @@ def _solve(experiment, variant, stem):
 
 
 def prepare(app, job, runs, step=lambda done: None, solved=None):
-    """What pooling needs of one experiment's finished matches.
+    """What the record of a tactic needs of one experiment's finished matches.
 
     ``solved`` holds _solve() results by file stem, where they were worked out beforehand.
     """
-    tactics, contexts, matches, excluded = [], [], [], Counter()
-    data = {'tactics': tactics, 'contexts': contexts, 'matches': matches, 'excluded': excluded}
+    tactics, settings, inputs, matches, excluded = [], [], [], [], Counter()
+    data = {'tactics': tactics, 'settings': settings, 'inputs': inputs, 'matches': matches, 'excluded': excluded}
     if job.get('experiment_type') == 'setpiece_episode':
         excluded['setpiece'] += len(runs)
         return data
@@ -295,13 +348,15 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
     except (OSError, ValueError, KeyError, TypeError):
         excluded['record'] += len(runs)
         return data
-    resolved, tactic_at, context_at = {}, {}, {}
+    resolved, known = {}, {}
     matchup = (job.get('run_conditions') or {}).get('matchup') or {}
 
-    def index(table, known, key, value):
+    def index(table, *value):
+        """The place of a value in its table, where equal ones are kept once."""
+        key = id(table), json.dumps(value, sort_keys=True)
         if key not in known:
             known[key] = len(table)
-            table.append(value)
+            table.append(value[0])
         return known[key]
 
     def resolve(variant, pool):
@@ -312,21 +367,27 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
         if isinstance(saved, str):
             return saved
         try:
-            side, spec, context = experiment.side_and_context(variant)
+            tested, spec, context = experiment.side_and_context(variant)
             whole = experiment.whole(variant)
         except (ValueError, KeyError, IndexError, TypeError):
             return 'version'
         snapshot = (job.get('tactic_snapshots') or {}).get(spec.get('group', variant)) or {}
-        name = saved['name'] or _text(snapshot.get('name')) or _text(job.get('name'))
-        opponent = _text((pool or {}).get('name')) or _text(spec.get('opponent')) or _text(context.get('opponent'))\
-            or saved['other']
+        names = ['', '']
+        names[tested] = saved['sides'][tested]['name'] or _text(snapshot.get('name'))
+        names[1 - tested] = (_text((pool or {}).get('name')) or _text(spec.get('opponent'))
+                             or _text(context.get('opponent')))
+        if names[1 - tested] in ('', UNNAMED):
+            names[1 - tested] = saved['sides'][1 - tested]['name']
         quality = spec.get('matchup') or context.get('matchup') or matchup.get('id')
-        return (index(tactics, tactic_at, saved['tactic'],
-                      {'id': saved['tactic'], 'name': name, 'parts': saved['parts']}),
-                index(contexts, context_at, (saved['circumstances'], quality, opponent),
-                      {'id': saved['circumstances'], 'quality': quality, 'opponent': opponent,
-                       'block': saved['opponent']}),
-                side, int(whole))
+        sides = [None, None]
+        for side, own in enumerate(saved['sides']):
+            level = quality if side == tested else TURNED.get(quality, quality)
+            place = index(settings, {
+                'id': own['setting'], 'quality': level, 'importance': saved['importance'], 'setup': own['setup'],
+                'familiarity': saved['familiarity'][::-1] if side else saved['familiarity']})
+            sides[side] = [index(tactics, {'id': own['tactic'], 'name': names[side], 'parts': own['parts']}), place,
+                           int(side != tested or whole)]
+        return index(inputs, {'match': saved['match'], 'sides': sides, 'tested': tested}, stem)
 
     for number, run in enumerate(runs):
         if not number % 100:
@@ -341,16 +402,15 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
         if isinstance(resolved[key], str):
             excluded[resolved[key]] += 1
             continue
-        tactic, context, side, whole = resolved[key]
         score, teams = run['result']['score'], (run.get('statistics') or {}).get('teams')
         try:
-            xg, xga = float(teams[side]['xg']), float(teams[1 - side]['xg'])
-        except (KeyError, IndexError, TypeError, ValueError):
-            xg = xga = math.nan
-        if not (math.isfinite(xg) and math.isfinite(xga)):
+            xg = [float(team['xg']) for team in teams]
+        except (KeyError, TypeError, ValueError):
+            xg = []
+        if len(xg) != 2 or not all(map(math.isfinite, xg)):
             excluded['noxg'] += 1
             continue
-        matches.append([tactic, context, side, run['seed'], score[side], score[1 - side], xg, xga, whole])
+        matches.append([resolved[key], run['seed'], *score, *xg])
     return data
 
 
@@ -443,7 +503,7 @@ def _solved(app, job, runs, key):
     emit([])
     import desktop_combined_workers
     slim = {name: job.get(name) for name in ('id', 'tactical_screen', 'attribute_screen')}
-    slim['_dir'] = str(job['_dir'])
+    slim.update(_dir=str(job['_dir']), engine=app.ENGINE_COMPATIBILITY)
     # Whatever the processes leave undone, prepare() works out itself.
     desktop_combined_workers.solve(slim, provenance, [(variant, stem) for stem, variant in todo.items()
                                                       if stem not in solved], emit, lambda: _playing(app))
@@ -463,7 +523,8 @@ def _build(app, job):
         keep = True
     except Exception:
         # Reported on the page; tried again in the next session.
-        data = {'tactics': [], 'contexts': [], 'matches': [], 'excluded': {'unreadable': job.get('completed') or 0}}
+        data = {'tactics': [], 'settings': [], 'inputs': [], 'matches': [],
+                'excluded': {'unreadable': job.get('completed') or 0}}
         keep = False
     # Reading a damaged log can lower the count of finished matches.
     data['key'] = _key(app, job) if keep else key
@@ -514,10 +575,15 @@ def _start(app, jobs):
 # The results page's filters ------------------------------------------------------
 
 def _names(data):
-    """The tactics played as a whole and the opponents of one prepared experiment."""
-    return {'tactics': {data['tactics'][place]['id']: data['tactics'][place]['name']
-                        for place in {row[0] for row in data['matches'] if row[-1]}},
-            'opponents': sorted({context['opponent'] for context in data['contexts']} - {''})}
+    """The tested tactics played as a whole and the opponents of one prepared experiment."""
+    tactics, opponents = {}, set()
+    for entry in data['inputs']:
+        tested = entry['tested']
+        place, _, whole = entry['sides'][tested]
+        if whole:
+            tactics[data['tactics'][place]['id']] = data['tactics'][place]['name']
+        opponents.add(data['tactics'][entry['sides'][1 - tested][0]]['name'])
+    return {'tactics': tactics, 'opponents': sorted(opponents - {''})}
 
 
 def _save_names(folder, key, data):
@@ -550,9 +616,10 @@ def index(app):
             opponents.update(known['opponents'])
         elif directory:
             for entry in _stored(app, directory).values():
-                if entry.get('whole'):
-                    tactics[entry['tactic']] = entry['name']
-                opponents.add(entry['other'])
+                own, other = (entry['sides'][side] for side in (entry['tested'], 1 - entry['tested']))
+                if entry['whole']:
+                    tactics[own['tactic']] = own['name']
+                opponents.add(other['name'])
         names = {name for name in tactics.values()}
         for item in snapshots.values():
             if item.get('name') and item['name'] not in names:
@@ -567,176 +634,287 @@ def index(app):
 
 
 def request(app, data):
+    """The tactics that can be chosen and the record of one of them.
+
+    ``list`` asks for the tactics, ``tactic`` for a record. ``ids`` narrows that record to some
+    experiments (None: every one the tactic was in). Changed versions that a search or screen only
+    tried are left out: ``variants`` adds them to the list, ``changed`` to the opponents.
+    """
     if data.get('index') is True:
         return index(app)
-    ids, opened = data.get('ids'), data.get('open') or []
-    if not isinstance(ids, list) or not isinstance(opened, list) or not all(isinstance(key, str) for key in ids + opened):
-        raise ValueError('请选择要合并的实验')
+    ids, where, minimum = data.get('ids'), data.get('where') or {}, data.get('minimum') or 0
+    opened, tactic = data.get('open') or [], data.get('tactic')
+    if (not all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in (ids or [], opened))
+            or not isinstance(where, dict) or type(minimum) is not int or tactic is not None and not isinstance(tactic, str)):
+        raise ValueError('战绩请求无效')
     with app.LOCK:
-        jobs = [app.JOBS[key] for key in dict.fromkeys(ids)
-                if key in app.JOBS and app.JOBS[key]['status'] not in ('queued', 'running')]
+        jobs = [job for job in app.JOBS.values() if job['status'] not in ('queued', 'running') and job.get('completed')
+                and job.get('experiment_type') != 'setpiece_episode']
     found = {job['id']: _cached(app, job) for job in jobs}
     missing = sorted((job for job in jobs if found[job['id']] is None), key=lambda job: job.get('completed') or 0)
-    ready = [(job['id'], found[job['id']]) for job in jobs if found[job['id']] is not None]
-    preparing = {'preparing': _start(app, missing)} if missing else {}
-    # While waiting, the page says how many experiments its table holds; pooled again only when there are more.
+    ready = [(key, prepared) for key, prepared in sorted(found.items()) if prepared is not None]
+    answer = {'preparing': _start(app, missing)} if missing else {}
+    # While waiting, the page says how many experiments it has; worked out again only when there are more.
     if missing and (not ready or data.get('have') == len(ready)):
-        return preparing
-    return {**preparing, **combine(ready, variants=data.get('variants') is True, reference=data.get('reference'),
-                                   opened=opened, only=data.get('tactics') or (),
-                                   opponents=data.get('opponents') or ())}
+        return answer
+    answer['ready'] = len(ready)
+    if data.get('list') is True:
+        answer['tactics'] = listed(ready, data.get('variants') is True)
+        answer['left'] = dict(sum((Counter(prepared['excluded']) for _, prepared in ready), Counter()))
+    if tactic in catalogue(ready):
+        answer['record'] = record(ready, tactic, ids=ids, changed=data.get('changed') is True, minimum=minimum,
+                                  where=where, opened=opened)
+    return answer
 
 
-# Pooling -----------------------------------------------------------------------
+# Statistics -----------------------------------------------------------------------
+
+def critical(freedom):
+    """The two-sided 95% point of Student's t, as on the results page."""
+    count, z = math.floor(freedom), 1.959964
+    if count <= 10:
+        return (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228)[count - 1]
+    return (z + (z ** 3 + z) / (4 * count) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * count ** 2)
+            + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * count ** 3))
+
 
 def spread(groups):
-    """Variance and degrees of freedom of a weighted sum of group means: the A/B report's method.
+    """Variance and degrees of freedom of the average over ``groups``, each a list of (seed, value).
 
-    ``groups``: (weight, [(block, value)]). Matches of one block (same opponent, venue and seed) can
-    move together, so their deviations are added before squaring; this also pairs two tactics on the
-    seeds both played. Degrees of freedom are Welch's, at most the number of blocks less one. A group
-    of one match takes the spread of the others. None if no group has two matches.
+    A group holds the matches of one opponent in one setting at one venue, so differences between
+    groups are not taken for luck. Matches with the same seed can move together across groups: their
+    deviations are added before squaring, and the larger of this and the variance of independent
+    matches counts. Degrees of freedom are Welch's, at most the number of seeds less one. A group of
+    one match takes the spread of the others; if every group has only one, they are taken as one
+    group. None for a single match.
     """
-    blocks, terms, singles, squares, freedom = {}, [], [], 0., 0
-    for weight, values in groups:
+    total = sum(map(len, groups))
+    if total < 2:
+        return None
+    if max(map(len, groups)) < 2:
+        groups = [[item for group in groups for item in group]]
+    seeds, terms, singles, squares, freedom = {}, [], 0, 0., 0
+    for values in groups:
         count = len(values)
         if count < 2:
-            singles.append(weight)
-            blocks.setdefault(values[0][0], 0.)
+            singles += 1
+            seeds.setdefault(values[0][0], 0.)
             continue
         mean = math.fsum(value for _, value in values) / count
         own = math.fsum((value - mean) ** 2 for _, value in values)
         squares, freedom = squares + own, freedom + count - 1
-        terms.append((weight * weight * own / (count - 1) / count, count - 1))
-        scale = weight / count * math.sqrt(count / (count - 1))
-        for block, value in values:
-            blocks[block] = blocks.get(block, 0.) + scale * (value - mean)
-    if not freedom:
-        return None
-    alone = math.fsum(weight * weight for weight in singles) * squares / freedom
+        terms.append((count * own / (count - 1) / total ** 2, count - 1))
+        scale = math.sqrt(count / (count - 1)) / total
+        for seed, value in values:
+            seeds[seed] = seeds.get(seed, 0.) + scale * (value - mean)
+    alone = singles * squares / freedom / total ** 2
     if alone:
         terms.append((alone, freedom))
-    total = math.fsum(term for term, _ in terms)
+    apart = math.fsum(term for term, _ in terms)
     spent = math.fsum(term * term / own for term, own in terms)
-    degrees = total * total / spent if spent else freedom
-    return (math.fsum(value * value for value in blocks.values()) + alone,
-            max(1., min(degrees, len(blocks) - 1)))
+    degrees = apart * apart / spent if spent else freedom
+    together = math.fsum(value * value for value in seeds.values()) + alone
+    return max(apart, together), max(1., min(degrees, len(seeds) - 1))
 
 
-# A cell is one circumstance and venue of one tactic: [(block, xg, xga, goals for, against)].
-_NET = 0
+def _points(match):
+    return 3 if match[1] > match[2] else int(match[1] == match[2])
 
 
-def _figures(cells, keys):
-    """Averages with every circumstance weighted alike, however many matches each has."""
-    weight = 1 / len(keys)
+def figures(groups):
+    """What the page shows of some matches: [[(seed, goals for, against, xG, opponent xG)]], grouped as for spread()."""
+    matches = [match for group in groups for match in group]
+    count = len(matches)
+    won, drawn = (sum(_points(match) == points for match in matches) for points in (3, 1))
+    points, xg, xga = (3 * won + drawn) / count, *(math.fsum(match[place] for match in matches) / count for place in (3, 4))
 
-    def level(read):
-        return math.fsum(math.fsum(map(read, cells[key])) / len(cells[key]) for key in keys) * weight
-    found = spread([(weight, [(row[0], row[1] - row[2]) for row in cells[key]]) for key in keys])
-    return {'n': sum(len(cells[key]) for key in keys),
-            'xg': level(lambda row: row[1]), 'xga': level(lambda row: row[2]), 'net': level(lambda row: row[1] - row[2]),
-            'variance': found and found[0], 'freedom': found and found[1],
-            'gf': level(lambda row: row[3]), 'ga': level(lambda row: row[4]),
-            'points': level(lambda row: 3 if row[3] > row[4] else int(row[3] == row[4]))}
-
-
-def _difference(cells, base, keys):
-    """A tactic minus the reference over the circumstances both played."""
-    weight = 1 / len(keys)
-    groups, delta = [], 0.
-    for key in keys:
-        for sign, source in ((weight, cells), (-weight, base)):
-            values = [(row[0], row[1] - row[2]) for row in source[key]]
-            delta += sign * math.fsum(value for _, value in values) / len(values)
-            groups.append((sign, values))
-    found = spread(groups)
-    paired = sum(len({row[0] for row in cells[key]} & {row[0] for row in base[key]}) for key in keys)
-    return {'value': delta, 'variance': found and found[0], 'freedom': found and found[1], 'pairs': paired,
-            'shared': len(keys)}
+    def bounds(value, read, least=0.):
+        found = spread([[(match[0], read(match)) for match in group] for group in groups])
+        if not found:
+            return None
+        width = critical(found[1]) * math.sqrt(max(found[0], least))
+        return [value - width, value + width]
+    # Five wins in five do not prove that every match is won: the points vary at least as much as
+    # they would with one more win, one more draw and one more defeat.
+    more = count + 3
+    least = ((9 * (won + 1) + drawn + 1) / more - ((3 * (won + 1) + drawn + 1) / more) ** 2) / more
+    between = bounds(points, _points, least)
+    return {'n': count, 'won': won, 'drawn': drawn, 'lost': count - won - drawn, 'points': points,
+            'points_range': between and [max(0., between[0]), min(3., between[1])], 'xg': xg, 'xga': xga,
+            'net': xg - xga, 'net_range': bounds(xg - xga, lambda match: match[3] - match[4])}
 
 
-def combine(experiments, variants=False, reference=None, opened=(), only=(), opponents=()):
-    """Pool prepared experiments: [(experiment id, data)].
+# The record of a tactic -------------------------------------------------------------
 
-    Every match of a tactic counts in its row, whatever kind of experiment it is from. Tactics that
-    were only ever a search's or screen's changed version are listed when ``variants`` asks for them.
-    ``only`` narrows the rows to tactics ({'id', 'name'}), ``opponents`` the matches to those opponents.
+def _gather(ready, tactic=None):
+    """Every match once: {(input, seed): (experiment's data, input's place, result, experiments)}, and what was left out.
+
+    The same match of several experiments counts once. Copies with different results are all left out.
     """
-    tactics, contexts, excluded = {}, {}, Counter()
-    matches, clashes, read = {}, {}, 0
-    for job, data in experiments:
-        excluded.update(data['excluded'])
-        read += sum(data['excluded'].values()) + len(data['matches'])
-        for tactic, context, side, seed, gf, ga, xg, xga, whole in data['matches']:
-            own, where = data['tactics'][tactic], data['contexts'][context]
-            if opponents and where['opponent'] not in opponents:
+    matches, clashes, left = {}, {}, Counter()
+    for job, data in ready:
+        inputs = data['inputs']
+        if tactic is not None:
+            places = {place for place, item in enumerate(data['tactics']) if item['id'] == tactic}
+            wanted = {number for number, entry in enumerate(inputs) if places.intersection(side[0] for side in entry['sides'])}
+        for number, seed, *result in data['matches']:
+            if tactic is not None and number not in wanted:
                 continue
-            found = tactics.setdefault(own['id'], {'names': {}, 'parts': own['parts'], 'whole': False})
-            found['whole'] = found['whole'] or bool(whole)
-            found['names'][own['name']] = found['names'].get(own['name'], 0) + 1
-            contexts.setdefault(where['id'], where)
-            key = own['id'], where['id'], side, seed
-            result = gf, ga, round(xg, 6), round(xga, 6)
+            key = inputs[number]['match'], seed
             if key in clashes:
                 clashes[key] += 1
             elif key not in matches:
-                matches[key] = result, (xg, xga, gf, ga), job
-            elif matches[key][0] == result:
-                excluded['duplicate'] += 1
+                matches[key] = data, number, result, job
+            elif [round(value, 6) for value in matches[key][2]] == [round(value, 6) for value in result]:
+                left['duplicate'] += 1
             else:
                 del matches[key]
                 clashes[key] = 2
-    excluded['conflict'] += sum(clashes.values())
-    cells, sources = {}, {}
-    for (tactic, context, side, seed), (_, values, job) in matches.items():
-        block = f'{contexts[context]["block"]} {side} {seed}'
-        cells.setdefault(tactic, {}).setdefault((context, side), []).append((block, *values))
-        sources.setdefault(tactic, Counter())[job] += 1
-    size = {tactic: sum(map(len, own.values())) for tactic, own in cells.items()}
-    order = sorted(cells, key=lambda tactic: (not tactics[tactic]['whole'], -size[tactic], tactic))
-    reference = reference if reference in cells else None
-    listed = [tactic for tactic in order if variants or tactics[tactic]['whole'] or tactic == reference]
+    left['conflict'] = sum(clashes.values())
+    return matches, left
 
-    names = {tactic: max(tactics[tactic]['names'], key=tactics[tactic]['names'].get) for tactic in cells}
-    if only:
-        listed = [tactic for tactic in (order if variants else listed) if any(
-            tactic == item.get('id') if item.get('id') else item.get('name') in tactics[tactic]['names']
-            for item in only) and (variants or tactics[tactic]['whole'])]
+
+def catalogue(ready):
+    """Every tactic of the prepared experiments by its content: names, matches and experiments."""
+    global _catalogue
+    key = [(job, data['key']) for job, data in ready]
+    if _catalogue[0] == key:
+        return _catalogue[1]
+    found = {}
+    for job, data in ready:
+        played = Counter(row[0] for row in data['matches'])
+        for number, count in played.items():
+            sides = data['inputs'][number]['sides']
+            for place, _, whole in sides if sides[0][0] != sides[1][0] else [max(sides, key=lambda side: side[2])]:
+                tactic = data['tactics'][place]
+                item = found.setdefault(tactic['id'], {'names': Counter(), 'parts': tactic['parts'], 'whole': False,
+                                                       'matches': 0, 'jobs': Counter()})
+                item['names'][tactic['name']] += count
+                item['whole'] = item['whole'] or bool(whole)
+                item['jobs'][job] += count
+    for data, number, _, _ in _gather(ready)[0].values():
+        for tactic in {data['tactics'][side[0]]['id'] for side in data['inputs'][number]['sides']}:
+            found[tactic]['matches'] += 1
     same = {}
-    for tactic in order:
-        same.setdefault(names[tactic], []).append(tactic)
+    for tactic in sorted(found, key=lambda tactic: (not found[tactic]['whole'], -found[tactic]['matches'], tactic)):
+        item = found[tactic]
+        names = sorted((name for name in item.pop('names').items() if name[0]), key=lambda name: (-name[1], name[0]))
+        item['name'], item['also'] = names[0][0] if names else '', [name for name, _ in names[1:]]
+        same.setdefault(item['name'], []).append(item)
+    for twins in same.values():
+        for number, item in enumerate(twins, 1):
+            item['variant'] = number if len(twins) > 1 else 0
+            item['differs'] = [part for part, digest in item['parts'].items() if digest != twins[0]['parts'][part]]
+    _catalogue = key, found
+    return found
 
-    def compared(tactic, keys):
-        """The difference to the reference over those circumstances that both played."""
-        keys = sorted(key for key in keys if reference and key in cells[reference])
-        return _difference(cells[tactic], cells[reference], keys) if keys and tactic != reference else None
 
-    def lines(tactic, field):
-        """One line per team quality or opponent within a row, if there is more than one."""
-        groups = {}
-        for key in sorted(cells[tactic]):
-            groups.setdefault(contexts[key[0]][field], []).append(key)
-        if len(groups) < 2:
-            return []
-        return [{'label': label, **_figures(cells[tactic], part), 'difference': compared(tactic, part)}
-                for label, part in groups.items()]
+def _named(tactic, item):
+    return {'id': tactic, **{field: item[field] for field in ('name', 'also', 'variant', 'differs', 'whole')}}
 
-    rows = []
-    for tactic in listed[:MOST_ROWS]:
-        own = cells[tactic]
-        twins = same[names[tactic]]
-        first = tactics[twins[0]]['parts']
-        row = {'id': tactic, 'name': names[tactic], 'also': sorted(set(tactics[tactic]['names']) - {names[tactic]}),
-               'variant': twins.index(tactic) + 1 if len(twins) > 1 else 0,
-               'differs': [part for part, digest in tactics[tactic]['parts'].items() if digest != first[part]],
-               'whole': tactics[tactic]['whole'], 'matches': size[tactic], 'tests': len(sources[tactic]),
-               'circumstances': len(own), 'figures': _figures(own, sorted(own)),
-               'difference': compared(tactic, own)}
-        if tactic in opened:
-            row['lines'] = {**{field: lines(tactic, field) for field in ('quality', 'opponent')},
-                            'experiment': [{'label': job, 'n': count} for job, count in sources[tactic].items()]}
-        rows.append(row)
-    return {'rows': rows, 'hidden': max(0, len(listed) - MOST_ROWS), 'unlisted': len(cells) - len(listed),
-            'reference': reference, 'excluded': {key: value for key, value in excluded.items() if value},
-            'read': read, 'used': len(matches), 'experiments': len(experiments)}
+
+def listed(ready, variants=False):
+    """The tactics to choose from. Equal names also say in which experiments each was played."""
+    return [{**_named(tactic, item), 'matches': item['matches'], 'experiments': len(item['jobs']),
+             **({'jobs': sorted(item['jobs'])} if item['variant'] else {})}
+            for tactic, item in sorted(catalogue(ready).items(), key=lambda row: (not row[1]['whole'], -row[1]['matches'], row[0]))
+            if (variants or item['whole']) and item['matches']]
+
+
+TOTAL = 'total'  # the name under which the total's row is opened
+QUALITIES = ('underdog', 'even', 'favourite', '')
+
+
+def _circumstances(matches):
+    """The circumstances in which the matches differ: {field: [value]}, in the order shown."""
+    values = {field: Counter(match[field] for match in matches) for field in ('quality', 'venue', 'familiarity', 'importance')}
+    order = {'quality': QUALITIES.index, 'venue': ('home', 'away').index}
+    found = {field: sorted(counts, key=order.get(field, lambda value: (len(value), value)))
+             for field, counts in values.items() if len(counts) > 1}
+    # Squads change with the team quality, so they count as different only within one.
+    if len({(match['quality'], match['setup']) for match in matches}) > len(values['quality']):
+        setups = Counter(match['setup'] for match in matches).most_common()
+        numbers = {setup: str(min(number, MOST_SETUPS + 1)) for number, (setup, _) in enumerate(setups, 1)}
+        for match in matches:
+            match['setup'] = numbers[match['setup']]
+        found['setup'] = sorted({match['setup'] for match in matches}, key=int)
+    return found
+
+
+def record(ready, tactic, ids=None, changed=False, minimum=0, where=None, opened=()):
+    """How one tactic fared against every other, from its own side whichever side an experiment tested.
+
+    ``changed`` also counts the matches against versions that a search or screen only tried.
+    """
+    known = catalogue(ready)
+    jobs = known[tactic]['jobs']
+    chosen = [(job, data) for job, data in ready if job in jobs and (ids is None or job in ids)]
+    found, left = _gather(chosen, tactic)
+    matches, tried = [], Counter()
+    for (_, seed), (data, number, (home, away, xg, xga), job) in found.items():
+        entry = data['inputs'][number]
+        teams = [data['tactics'][side[0]]['id'] for side in entry['sides']]
+        # Against itself it is the side that was tested.
+        side = entry['tested'] if teams[0] == teams[1] else teams.index(tactic)
+        setting = data['settings'][entry['sides'][side][1]]
+        own, other = setting['familiarity']
+        match = {'opponent': teams[1 - side], 'venue': ('home', 'away')[side], 'quality': setting['quality'] or '',
+                 'familiarity': '' if own is None and other is None else f'{own or "-"}:{other or "-"}',
+                 'importance': '' if setting['importance'] is None else str(setting['importance']),
+                 'setup': setting['setup'], 'experiment': job, 'cell': (teams[1 - side], setting['id'], side),
+                 'result': (seed, home, away, xg, xga) if side == 0 else (seed, away, home, xga, xg)}
+        entered = known[match['opponent']]['whole'] or match['opponent'] == tactic
+        if not entered:
+            tried[job] += 1
+        if changed or entered:
+            matches.append(match)
+    circumstances = _circumstances(matches)
+    # A filter that no longer leaves a choice is dropped.
+    where = {field: value for field, value in (where or {}).items() if value in circumstances.get(field, ())}
+
+    def counted(field, some):
+        counts = Counter(match[field] for match in some)
+        return [{'value': value, 'n': counts[value]} for value in circumstances[field] if counts[value]]
+
+    def worked_out(some):
+        cells = {}
+        for match in some:
+            cells.setdefault(match['cell'], []).append(match['result'])
+        return figures(list(cells.values()))
+
+    def lines(some):
+        """The same figures for each of the circumstances, and for each experiment."""
+        made = {}
+        for field in [*(field for field in circumstances if field not in where), 'experiment']:
+            groups = {}
+            for match in some:
+                groups.setdefault(match[field], []).append(match)
+            made[field] = [{'value': value, **worked_out(groups[value])}
+                           for value in circumstances.get(field, sorted(groups)) if value in groups]
+        return made
+
+    opponents = {}
+    for match in matches:
+        if all(match[field] == value for field, value in where.items()):
+            opponents.setdefault(match['opponent'], []).append(match)
+    few = [len(some) for some in opponents.values() if len(some) < minimum]
+    shown = {opponent: some for opponent, some in opponents.items() if len(some) >= minimum}
+    rows = [{**_named(opponent, known[opponent]), 'itself': opponent == tactic, **worked_out(some),
+             **({'lines': lines(some)} if opponent in opened else {})}
+            for opponent, some in sorted(shown.items(), key=lambda row: (-len(row[1]), row[0]))]
+    everything = [match for some in shown.values() for match in some]
+    return {**_named(tactic, known[tactic]),
+            'experiments': [{'id': job, 'n': count, 'changed': tried[job]} for job, count in sorted(jobs.items())], 'chosen': [job for job, _ in chosen],
+            'circumstances': [{'field': field, 'values': counted(field, matches),
+                               **({'experiments': {value: sorted({match['experiment'] for match in matches if match[field] == value})
+                                                   for value in values}} if field == 'setup' else {})}
+                              for field, values in circumstances.items()],
+            'where': where, 'rows': rows,
+            # The total covers the rows that are shown, whatever filter hides the others.
+            'total': {**worked_out(everything), 'mix': [{'field': field, 'values': counted(field, everything)}
+                                                        for field in circumstances if field not in where],
+                      **({'lines': lines(everything)} if TOTAL in opened else {})} if everything else None,
+            'hidden': {'tactics': len(few), 'matches': sum(few)},
+            # Against changed versions, counted above only if they were asked for.
+            'changed': sum(tried.values()),
+            'duplicates': left['duplicate'], 'conflicts': left['conflict']}

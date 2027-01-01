@@ -1,4 +1,4 @@
-"""Fingerprinting a large experiment in a few processes of low priority.
+"""Fingerprinting a large experiment in a few processes.
 
 Working out what the engine was given for one tactic takes tens of milliseconds, and a search has
 thousands of tactics. The work runs outside the server, so that the page and a running experiment are
@@ -26,7 +26,7 @@ def _start(job, provenance):
     process = subprocess.Popen(
         [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).resolve())], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding='utf8',
-        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0))
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     process.stdin.write(json.dumps({'path': sys.path, 'job': job, 'provenance': provenance}) + '\n')
     return process
 
@@ -43,8 +43,8 @@ def _stop(process):
 def solve(job, provenance, todo, emit, playing):
     """Call ``emit([[stem, result], ...])`` for the (variant, stem) pairs. Returns the pairs left undone.
 
-    ``job`` holds the experiment's settings and its folder as text. ``playing()`` says whether
-    matches are being played.
+    ``job`` holds the experiment's settings, its folder as text and the server's check of the engine.
+    ``playing()`` says whether matches are being played.
     """
     chunks = deque(todo[start:start + CHUNK] for start in range(0, len(todo), CHUNK))
     guard = threading.Lock()
@@ -91,9 +91,13 @@ def _serve():
     os.dup2(2, 1)  # Anything printed while the app loads must not reach the replies.
     first = json.loads(sys.stdin.readline())
     sys.path[:] = first['path']
+    job = first['job']
+    # The server has checked the engine already, and nothing here plays a match.
+    import desktop_engine
+    engine = job.pop('engine')
+    desktop_engine.initialize = lambda root, installation=None: engine
     import fm27_tactics_server as app
     import desktop_combined_results as combined
-    job = first['job']
     job['_dir'] = Path(job['_dir'])
     experiment = combined._Experiment(app, job, first['provenance'])
     # The input stream ends when the server closes it, or when the server itself ends.

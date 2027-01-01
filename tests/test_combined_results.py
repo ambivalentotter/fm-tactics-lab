@@ -1,4 +1,4 @@
-"""Combined results: the same tactic in the same circumstances, pooled across made-up experiments."""
+"""The record of one tactic, worked out from made-up experiments."""
 import copy
 import hashlib
 import json
@@ -108,8 +108,35 @@ class Case(unittest.TestCase):
         return {'id': key, 'name': key, '_dir': directory, 'runs': runs, 'completed': len(runs), 'status': 'complete',
                 'finished': 1, **fields}
 
-    def pooled(self, jobs, **options):
-        return combined.combine([(job['id'], combined.prepare(app, job, job['runs'])) for job in jobs], **options)
+    def ready(self, jobs):
+        return [(job['id'], {**combined.prepare(app, job, job['runs']), 'key': len(job['runs'])}) for job in jobs]
+
+    def listed(self, jobs, variants=True):
+        with patch.object(combined, '_catalogue', (None, None)):
+            return combined.listed(self.ready(jobs), variants)
+
+    def record(self, jobs, item, **options):
+        """The record of the tactic that ``item``'s home team plays."""
+        with patch.object(combined, '_catalogue', (None, None)):
+            return combined.record(self.ready(jobs), identity(item), **options)
+
+
+def identity(item, side=0):
+    return combined.fingerprint(app, item, [])[side]['tactic']
+
+
+def turned(item):
+    """The same two teams with home and away exchanged."""
+    item = copy.deepcopy(item)
+    combined._swap(app, item)
+    return app.validate_scenario(item)
+
+
+def against(item, tactic):
+    """``item`` with another tactic's home team as the opponent."""
+    item = copy.deepcopy(item)
+    item['teams'][1] = app.transplant_team(tactic['teams'][0], 1)
+    return app.validate_scenario(item)
 
 
 def changed_instruction(tactic):
@@ -126,115 +153,193 @@ def changed_instruction(tactic):
 
 
 class Matching(Case):
-    def test_same_tactic_in_two_experiments_is_one_row(self):
+    def test_same_tactic_in_two_experiments_is_one_tactic(self):
         first = self.experiment({'B': scenario('Mine')}, [match('B', 1, 1.0), match('B', 2, 2.0)])
         second = self.experiment({'B': scenario('Renamed')}, [match('B', 3, 3.0)])
-        data = self.pooled([first, second])
-        [row] = data['rows']
-        self.assertEqual((row['matches'], row['tests'], row['circumstances']), (3, 2, 1))
-        self.assertAlmostEqual(row['figures']['xg'], 2.0)
-        self.assertEqual({row['name'], *row['also']}, {'Mine', 'Renamed'})
+        other, item = sorted(self.listed([first, second]), key=lambda item: item['name'])
+        self.assertEqual((item['name'], item['also'], item['matches'], item['experiments'], item['variant']),
+                         ('Mine', ['Renamed'], 3, 2, 0))
+        self.assertEqual((other['name'], other['matches']), ('', 3))
+        record = self.record([first, second], scenario())
+        self.assertEqual(record['experiments'], [{'id': 'exp1', 'n': 2, 'changed': 0}, {'id': 'exp2', 'n': 1, 'changed': 0}])
+        [row] = record['rows']
+        self.assertEqual((row['n'], row['xg']), (3, 2.0))
 
-    def test_an_instruction_is_another_tactic_and_an_attribute_or_engine_other_circumstances(self):
+    def test_equal_names_with_different_content_are_told_apart(self):
+        jobs = [self.experiment({'B': scenario('Press')}, [match('B', 1, 1.0), match('B', 2, 1.0)]),
+                self.experiment({'B': changed_instruction(scenario('Press'))}, [match('B', 1, 1.0)])]
+        first, second = [item for item in self.listed(jobs) if item['name'] == 'Press']
+        self.assertEqual([(item['variant'], item['matches'], item['differs'], item['jobs']) for item in (first, second)],
+                         [(1, 2, [], ['exp1']), (2, 1, ['team'], ['exp2'])])
+
+    def test_a_match_counts_from_the_tactics_own_side_whoever_was_tested(self):
+        mine, rival = scenario('Mine'), changed_instruction(scenario('Rival'))
+        away = turned(against(rival, mine))  # Mine at home to Rival, Rival being tested
+        jobs = [
+            # Tested at home: won 2-1 with 1.5 xG against 1.0.
+            self.experiment({'B': against(mine, rival)}, [match('B', 1, 1.5, 1.0, score=(2, 1))],
+                            run_conditions={'matchup': {'id': 'underdog'}}),
+            # The opponent away, in the rival's experiment as an underdog: lost 0-3 with 0.5 against 2.0.
+            self.experiment({'B': against(rival, mine)}, [match('B', 2, 2.0, .5, score=(3, 0))],
+                            run_conditions={'matchup': {'id': 'underdog'}}),
+            # The opponent at home: drew 1-1 with 1.0 against 0.4.
+            self.experiment({'V': away}, [match('V', 3, .4, 1.0, side=1, score=(1, 1))], schedule={'V': {'tested_side': 1}})]
+        record = self.record(jobs, mine, opened=[identity(rival)])
+        [row] = record['rows']
+        self.assertEqual((row['name'], row['n'], row['won'], row['drawn'], row['lost']), ('Rival', 3, 1, 1, 1))
+        self.assertAlmostEqual(row['points'], 4 / 3)
+        self.assertAlmostEqual(row['xg'], 1.0)
+        self.assertAlmostEqual(row['xga'], 3.4 / 3)
+        self.assertAlmostEqual(row['net'], -.4 / 3)
+        self.assertEqual([(line['value'], line['n'], line['won'], line['lost']) for line in row['lines']['venue']],
+                         [('home', 2, 1, 0), ('away', 1, 0, 1)])
+        # An underdog's opponent is the favourite.
+        self.assertEqual([(line['value'], line['n']) for line in row['lines']['quality']],
+                         [('underdog', 1), ('favourite', 1), ('', 1)])
+        # The rival's record is the mirror image.
+        [other] = self.record(jobs, rival)['rows']
+        self.assertEqual((other['name'], other['won'], other['drawn'], other['lost']), ('Mine', 1, 1, 1))
+        self.assertAlmostEqual(other['net'], .4 / 3)
+
+    def test_the_same_match_in_two_experiments_counts_once_whichever_side_each_tested(self):
+        mine, rival = scenario('Mine'), changed_instruction(scenario('Rival'))
+        game = against(mine, rival)
+        jobs = [self.experiment({'B': game}, [match('B', 1, 1.0, .5), match('B', 2, 2.0, .5), match('B', 3, 3.0, .5)]),
+                # The same input and seeds, with the away team tested.
+                self.experiment({'V': game}, [match('V', 1, .5, 1.0, side=1, score=(0, 1)),
+                                              match('V', 2, .5, 2.5, side=1, score=(0, 1))], schedule={'V': {'tested_side': 1}})]
+        record = self.record(jobs, mine)
+        self.assertEqual((record['duplicates'], record['conflicts']), (1, 2))
+        [row] = record['rows']
+        self.assertEqual((row['n'], row['xg']), (2, 2.0))
+        self.assertEqual([item['matches'] for item in self.listed(jobs)], [2, 2])
+        # With only one of the two ticked there is nothing twice.
+        record = self.record(jobs, mine, ids=['exp1'])
+        self.assertEqual((record['total']['n'], record['duplicates'], record['conflicts'], record['chosen']), (3, 0, 0, ['exp1']))
+
+    def test_a_tactic_against_itself_is_a_row_seen_from_the_tested_side(self):
+        mine = scenario('Mine')
+        game = against(mine, mine)
+        jobs = [self.experiment({'B': game, 'V': game}, [match('B', 1, 2.0, 1.0), match('V', 2, .5, 1.0, side=1, score=(0, 1))],
+                                schedule={'V': {'tested_side': 1}})]
+        [item] = self.listed(jobs)
+        self.assertEqual(item['matches'], 2)
+        [row] = self.record(jobs, mine)['rows']
+        self.assertEqual((row['itself'], row['n'], row['won'], row['lost'], row['net']), (True, 2, 1, 1, .25))
+
+    def test_a_squad_too_large_for_the_home_side_still_has_a_record(self):
+        base = scenario()
+        squads = [len(team['players']) for team in app.DEFAULT['teams']]
+        self.assertGreater(squads[1], squads[0])
+        other = copy.deepcopy(base)
+        last = other['teams'][1]['players'][-1]['attributes']
+        last[20] += 1 if last[20] < 100 else -1
+        home, away = zip(*(combined.fingerprint(app, item, []) for item in (base, app.validate_scenario(other))))
+        self.assertEqual(away[0]['tactic'], away[1]['tactic'])
+        # Who does not fit at home still makes it another setting.
+        self.assertNotEqual(away[0]['setting'], away[1]['setting'])
+        self.assertNotEqual(home[0]['setting'], home[1]['setting'])
+
+    def test_another_engine_or_attribute_is_another_match_of_the_same_tactics(self):
         base = scenario()
         attribute = copy.deepcopy(base)
         value = attribute['teams'][1]['players'][0]['attributes'][20]
         attribute['teams'][1]['players'][0]['attributes'][20] = value + 1 if value < 100 else value - 1
         attribute = app.validate_scenario(attribute)
         jobs = [self.experiment({'B': base}, [match('B', 1, 1.0)]),
-                self.experiment({'B': changed_instruction(base)}, [match('B', 1, 1.0)]),
                 self.experiment({'B': attribute}, [match('B', 1, 1.0)]),
-                self.experiment({'B': base}, [match('B', 1, 1.0)], engine={'native_dll_sha256': 'newer'})]
-        data = self.pooled(jobs)
-        first, other = data['rows']
-        self.assertEqual((first['matches'], other['matches']), (3, 1))
-        self.assertEqual(other['differs'], ['team'])
-        # Three circumstances for the first tactic; the changed one played one of them.
-        self.assertEqual((first['circumstances'], other['circumstances']), (3, 1))
-        self.assertEqual(data['excluded'], {})
+                self.experiment({'B': base}, [match('B', 1, 1.0), match('B', 2, 1.0)], engine={'native_dll_sha256': 'newer'})]
+        record = self.record(jobs, base)
+        self.assertEqual((len(record['rows']), record['total']['n'], record['duplicates']), (1, 4, 0))
+        [setup] = record['circumstances']
+        self.assertEqual((setup['field'], [item['n'] for item in setup['values']]), ('setup', [2, 1, 1]))
+        self.assertEqual(setup['experiments']['1'], ['exp3'])
 
-    def test_home_and_away_of_one_tactic_read_alike(self):
-        sent = venues(scenario())
-        schedule = {label: {'tested_side': int(label[-1] == 'A')} for label in sent}
-        job = self.experiment(sent, [match(label, 1, 1.0, side=spec['tested_side']) for label, spec in schedule.items()],
-                              schedule=schedule)
-        data = combined.prepare(app, job, job['runs'])
-        self.assertEqual(len(data['tactics']), 1)
-        self.assertEqual(len({context['id'] for context in data['contexts']}), 1)
-        self.assertEqual(sorted(row[2] for row in data['matches']), [0, 1])
-        pooled = combined.combine([(job['id'], data)])
-        # The venue is part of the circumstances: two of them, weighted alike.
-        self.assertEqual(pooled['rows'][0]['circumstances'], 2)
-        self.assertAlmostEqual(pooled['rows'][0]['figures']['xg'], 1.0)
 
-    def test_same_seed_counts_once_and_conflicting_copies_not_at_all(self):
-        first = self.experiment({'B': scenario()}, [match('B', 1, 1.0), match('B', 2, 2.0), match('B', 3, 3.0)])
-        second = self.experiment({'B': scenario()}, [match('B', 1, 1.0), match('B', 2, 2.5)])
-        data = self.pooled([first, second])
-        self.assertEqual(data['excluded'], {'duplicate': 1, 'conflict': 2})
-        [row] = data['rows']
-        self.assertEqual(row['matches'], 2)
-        self.assertAlmostEqual(row['figures']['xg'], 2.0)
-        self.assertEqual(data['used'], 2)
+class Showing(Case):
+    """Filters, the total and the circumstances."""
 
-    def test_circumstances_weigh_alike_however_many_matches_each_has(self):
-        away = {'B': scenario()}
-        strong = copy.deepcopy(away['B'])
-        strong['teams'][1]['players'][0]['attributes'][20] = 1
-        strong = app.validate_scenario(strong)
-        mine, other = scenario(), changed_instruction(scenario())
-        jobs = [self.experiment({'B': mine}, [match('B', seed, 2.0) for seed in range(8)]),
-                self.experiment({'B': strong}, [match('B', seed, 0.0) for seed in range(100, 102)]),
-                self.experiment({'B': other}, [match('B', seed, 2.0) for seed in range(2)]),
-                self.experiment({'B': changed_instruction(strong)}, [match('B', seed, 0.0) for seed in range(100, 108)])]
-        data = self.pooled(jobs)
-        for row in data['rows']:
-            # The plain averages are 1.6 and 0.4; both tactics are equally good in each circumstance.
-            self.assertAlmostEqual(row['figures']['xg'], 1.0)
-            self.assertEqual(row['circumstances'], 2)
-        compared = self.pooled(jobs, reference=data['rows'][0]['id'])
-        self.assertAlmostEqual(compared['rows'][1]['difference']['value'], 0.0)
+    def setUp(self):
+        super().setUp()
+        self.mine = scenario('Mine')
+        self.rivals = [changed_instruction(scenario('Rival')), scenario('Other', mentality=1)]
+        first, second = (against(self.mine, rival) for rival in self.rivals)
+        # No engine is checked here, and only a checked one accepts familiarity.
+        available = patch.object(app, 'execution_available', lambda: True)
+        available.start()
+        self.addCleanup(available.stop)
+        known = {**first, 'experimental_execution': [{'understanding': 70, 'buy_in': 70, 'opposition': 70}] * 2}
+        levels = {'P': 'underdog', 'Q': 'favourite', 'R': 'favourite'}
+        # Rival: 2 as underdog (0 and 1 points, xG -1 and -2), 4 as favourite (3 each, +1 to +4). Other: 1 win.
+        runs = [match('P', 1, 0., 1., score=(0, 1)), match('P', 2, 0., 2., score=(1, 1)),
+                *(match('Q', seed, float(seed), 0.) for seed in (1, 2, 3, 4)), match('R', 1, 5., 1.)]
+        self.jobs = [self.experiment({'P': first, 'Q': known, 'R': second}, runs, schedule={
+            label: {'matchup': level, 'tested_side': 0} for label, level in levels.items()})]
 
-    def test_a_row_holds_everything_and_a_difference_only_what_both_played(self):
-        strong = scenario()
-        strong['teams'][1]['players'][0]['attributes'][20] = 1
-        strong = app.validate_scenario(strong)
-        jobs = [self.experiment({'B': scenario()}, [match('B', seed, 1.0) for seed in range(6)]),
-                self.experiment({'B': changed_instruction(scenario())}, [match('B', seed, 2.0) for seed in range(2)]),
-                self.experiment({'B': changed_instruction(strong)}, [match('B', seed, 9.0) for seed in range(3)])]
-        data = self.pooled(jobs)
-        reference, other = data['rows']
-        self.assertAlmostEqual(other['figures']['xg'], 5.5)
-        self.assertIsNone(other['difference'])
-        other = self.pooled(jobs, reference=reference['id'])['rows'][1]
-        self.assertEqual((other['matches'], other['difference']['shared']), (5, 1))
-        self.assertAlmostEqual(other['difference']['value'], 1.0)
-        # Nothing in common: the row stays, without a difference.
-        alone = self.pooled([jobs[0], jobs[2]], reference=reference['id'])['rows'][1]
-        self.assertEqual((alone['matches'], alone['difference']), (3, None))
-        lines = self.pooled(jobs, opened=[reference['id']])['rows'][0]['lines']
-        self.assertEqual(lines['experiment'], [{'label': jobs[0]['id'], 'n': 6}])
+    def test_the_total_covers_the_rows_shown(self):
+        record = self.record(self.jobs, self.mine)
+        self.assertEqual([(row['name'], row['n']) for row in record['rows']], [('Rival', 6), ('Other', 1)])
+        total = record['total']
+        self.assertEqual((total['n'], total['won'], total['drawn'], total['lost']), (7, 5, 1, 1))
+        self.assertAlmostEqual(total['points'], 16 / 7)
+        self.assertAlmostEqual(total['net'], (-3 + 10 + 4) / 7)
+        self.assertEqual(record['hidden'], {'tactics': 0, 'matches': 0})
+        # What the total is made of.
+        self.assertEqual(total['mix'][0], {'field': 'quality', 'values': [{'value': 'underdog', 'n': 2}, {'value': 'favourite', 'n': 5}]})
+        record = self.record(self.jobs, self.mine, minimum=2)
+        self.assertEqual(([row['name'] for row in record['rows']], record['hidden'], record['total']['n']),
+                         (['Rival'], {'tactics': 1, 'matches': 1}, 6))
+        record = self.record(self.jobs, self.mine, minimum=7)
+        self.assertEqual((record['rows'], record['hidden'], record['total']), ([], {'tactics': 2, 'matches': 7}, None))
 
-    def test_reference_difference_against_a_direct_calculation(self):
-        values = {1: (1.0, 1.5), 2: (2.0, 2.2), 3: (0.5, 1.6), 4: (1.4, 1.5)}
-        mine, other = scenario(), changed_instruction(scenario())
-        jobs = [self.experiment({'B': mine}, [match('B', seed, a) for seed, (a, _) in values.items()]),
-                self.experiment({'B': other}, [match('B', seed, b) for seed, (_, b) in values.items()])]
-        reference = combined.prepare(app, jobs[0], jobs[0]['runs'])['tactics'][0]['id']
-        difference = self.pooled(jobs, reference=reference)['rows'][1]['difference']
-        deltas = [b - a for a, b in values.values()]
-        mean = sum(deltas) / 4
-        self.assertAlmostEqual(difference['value'], mean)
-        self.assertAlmostEqual(difference['variance'], sum((d - mean) ** 2 for d in deltas) / 3 / 4)
-        self.assertEqual((difference['pairs'], difference['freedom']), (4, 3))
-        # Different seeds: Welch.
-        jobs[1] = self.experiment({'B': other}, [match('B', seed + 10, b) for seed, (_, b) in values.items()])
-        difference = self.pooled(jobs, reference=reference)['rows'][1]['difference']
-        p, q = (sum((v - sum(part) / 4) ** 2 for v in part) / 3 / 4 for part in zip(*values.values()))
-        self.assertAlmostEqual(difference['variance'], p + q)
-        self.assertAlmostEqual(difference['freedom'], (p + q) ** 2 / (p * p / 3 + q * q / 3))
-        self.assertEqual(difference['pairs'], 0)
+    def test_circumstances_under_a_row_and_as_a_filter(self):
+        rival = identity(self.rivals[0])
+        record = self.record(self.jobs, self.mine, opened=[rival, combined.TOTAL])
+        self.assertEqual([item['field'] for item in record['circumstances']], ['quality', 'familiarity'])
+        [row, other] = record['rows']
+        self.assertNotIn('lines', other)
+        low, high = row['lines']['quality']
+        self.assertEqual((low['value'], low['n'], low['points'], low['net']), ('underdog', 2, .5, -1.5))
+        self.assertEqual((high['value'], high['n'], high['points'], high['net']), ('favourite', 4, 3.0, 2.5))
+        self.assertEqual([(line['value'], line['n']) for line in row['lines']['familiarity']], [('', 2), ('70:70', 4)])
+        self.assertEqual([(line['value'], line['n']) for line in record['total']['lines']['quality']],
+                         [('underdog', 2), ('favourite', 5)])
+        # The minimum looks at the matches that the filter leaves.
+        record = self.record(self.jobs, self.mine, where={'quality': 'underdog', 'venue': 'gone'}, minimum=2, opened=[rival])
+        self.assertEqual((record['where'], record['total']['n'], record['hidden']), ({'quality': 'underdog'}, 2, {'tactics': 0, 'matches': 0}))
+        self.assertEqual(sorted(record['rows'][0]['lines']), ['experiment', 'familiarity'])
+        self.assertEqual([item['n'] for item in record['circumstances'][0]['values']], [2, 5])
 
+    def test_ranges_by_hand(self):
+        [row, other] = self.record(self.jobs, self.mine, where={'quality': 'favourite'})['rows']
+        # 1, 2, 3, 4: standard error 0.6455, and 3.182 of them on either side at 3 degrees of freedom.
+        for found, want in zip(row['net_range'], (2.5 - 2.054, 2.5 + 2.054)):
+            self.assertAlmostEqual(found, want, 3)
+        # Four wins in four: as if the next three were a win, a draw and a defeat. Variance of 5, 1, 1 over 7.
+        error = math.sqrt((46 / 7 - (16 / 7) ** 2) / 7)
+        self.assertAlmostEqual(row['points_range'][0], 3 - 3.182 * error)
+        self.assertEqual(row['points_range'][1], 3)
+        # One match has no range.
+        self.assertEqual((other['n'], other['net_range'], other['points_range']), (1, None, None))
+
+    def test_differences_between_circumstances_are_not_taken_for_luck_and_shared_seeds_are(self):
+        groups = [[(1, 0.), (2, 2.)], [(3, 10.), (4, 12.)]]
+        # Within each group a variance of 2: (2*2 + 2*2) / 16.
+        variance, freedom = combined.spread(groups)
+        self.assertAlmostEqual(variance, .5)
+        self.assertEqual(freedom, 2)
+        # The same seeds move alike: (1 + 1) * sqrt(2) / 4 for one seed and minus that for the other.
+        variance, freedom = combined.spread([[(1, 0.), (2, 2.)], [(1, 10.), (2, 12.)]])
+        self.assertAlmostEqual(variance, 1.0)
+        self.assertEqual(freedom, 1)
+        # Opposite moves do not make the range narrower than independent matches would.
+        self.assertAlmostEqual(combined.spread([[(1, 0.), (2, 2.)], [(1, 12.), (2, 10.)]])[0], .5)
+        # Only single matches: one group. One match: nothing.
+        self.assertAlmostEqual(combined.spread([[(1, 0.)], [(2, 2.)]])[0], 1.0)
+        self.assertIsNone(combined.spread([[(1, 0.)]]))
+
+
+class Kinds(Case):
     def test_what_cannot_be_established_is_left_out_and_counted(self):
         good = self.experiment({'B': scenario()}, [match('B', 1, 1.0)])
         record = self.experiment({'B': scenario()}, [match('B', 2, 1.0)])
@@ -245,25 +350,32 @@ class Matching(Case):
         (changed['_dir'] / 'B.json').write_text(json.dumps(changed_instruction(scenario())), encoding='utf8')
         episode = self.experiment({'B': scenario()}, [match('B', 5, 1.0)], experiment_type='setpiece_episode')
         quick = self.experiment({'B': scenario()}, [{'variant': 'B', 'seed': 6, 'result': {'score': [1, 0]}}])
-        data = self.pooled([good, record, missing, changed, episode, quick])
-        self.assertEqual(data['excluded'], {'record': 1, 'inputs': 1, 'version': 1, 'setpiece': 1, 'noxg': 1})
-        self.assertEqual((data['read'], data['used']), (6, 1))
+        ready = self.ready([good, record, missing, changed, episode, quick])
+        excluded = [dict(data['excluded']) for _, data in ready]
+        self.assertEqual(excluded, [{}, {'record': 1}, {'inputs': 1}, {'version': 1}, {'setpiece': 1}, {'noxg': 1}])
+        self.assertEqual([len(data['matches']) for _, data in ready], [1, 0, 0, 0, 0, 0])
 
-    def test_every_match_of_the_same_tactic_counts_and_trial_changes_are_listed_on_request(self):
-        base = scenario()
-        lab = self.experiment({'T0000B': base, 'T0000V000': changed_instruction(base)},
-                              [match('T0000B', 1, 1.0), match('T0000V000', 1, 5.0), match('T0000B', 2, 3.0)],
+    def test_changed_versions_are_left_out_until_asked_for(self):
+        base = scenario('Mine')
+        changed = changed_instruction(base)
+        lab = self.experiment({'T0000B': base, 'T0000V000': changed},
+                              [match('T0000B', 1, 1.0), match('T0000V000', 1, 5.0, score=(0, 2)), match('T0000B', 2, 3.0)],
                               tactical_screen={'exploration_seeds': [1], 'validation_seeds': [2], 'cases': [
                                   {'entries': [{'baseline': 'T0000B', 'variant': 'T0000V000', 'side': 0}]}]})
-        plain = self.experiment({'B': base}, [match('B', 3, 5.0)])
-        data = self.pooled([lab, plain])
-        [row] = data['rows']
-        self.assertEqual((row['matches'], data['unlisted'], data['excluded']), (3, 1, {}))
-        self.assertAlmostEqual(row['figures']['xg'], 3.0)
-        self.assertEqual([item['matches'] for item in self.pooled([lab, plain], variants=True)['rows']], [3, 1])
-        # The same changed version entered as a tactic of its own makes it a row by itself.
-        entered = self.experiment({'B': changed_instruction(base)}, [match('B', 4, 1.0)])
-        self.assertEqual([item['matches'] for item in self.pooled([lab, plain, entered])['rows']], [3, 2])
+        self.assertEqual([(item['name'], item['matches']) for item in self.listed([lab], variants=False)], [('', 3), ('Mine', 2)])
+        self.assertEqual(len(self.listed([lab])), 3)
+        # The opponent met the changed version once; it counts on request, from the opponent's side.
+        with patch.object(combined, '_catalogue', (None, None)):
+            ready, opponent = self.ready([lab]), identity(base, 1)
+            plain = combined.record(ready, opponent)
+            self.assertEqual((plain['total']['n'], plain['changed']), (2, 1))
+            self.assertEqual(plain['experiments'], [{'id': 'exp1', 'n': 3, 'changed': 1}])
+            full = combined.record(ready, opponent, changed=True)
+        self.assertEqual((full['total']['n'], full['total']['won'], full['changed']), (3, 1, 1))
+        self.assertEqual([row['whole'] for row in full['rows']], [True, False])
+        # The same version entered as a tactic of its own is one like any other.
+        entered = self.experiment({'B': changed}, [match('B', 4, 1.0)])
+        self.assertEqual([item['matches'] for item in self.listed([lab, entered], variants=False)], [4, 2, 2])
 
     def test_a_plan_without_saved_documents_is_rebuilt_from_what_was_sent(self):
         base = scenario()
@@ -280,10 +392,9 @@ class Matching(Case):
         (job['_dir'] / 'provenance.json').write_text(json.dumps(
             {**ENGINE, 'sampling_bases': [['base000.json', hashlib.sha256(content).hexdigest()]]}), encoding='utf8')
         data = combined.prepare(app, job, job['runs'])
-        self.assertEqual((len(data['matches']), dict(data['excluded'])), (1, {'version': 1}))
-        self.assertEqual(data['matches'][0][-1], 0)
-        direct = self.experiment({'B': edited}, [match('B', 3, 1.0)])
-        self.assertEqual(data['tactics'][0]['id'], combined.prepare(app, direct, direct['runs'])['tactics'][0]['id'])
+        self.assertEqual((len(data['matches']), dict(data['excluded'])), (1, {'inputs': 1}))
+        self.assertEqual([side[2] for side in data['inputs'][0]['sides']], [0, 1])
+        self.assertEqual(data['tactics'][0]['id'], identity(edited))
 
 
 class Rebuilt(Case):
@@ -300,9 +411,7 @@ class Rebuilt(Case):
         (job['_dir'] / 'provenance.json').write_text(json.dumps(
             {**ENGINE, 'sampling_bases': [['base000.json', hashlib.sha256(content).hexdigest()]]}), encoding='utf8')
         data = combined.prepare(app, job, job['runs'])
-        direct = self.experiment({'B': sent}, [match('B', 2, 1.0)])
-        self.assertEqual((dict(data['excluded']), data['tactics'][0]['id']),
-                         ({}, combined.prepare(app, direct, direct['runs'])['tactics'][0]['id']))
+        self.assertEqual((dict(data['excluded']), data['tactics'][0]['id']), ({}, identity(sent)))
 
 
 class VariedTactics(Case):
@@ -318,25 +427,24 @@ class VariedTactics(Case):
                 seed += 1
                 matches.append(match(label, seed, 1.0 + number))
         lab = self.experiment(sent, matches, **fields)
-        data = self.pooled([lab], variants=True)
         # Direct calculation: the matches whose sent bytes are those of the starting tactic.
         start = app.encode_scenario(base)
         same = [item for item in matches if app.encode_scenario(sent[item['variant']]) == start]
         self.assertEqual(len(same), 1 + 2)  # the tactic itself and the change that changes nothing
-        first = self.experiment({'B': base}, [match('B', 500, 1.0)])
-        rows = self.pooled([first, lab], variants=True)['rows']
-        by_id = {row['id']: row for row in rows}
-        identity = combined.prepare(app, first, first['runs'])['tactics'][0]['id']
-        self.assertEqual(by_id[identity]['matches'], len(same) + 1)
-        self.assertEqual(len(data['rows']), 5)
-        self.assertEqual(data['used'], len(matches))
+        counts = {item['id']: item['matches'] for item in self.listed([lab])}
+        self.assertEqual(len(counts), 1 + 5)
+        self.assertEqual(counts[identity(base)], len(same))
+        self.assertEqual(counts[identity(base, 1)], len(matches))
         # Each changed version is the tactic that importing it on its own gives.
         for number in range(1, 5):
-            alone = self.experiment({'B': changes[number][1]}, [match('B', 900 + number, 1.0)])
-            identity_alone = combined.prepare(app, alone, alone['runs'])['tactics'][0]['id']
-            self.assertNotEqual(identity_alone, identity)
-            count = self.pooled([lab, alone], variants=True)['rows']
-            self.assertEqual({row['id']: row for row in count}[identity_alone]['matches'], number + 2 + 1)
+            self.assertEqual(counts[identity(changes[number][1])], number + 2)
+        # Opponents of a plan are worked out once; every input still reads as if worked out alone.
+        prepared = combined.prepare(app, lab, lab['runs'])
+        for entry, item in zip(prepared['inputs'], sent.values()):
+            alone = combined.fingerprint(app, item, [ENGINE[key] for key in combined.ENGINE_FIELDS])
+            for place, side in zip(entry['sides'], alone):
+                self.assertEqual((prepared['tactics'][place[0]]['id'], prepared['settings'][place[1]]['id']),
+                                 (side['tactic'], side['setting']))
 
     def test_a_lab_screen(self):
         changes = trial_changes(scenario())
@@ -380,22 +488,17 @@ class Saving(Case):
 
 
 class Filters(Case):
-    def test_filters_narrow_rows_and_matches_and_the_index_names_experiments(self):
-        base = scenario('Press')
-        other = changed_instruction(scenario('Block'))
+    def test_the_index_names_the_tactics_and_opponents_of_an_experiment(self):
+        base, other = scenario('Press'), scenario('Block')
         other['teams'][1]['tactic_name'] = 'Rival'
         jobs = [self.experiment({'B': base}, [match('B', 1, 1.0)],
                                 tactic_snapshots={'B': {'name': 'Press', 'opponent': {'name': 'Old'}}}),
                 self.experiment({'B': other}, [match('B', 1, 2.0)])]
-        prepared = [(job['id'], combined.prepare(app, job, job['runs'])) for job in jobs]
-        ids = {row['name']: row['id'] for row in combined.combine(prepared)['rows']}
-        for chosen in ({'id': ids['Block'], 'name': 'Block'}, {'id': '', 'name': 'Block'}):
-            self.assertEqual([row['name'] for row in combined.combine(prepared, only=[chosen])['rows']], ['Block'])
-        data = combined.combine(prepared, opponents=['Rival'])
-        self.assertEqual(([row['name'] for row in data['rows']], data['used']), (['Block'], 1))
-        with patch.object(app, 'JOBS', {job['id']: job for job in jobs}), patch.dict(combined._memory, clear=True):
+        with patch.object(app, 'RUNS', self.runs), patch.object(app, 'JOBS', {job['id']: job for job in jobs}),\
+                patch.dict(combined._memory, {'exp2': combined.prepare(app, jobs[1], jobs[1]['runs'])}, clear=True):
             found = combined.request(app, {'index': True})['jobs']
-        self.assertEqual(found[jobs[0]['id']], {'tactics': [['', 'Press']], 'opponents': ['Old']})
+        self.assertEqual(found['exp1'], {'tactics': [['', 'Press']], 'opponents': ['Old']})
+        self.assertEqual(found['exp2'], {'tactics': [[identity(other), 'Block']], 'opponents': ['Rival']})
 
 
 class Apart(Case):
@@ -436,7 +539,7 @@ class Apart(Case):
 
     def test_one_process_while_matches_are_played(self):
         import desktop_combined_workers as workers
-        started, emitted = [], []
+        started, emitted, pause = [], [], 0
 
         class Fake:
             def __init__(self):
@@ -446,7 +549,7 @@ class Apart(Case):
                 self.sent = json.loads(text)
 
             def readline(self):
-                time.sleep(.02)
+                time.sleep(pause)
                 return json.dumps([[stem, 'inputs'] for _, stem in self.sent])
 
             def flush(self):
@@ -464,6 +567,7 @@ class Apart(Case):
             self.assertEqual(workers.solve({}, {}, todo, emitted.extend, lambda: True), [])
             self.assertEqual((len(started), len(emitted)), (1, len(todo)))
             started.clear()
+            pause = .2  # long enough for all four to get a share
             workers.solve({}, {}, todo, emitted.extend, lambda: False)
             self.assertEqual(len(started), 4)
 
@@ -472,83 +576,76 @@ class Reading(Case):
     def test_cache_is_read_again_after_a_resume(self):
         job = self.experiment({'B': scenario()}, [match('B', 1, 1.0)])
 
-        def ask():
+        def ask(**more):
             deadline = time.time() + 30
             while True:
-                answer = combined.request(app, {'ids': [job['id']]})
+                answer = combined.request(app, {'list': True, 'tactic': identity(scenario()), **more})
                 if 'preparing' not in answer or time.time() > deadline:
                     return answer
                 time.sleep(.05)
         with patch.object(app, 'RUNS', self.runs), patch.object(app, 'JOBS', {job['id']: job}),\
-                patch.dict(combined._memory, clear=True):
-            self.assertEqual(ask()['used'], 1)
+                patch.dict(combined._memory, clear=True), patch.object(combined, '_catalogue', (None, None)):
+            answer = ask()
+            self.assertEqual((answer['record']['total']['n'], len(answer['tactics']), answer['ready'], answer['left']), (1, 2, 1, {}))
             self.assertTrue((self.runs.parent / combined.CACHE / f'{job["id"]}.json').is_file())
             combined._memory.clear()
             with patch.object(combined, 'prepare', side_effect=AssertionError('read twice')):
-                self.assertEqual(ask()['used'], 1)
+                self.assertEqual(ask()['record']['total']['n'], 1)
             # After a restart the filters still know what was read.
             combined._memory.clear()
             self.assertEqual(combined.index(app)['jobs'][job['id']]['tactics'][0][1], 'Mine')
             job['runs'] = job['runs'] + [match('B', 2, 1.0)]
             job.update(completed=2, finished=2)
-            self.assertEqual(ask()['used'], 2)
+            self.assertEqual(ask()['record']['total']['n'], 2)
+            self.assertEqual(ask(ids=[])['record']['total'], None)
+            self.assertNotIn('record', ask(tactic='unknown'))
             job['status'] = 'running'
-            self.assertEqual(ask()['experiments'], 0)
+            self.assertEqual(ask()['ready'], 0)
 
-    def test_request_needs_a_list(self):
-        with self.assertRaises(ValueError):
-            combined.request(app, {'ids': 'all'})
-
-
-def critical(freedom):
-    """abCritical of the results page."""
-    table = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228]
-    n, z = math.floor(freedom), 1.959964
-    if n <= 10:
-        return table[n - 1]
-    return (z + (z ** 3 + z) / (4 * n) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * n ** 2)
-            + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * n ** 3))
+    def test_a_malformed_request_is_refused(self):
+        for wrong in ({'ids': 'all'}, {'tactic': 3}, {'minimum': '5'}, {'where': ['even']}, {'open': [1]}):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                combined.request(app, wrong)
 
 
 class Coverage(unittest.TestCase):
-    """The 95% range holds the truth about 95 times in 100."""
+    """The 95% ranges hold the truth about 95 times in 100."""
 
-    def check(self, sizes, seeds_shared, shared_noise=0.0, trials=2500):
-        source = random.Random(7)
-        means = [1.0, .2, -.6, .5, 0.0, .8, -.2, .3, .1, -.4, .6, .9]
-        spreads = [.6, .8, 1.0, .7, .9, .6, .8, 1.0, .7, .9, .6, .8]
-        hits = 0
+    def covered(self, sizes, draw, truth, name, trials=2000):
+        """``draw(group, luck)`` gives one match; ``luck`` is shared by the matches with one seed."""
+        source, hits = random.Random(7), 0
         for _ in range(trials):
-            common = {}
-
-            def draw(cell, tactic, number):
-                block = f'{cell} {number if seeds_shared else (tactic, number)}'
-                luck = common.setdefault(block, source.gauss(0, 1))
-                value = means[cell] + .3 * tactic + spreads[cell] * (
-                    math.sqrt(shared_noise) * luck + math.sqrt(1 - shared_noise) * source.gauss(0, 1))
-                return block, value
-            groups, value = [], 0.
-            for cell, (first, second) in enumerate(sizes):
-                for tactic, count in ((0, first), (1, second)):
-                    weight = (1 if tactic else -1) / len(sizes)
-                    values = [draw(cell, tactic, number) for number in range(count)]
-                    groups.append((weight, values))
-                    value += weight * sum(v for _, v in values) / count
-            variance, freedom = combined.spread(groups)
-            hits += abs(value - .3) <= critical(freedom) * math.sqrt(variance)
+            luck = [source.random() for _ in range(max(sizes))]
+            groups = [[(seed, *draw(source, group, luck[seed])) for seed in range(size)] for group, size in enumerate(sizes)]
+            low, high = combined.figures(groups)[name]
+            hits += low <= truth + 1e-9 and truth - 1e-9 <= high
         return hits / trials
 
-    def test_coverage(self):
-        for name, sizes, shared, noise in (
-                ('unpaired, unequal', [(40, 5), (3, 30), (12, 12)], False, 0),
-                ('paired', [(10, 10)] * 3, True, .5),
-                ('partly paired', [(20, 6), (6, 20), (9, 9)], True, .5),
-                ('many circumstances, two matches', [(2, 2)] * 12, False, 0),
-                ('some single matches', [(1, 4), (4, 1), (3, 3), (1, 1), (5, 2), (2, 2)] * 2, False, 0)):
-            covered = self.check(sizes, shared, noise)
-            with self.subTest(name, covered=covered):
-                self.assertGreater(covered, .925 if 'single' not in name else .90)
-                self.assertLess(covered, .985)
+    def test_xg_difference(self):
+        means = [1.0, .2, -.6, .5, 0., .8]
+
+        def draw(share):
+            def one(source, group, luck):
+                noise = math.sqrt(share) * (luck - .5) * math.sqrt(12) + math.sqrt(1 - share) * source.gauss(0, 1)
+                return 1, 0, means[group % 6] + (.6 + .1 * (group % 6)) * noise, 0.
+            return one
+        for sizes, share, least in (([40, 5, 12], 0, .935), ([10] * 6, 0, .935), ([10] * 6, .5, .92), ([20, 6, 3], .5, .92),
+                                    ([2] * 12, 0, .935), ([1, 4, 3, 1, 5, 2], 0, .9)):
+            truth = sum(size * means[group % 6] for group, size in enumerate(sizes)) / sum(sizes)
+            with self.subTest(sizes=sizes, share=share):
+                found = self.covered(sizes, draw(share), truth, 'net_range')
+                self.assertGreater(found, least)
+                # Two seeds tell little about how alike their matches are, so that range is wide.
+                self.assertTrue(found < .995 or max(sizes) == 2, found)
+
+    def test_points(self):
+        for win, drawn in ((.37, .26), (.6, .2), (.93, .05), (.1, .15)):
+            def draw(source, group, luck):
+                value = source.random()
+                return (1, 0, 0., 0.) if value < win else (0, 0, 0., 0.) if value < win + drawn else (0, 1, 0., 0.)
+            for sizes in ([4], [10], [50], [20, 20]):
+                with self.subTest(win=win, sizes=sizes):
+                    self.assertGreater(self.covered(sizes, draw, 3 * win + drawn, 'points_range', 1000), .92)
 
 
 if __name__ == '__main__':
