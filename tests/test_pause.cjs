@@ -62,12 +62,22 @@ test('the results page says paused and offers to resume, also when only the chec
  const c=vm.createContext({resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:()=>'',unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
  vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration','bind=function'),c);
  const view=j=>vm.runInContext(`selectedJob=${JSON.stringify({batch_schema:1,elapsed_seconds:5,...j})};resultsView()`,c);
- for(const completed of [60,400])assert.match(view(job('a','paused',{completed})),/id="batch-resume".*已暂停/s);
+ for(const completed of [60,400])assert.match(view(job('a','paused',{completed})),/实验已暂停.*id="batch-resume"/s);
  assert.doesNotMatch(view(job('a','cancelled',{completed:400})),/batch-resume/);
- assert.match(app,/j\.status==='paused'\?'实验已暂停'/);
 });
 test('the English texts',()=>{
  const {FM27EnglishMessages:whole,FM27English:words}=messages.window;
  const text=key=>whole[key]??Object.values(messages.window).find(table=>table?.[key])?.[key];
  assert.deepEqual(['暂停','继续','已暂停','实验已暂停','正在暂停…','已暂停 {} / 约 {}'].map(text),['Pause','Resume','Paused','Experiment paused','Pausing…','Paused {} of about {}']);
+});
+test('the bar shows the speed and the time left while matches are played',async()=>{
+ const p=page(),speed=()=>p.$('#run-speed').textContent;p.run("activeJob='a'");
+ const show=async(status,more)=>{p.replies['/api/jobs/a']=job('a',status,more);await p.run("activeJob='a';poll()");return speed()};
+ assert.equal(await show('running',{matches_per_minute:0,eta_seconds:null}),'');
+ assert.equal(await show('running',{matches_per_minute:182.6,eta_seconds:1985}),'183 场/分钟 · 预计剩余 34 分钟');
+ assert.equal(await show('running',{matches_per_minute:1300,eta_seconds:8000}),'1,300 场/分钟 · 预计剩余 2 小时 14 分钟');
+ assert.equal(await show('running',{matches_per_minute:300,eta_seconds:3600}),'300 场/分钟 · 预计剩余 1 小时 0 分钟');
+ assert.equal(await show('running',{matches_per_minute:300,preparing:true}),'');
+ for(const status of ['paused','complete'])assert.equal(await show(status,{matches_per_minute:300,eta_seconds:60}),'');
+ for(const text of ['{} 场/分钟 · 预计剩余 {} 分钟','{} 场/分钟 · 预计剩余 {} 小时 {} 分钟'])assert.ok(read('i18n-messages.js').includes(JSON.stringify(text)+': "'));
 });

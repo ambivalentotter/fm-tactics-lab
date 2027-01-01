@@ -30,7 +30,7 @@ function open({labChoices={},second=defend}={}){
  let extra;
  const context=vm.createContext({tacticalLabNames:{},tacticalReport(){},bind(){},document:{createElement:()=>dialog,body:{append(){}},activeElement:null},
   saveMode:'',saveInfo:null,saveClub:null,saveLoaded:null,side:0,state:{teams:[team,team]},clone:value=>structuredClone(value),editableTeamSides:()=>[0,1],
-  labTabs:()=>'',bindLabTabs(){},focusLabTab(){},select:()=>'',esc:String,displayName:player=>player.name,catalog,
+  labTabs:()=>'',samplingLine:()=>()=>{},bindLabTabs(){},focusLabTab(){},select:()=>'',esc:String,displayName:player=>player.name,catalog,
   desktopPositionNames:Object.fromEntries(catalog.positions.map(p=>[p.id,'名'+p.id])),$:()=>({value:'1'}),clearTimeout(){},setTimeout(){},
   labConditions:()=>({payload:()=>({}),problem:()=>'',redraw(){}}),
   labMemory:(key,d,prefix,options)=>{extra=options.extra;return {restore(){if(labChoices.saved)extra.load(structuredClone(labChoices.saved),false);},reset(){}};},

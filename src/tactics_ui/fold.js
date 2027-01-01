@@ -6,7 +6,7 @@
 const FM27Fold=(()=>{
  const STORE='fm27-fold';
  // Blocks that are not sections: the page heading, one-line messages and empty states.
- const PLAIN=['result-head','experiment-heading','notice','results-error','empty','fold-bar','small-note'];
+ const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','small-note'];
  // Blocks that only lay out the sections inside them.
  const LAYOUT=['result-layout','result-columns','dual-boards'];
  // Headings a section may already have, in order of preference.
@@ -104,7 +104,7 @@ const FM27Fold=(()=>{
  function batchFirst(html){
   const [name,rest]=block(html,'<div class="card experiment-heading">'),[panel,body]=block(rest,'<div class="card batch-status">');
   // A lab's page reads verdict first, then what it was measured under, as the A/B page does.
-  const conditions=body.match(/<p class="experiment-conditions[\s\S]*?<\/p>/)?.[0],report=body.indexOf('tactical-lab-results'),end=body.indexOf('<div class="result-head">');
+  const conditions=body.match(/<p class="experiment-conditions[\s\S]*?<\/p>/)?.[0],report=body.indexOf('tactical-lab-results'),end=Math.max(body.indexOf('<div class="result-head">'),body.indexOf('<!--result-head-->'));
   if(conditions&&report>body.indexOf(conditions)&&end>report)return name+panel+body.slice(0,end).replace(conditions,'')+conditions+body.slice(end);
   return name+panel+body;
  }

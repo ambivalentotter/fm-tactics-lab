@@ -14,7 +14,7 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 
 ## Whole-match comparison
 
-- With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means.
+- With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means. xG difference and points per match (3 for a win, 1 for a draw) use the same method; the range of a single tactic is the 95% t interval of its mean. When every match gave the same points, no range is shown for points.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
 - In an opponent mix every tactic gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
 

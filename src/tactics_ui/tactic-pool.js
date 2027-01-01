@@ -24,7 +24,8 @@ function poolCounts(){
 function showPoolCounts(){
  if(!state)return;
  const counts=poolCounts(),entries=poolData().entries;
- randomManage.textContent=`对手战术（${entries.length}）`+(counts&&counts.length<=6?`：${counts.join(' · ')} 场`:'');
+ randomManage.textContent=`${entries.length} 套`;
+ randomManage.title=`对手战术（${entries.length}）`+(counts?`：${counts.join(' · ')} 场`:'');
  $$('[data-pool-count]').forEach(cell=>cell.textContent=counts?counts[+cell.dataset.poolCount]:'—');
  const note=$('[data-pool-left-out]');
  if(!note)return;
@@ -132,8 +133,8 @@ $('#count').addEventListener('input',showPoolCounts);
 const poolBindPrevious=bind;
 let poolView=null;
 bind=function(){
- // The panel floats over the page: arriving at the results closes it, so it never covers them unasked.
- if(view!==poolView){if(view==='results')randomOptionsOpen=false;poolView=view;}
+ // The panel floats over the page: going to another page closes it, so it never covers one unasked.
+ if(view!==poolView){if(poolView)randomOptionsOpen=false;poolView=view;}
  poolBindPrevious();syncRandomMode();
 };
 const runBeforePool=$('#run').onclick;

@@ -39,7 +39,8 @@ function openBestTactic(){
  <div class="pitch lab-pitch" data-best-place-pitch="${phase}"></div></section>`).join('')}</div></fieldset>
  ${career?`<button type="button" class="button" data-best-pick>选择存档对手</button> <span data-best-opponent-count></span><p class="tiny muted" data-best-opponent-names translate="no"></p>`:''}
  <div data-best-conditions></div>
- <div class="attribute-options"><label>搜索深度 <select data-best-budget></select></label></div>
+ <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
+ <div class="attribute-options"><label>搜索深度 <select data-best-budget></select></label></div></details>
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-best-both checked>主客场各测</label></div>
  <p data-best-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-best-reset>重置</button><button type="button" class="button" data-best-close>取消</button>
@@ -48,6 +49,7 @@ function openBestTactic(){
  const submit=form.querySelector('[type=submit]');
  const players=new Set(Array.from({length:11},(_,i)=>i)),places=[new Map(),new Map()]; // per phase: slot -> ticked places
  let estimateTimer,requestNumber=0,starting=false;
+ const showSampling=samplingLine(dialog);
  const phases=()=>get('phase').value==='both'?[0,1]:[Number(get('phase').value)];
  const experimental=()=>get('experimental').checked;
  const kinds=()=>bestKinds.map(([kind])=>kind).filter(kind=>(kind==='role'||experimental())&&dialog.querySelector(`[data-best-kind="${kind}"]`).checked);
@@ -89,6 +91,7 @@ function openBestTactic(){
      row.available?`${bestCount(row.budget)} 场：搜索 ${bestCount(row.search)} 场，验证 ${bestCount(row.proof)} 场`:row.available===false?`${bestCount(row.budget)} 场：对此选择过少`:`${bestCount(row.budget)} 场`}</option>`).join('');
     get('budget').value=String(result.budget);
     // The lines below describe the depth the menu shows; if that is not the one just sized, size again.
+    showSampling();
     const shown=get('budget').selectedOptions[0];
     if(!shown||shown.disabled||Number(shown.value)!==result.budget){
      const usable=[...get('budget').options].filter(option=>!option.disabled);

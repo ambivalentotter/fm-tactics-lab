@@ -56,7 +56,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.equal(call('jobProgress(job)',{job:{...second,status:'complete',total:500}}),'500 / 500');
  assert.equal(call('jobProgress(job)',{job:{completed:2,total:6}}),'2 / 6');
  text=english(call('resultsView()',{selectedJob:second}));
- assert.match(text,/500 of about 1,200 matches complete/);
+ assert.match(text,/500 of about 1,200 matches\n/);
  assert.equal(context.window.FM27I18n.translate('正在模拟 500 / 约 1,200'),'Simulating 500 of about 1,200');
  assert.equal(context.window.FM27I18n.translate('组合初筛 · 第 2 轮'),'Pooled screening · Round 2');
 

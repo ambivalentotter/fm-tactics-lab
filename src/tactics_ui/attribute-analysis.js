@@ -36,15 +36,13 @@ async function openAttributeScreen() {
    ${career?`<div class="save-team-controls"><button class="button small" type="button" data-screen-pick>选择存档对手</button><span class="tiny" data-screen-opponent-count aria-live="polite"></span></div><details data-screen-opponent-list hidden><summary>已选球队</summary><p class="tiny muted" data-screen-opponent-names translate="no"></p></details>`:''}
    <div data-screen-conditions></div>
    <div class="tactical-lab-toggles"><label><input type="checkbox" data-screen-both checked>主客场各测</label></div>
+   <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
    <div class="attribute-options">
-   <label>探索配对场数 <input data-screen-discovery type="number" min="4" max="100" step="1" value="4" required></label>
-   <label>独立验证配对场数 <input data-screen-count type="number" min="2" max="200" step="1" value="4" required></label>
-   </div>
-   <details class="attribute-advanced"><summary>高级设置</summary>
-   <div class="attribute-options">
+   <label data-summary>探索配对场数 <input data-screen-discovery type="number" min="4" max="100" step="1" value="4" required></label>
+   <label data-summary>独立验证配对场数 <input data-screen-count type="number" min="2" max="200" step="1" value="4" required></label>
    <label hidden>起始种子 <input data-screen-seed type="number" min="0" max="4294967295" step="1" value="${esc($('#seed').value)}" required></label>
-   <label>验证运行方式 <select data-screen-validation-mode><option value="two_stage">只复测入选候选</option><option value="full">全部属性完整验证（耗时更长）</option></select></label>
-   <label>评估对象 <select data-screen-profile-mode><option value="current">实验所用球员属性</option><option value="standard">单属性档位敏感度（同一球员）</option></select></label>
+   <label data-summary>验证运行方式 <select data-screen-validation-mode><option value="two_stage">只复测入选候选</option><option value="full">全部属性完整验证（耗时更长）</option></select></label>
+   <label data-summary>评估对象 <select data-screen-profile-mode><option value="current">实验所用球员属性</option><option value="standard">单属性档位敏感度（同一球员）</option></select></label>
    <label data-screen-levels-row hidden>标准属性档位 <input data-screen-levels value="8,12,16" pattern="[0-9,， ]+" required></label>
    <p class="tiny muted">标准档位会分别测试 8、12、16 等基准值，可修改为最多 3 个 1–19 的整数；比赛量会相应增加。</p>
    <label>稳定推荐参考配对数 <input data-screen-stable-min type="number" min="2" max="200" step="1" value="8" required></label>
@@ -160,6 +158,7 @@ async function openAttributeScreen() {
  const memory=labMemory('attribute',dialog,'screen',{conditions,career:career&&saveId+'/'+clubId,opponents:{get:()=>selected,set:rows=>{selected=rows;}},skip:['seed','all','slot'],
   extra:{save:()=>({slots:selectedSlots()}),load:(saved,stale)=>{if(!stale)keptSlots=saved.slots;}}});
  get('reset').onclick=()=>memory.reset(openAttributeScreen);
+ samplingLine(dialog);
  dialog.addEventListener('close', () => dialog.remove(), {once: true});
  dialog.querySelector('form').onsubmit = async event => {
   event.preventDefault();
@@ -303,8 +302,6 @@ resultsView = function () {
 const screenBindPrevious = bind;
 bind = function () {
  screenBindPrevious();
- const button = $('#run-attribute-screen');
- if (button) button.onclick = openAttributeScreen;
  const exportButton = $('#export-attribute-report');
  if (exportButton) exportButton.onclick = () => {
   const content = attributeScreenReport(selectedJob).replace(/<button[^>]*id="export-attribute-report"[^>]*>.*?<\/button>/, '');

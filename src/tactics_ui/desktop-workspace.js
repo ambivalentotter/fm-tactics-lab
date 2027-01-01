@@ -1,23 +1,21 @@
 'use strict';
 let matchImportSide=0,matchImportBusy=false;
 const workspaceToolbarPrevious=toolbar;
+// One row per team on the board. With two teams the row's name also chooses the team being edited.
 toolbar=function(){
- const base=workspaceToolbarPrevious()+'<p class="tiny muted controlled-state-note">双方全名单开赛体能／比赛状态 100% · 累积疲劳 0 · 士气 20/20 · 球队磨合 80 · 俱乐部磨合 100；比赛中状态正常变化。</p>';if(!['tactics','setpieces'].includes(view))return base;
- const setpiece=view==='setpieces',label=setpiece?spDefinition().label:'比赛战术';
- const sides=editableTeamSides(),singleTeam=sides.length===1;
- const cards=sides.map(s=>{
-  const t=state.teams[s],teamLabel=singleTeam?'己方':s?'客队':'主队';
-  const edit=singleTeam?'':`<button class="button small" data-edit-team="${s}">${s===side?'正在编辑':'编辑此队'}</button>`;
-  const name=setpiece?t.setpieces.routines[spType].map(r=>r.name).join(' ／ '):t.tactic_name||'默认／手动设置';
-  const actions=setpiece?'<p class="tiny muted">下方编辑该球队的定位球。</p>':`<div class="team-load-actions"><button class="button" data-match-import="${s}">导入${teamLabel}比赛战术 FMF</button><button class="button" data-match-export="${s}">另存战术 FMF</button></div><p class="tiny muted">已加载的比赛战术可继续修改；定位球在定位球页单独导入。</p>`;
-  return `<section class="team-load-card ${s===side?'editing':''}" data-loaded-team="${s}"><div class="team-load-heading"><span class="tag">${teamLabel}</span><b>${esc(t.name)}</b>${edit}</div><small>${esc(label)}</small><strong class="loaded-tactic-name">${esc(name)}</strong>${actions}${!singleTeam&&!setpiece?boardRosterControls(s):''}${!setpiece&&state.teams[s].players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</section>`;
+ const base=workspaceToolbarPrevious();if(view!=='tactics')return base;
+ const sides=editableTeamSides(),single=sides.length===1;
+ const rows=sides.map(s=>{
+  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'默认／手动设置';
+  const name=`${t.name===label?'':`<span class="tag">${label}</span>`}<b>${esc(t.name)}</b>`;
+  const pick=single?`<span class="team-pick">${name}</span>`:`<button type="button" class="team-pick" data-side="${s}" aria-pressed="${s===side}">${name}</button>`;
+  return `<section class="team-row${s===side?' editing':''}" data-loaded-team="${s}">${pick}<span class="team-tactic" title="${esc(tactic)}">${esc(tactic)}</span><div class="team-load-actions"><button class="button small" data-match-import="${s}" title="导入${label}比赛战术 FMF">导入 FMF</button><button class="button small" data-match-export="${s}" title="另存战术 FMF">导出 FMF</button>${single?'':boardRosterControls(s)}${t.players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</div></section>`;
  });
- return base+`<div class="team-load-grid${singleTeam?' single-team':''}">${cards.join('')}</div>`;
+ return base.replace('<div class="toolbar-left">','<div class="toolbar-left team-rows">'+rows.join(''));
 };
 const workspaceBindPrevious=bind;
 bind=function(){workspaceBindPrevious();
  bindBoardRosterControls();bindRosterFiles();
- $$('[data-edit-team]').forEach(b=>b.onclick=()=>{side=+b.dataset.editTeam;slot=player=0;render();});
  $$('[data-match-import]').forEach(b=>{b.disabled=matchImportBusy;b.onclick=()=>{matchImportSide=+b.dataset.matchImport;$('#match-file').click();};});
  $$('[data-match-export]').forEach(b=>b.onclick=async()=>{const target=+b.dataset.matchExport;try{b.disabled=true;b.textContent='写入并核验…';const result=await api('/api/export-fmf',{side:target,scenario:state});downloadBinary(result);}catch(e){toast(e.message);}finally{render();}});
 };

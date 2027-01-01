@@ -96,7 +96,7 @@ The unified Windows EXE now supports the original match engine from Xbox PC / Ga
 
 The Tauri app uses pipes for backend requests. Its default data folder is `%LOCALAPPDATA%\FM27TacticsDesktop`. You can choose another folder at startup or in Settings.
 
-Open **Attribute Lab** from the tactics board to test individual attribute increases for selected starters. It pairs matches on the same seeds and uses a fresh seed set to validate shortlisted changes. In career-save mode, open **Select save opponents** inside Attribute Lab to filter clubs by league and mix up to 120 available opponents from the five major leagues in one batch. In Free Simulation, use the current opponent or the opponent mix. Compare xG difference and effect per attribute point, then export an HTML report. The role-attribute research originated in [PR #18](https://github.com/lqf0624/fm-tactics-lab/pull/18).
+Open **Attribute Lab** from the **Lab** page to test individual attribute increases for selected starters. It pairs matches on the same seeds and uses a fresh seed set to validate shortlisted changes. In career-save mode, open **Select save opponents** inside Attribute Lab to filter clubs by league and mix up to 120 available opponents from the five major leagues in one batch. In Free Simulation, use the current opponent or the opponent mix. Compare xG difference and effect per attribute point, then export an HTML report. The role-attribute research originated in [PR #18](https://github.com/lqf0624/fm-tactics-lab/pull/18).
 
 ## Career-save matches
 
@@ -135,11 +135,11 @@ Open **战术板** (Tactics Board):
 
 Imported tactics remain editable. With an opponent mix, the opposing starters get full familiarity with the positions of the tactic they play.
 
-**Team quality and venue**: instead of the edited squads, a run can use uniform squads in which the tested team is the underdog, even or the favourite, one or several at a time. Every setup can be played both home and away. **Set all position familiarity** gives every player of a team full familiarity with his position in one step.
+**Team quality and venue**: instead of the edited squads, a run can use uniform squads in which the tested team is the underdog, even or the favourite, one or several at a time. Every setup can be played both home and away. **Set all position familiarity** gives every player of a team full familiarity with his position in one step. Team quality and venue are in **Options** at the bottom.
 
 ### 3. Run matches
 
-At the bottom, set the starting seed, matches per variant and worker count, then select **运行比赛** (Run Matches). The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup. **Pause** in the bottom bar stops the engines and keeps every finished match; **Resume** plays the rest.
+At the bottom, set the matches per variant, then select **运行比赛** (Run Matches). The bar is the same on every page: matches, opponent mix, fast mode, and workers or memory budget. Match conditions, seeds, the A/B comparison, the experiment name and the event log are behind **选项** (Options); the changed ones are listed beside the button. The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup. **Pause** in the bottom bar stops the engines and keeps every finished match; **Resume** plays the rest.
 
 | Setting | Purpose |
 | --- | --- |
@@ -184,11 +184,11 @@ For example, after increasing possession, check whether the side also creates mo
 
 ### Comparison with the saved tactic
 
-The results page lists xG for and against, the xG difference with a 95% range, goals and points for A, B and B minus A, in total, per team quality and per opponent.
+Click **Save current as reference A** at the top right of the tactics board, change the tactic, then tick **Run A/B comparison** in **Options**. The name of reference A is shown beside the button, and it can be removed there. The results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side.
 
 ### Role, instruction and position labs
 
-The labs on the tactics board test changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
+The **Lab** page in the left menu tests changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
 
 ### Find best tactic
 

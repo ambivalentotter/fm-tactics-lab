@@ -49,7 +49,10 @@ matchSettingsDialog.setAttribute('aria-labelledby','match-settings-title');
 matchSettingsDialog.innerHTML='<h2 id="match-settings-title">比赛设置</h2><div class="match-settings-body"></div><div class="dialog-actions"><button type="button" class="button primary" id="match-settings-done">完成</button></div>';
 const careerRoundOptions=document.createElement('div');
 careerRoundOptions.className='match-settings-section';
-matchSettingsDialog.querySelector('.match-settings-body').append(matchImportanceOptions,careerRoundOptions,executionOptions);
+const startingCondition=document.createElement('p');
+startingCondition.className='tiny muted match-settings-section';
+startingCondition.textContent='双方全名单开赛体能／比赛状态 100% · 累积疲劳 0 · 士气 20/20 · 球队磨合 80 · 俱乐部磨合 100；比赛中状态正常变化。';
+matchSettingsDialog.querySelector('.match-settings-body').append(matchImportanceOptions,careerRoundOptions,executionOptions,startingCondition);
 document.body.append(matchSettingsDialog);
 const runSettings=document.createElement('div');
 runSettings.className='run-settings';
@@ -175,8 +178,8 @@ function referenceIsImported(){
  return saveMode==='save'&&!!reference&&localStorage.getItem('fm27-career-original')===JSON.stringify(reference.teams?.[0]);
 }
 function liveComparisonSummary(){
+ if(!reference)return '';
  const current=(view==='results'?'下次 B：':'本次 B：')+comparisonTacticName(state);
- if(!reference)return current+' · 对照 A 尚未保存';
  const origin=referenceIsImported()?' · 存档导入时':'';
  return current+' · 对照 A：'+comparisonTacticName(reference)+origin+($('#compare').checked?'':'（未启用）');
 }
@@ -215,7 +218,7 @@ function updateRunContext(){
  if(catalog&&qualityList.children.length===1)qualityList.insertAdjacentHTML('beforeend',catalog.lab_matchups.map(row=>
   `<label><input type="checkbox" value="${row.id}" autocomplete="off">${labMatchupLabel(row)}</label>`).join(''));
  const history=view==='results';
- modePanel.hidden=history;
+ $('#mode-switch').hidden=history;modePanel.hidden=history||saveMode!=='save';
  $('#match-settings-open').textContent=history?'下次运行设置':'比赛设置';
  comparisonSummary.textContent=liveComparisonSummary();
  comparisonSummary.title=comparisonSummary.textContent;
@@ -268,8 +271,9 @@ function unappliedTactic(){
 }
 function drawSaveMode(){
  const status=saveInfo?.status;
- modePanel.innerHTML=`<div class="save-mode-top"><div class="segmented"><button data-mode="free" class="${saveMode==='free'?'active':''}">自由推演</button><button data-mode="save" class="${saveMode==='save'?'active':''}">存档对战</button></div>${saveMode==='save'?'<span class="tiny muted">真实属性 · 两阶段战术 · 多对手主客场测试</span>':''}</div>${saveMode==='save'?`<div class="save-mode-body"><label>存档完整路径<input id="career-path" value="${esc(saveInfo?.source||'')}" placeholder="例如 D:\\存档\\生涯.fm"></label><button id="career-pick" class="button">选择存档…</button><button id="career-read" class="button" ${status==='reading'?'disabled':''}>读取存档</button><span class="tiny" role="status">${esc(saveInfo?.stage||'请选择 .fm 存档；战术 FMF 仍在战术板导入')}</span>${status==='complete'?`<p class="tiny muted">存档日期 ${esc(saveInfo.date)} · 构建 ${esc(saveInfo.build)} · 当前存档属性与教练偏好</p><div class="save-team-controls">${careerLeagueControls()}<label>测试球队<select id="career-club">${careerClubs().map(c=>`<option value="${c.uid}" ${c.uid===saveClub?'selected':''}>${esc(c.name)}${c.players!=null?'（'+c.players+'人）':' · 名单按需读取'}${saveInfo.managed.some(m=>m.club_uid===c.uid)?' · 人类经理执教':''}</option>`).join('')}</select></label>${saveRoster?`<label>存储战术<select id="career-tactic">${storedTacticOptions(saveRoster)}</select></label><button id="career-load" class="button primary" ${saveRoster.tactics.some(t=>t.available)?'':'disabled'}>载入战术板</button><button id="career-lineup-open" class="button">一线队／比赛名单</button>`:''}${saveLoaded?'<button id="league-round" class="button primary">跑一圈联赛</button>':''}<button id="career-opponents" class="button">选择存档对手</button></div>${saveLoaded?`<p class="tiny">已载入：${esc(state?.teams[0]?.name||'')} · ${esc(saveLoaded.tactic_name)} <button id="career-restore" class="button small">恢复导入方案</button></p><p class="tiny muted">${esc(saveLoaded.notice)}</p>`:''}${saveInfo.warnings?.length?`<details><summary>解析提示（${saveInfo.warnings.length}）</summary>${saveInfo.warnings.map(w=>`<p class="tiny">${esc(w)}</p>`).join('')}</details>`:''}<p class="tiny">已选 ${saveChosen.size} 个对手方案。对手使用所选的存档方案。</p>`:''}</div>`:''}`;
- modePanel.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setSaveMode(b.dataset.mode));
+ $('#mode-switch').innerHTML=`<div class="segmented"><button data-mode="free" class="${saveMode==='free'?'active':''}">自由推演</button><button data-mode="save" class="${saveMode==='save'?'active':''}" title="真实属性 · 两阶段战术 · 多对手主客场测试">存档对战</button></div>`;
+ modePanel.innerHTML=`${saveMode==='save'?`<div class="save-mode-body"><label>存档完整路径<input id="career-path" value="${esc(saveInfo?.source||'')}" placeholder="例如 D:\\存档\\生涯.fm"></label><button id="career-pick" class="button">选择存档…</button><button id="career-read" class="button" ${status==='reading'?'disabled':''}>读取存档</button><span class="tiny" role="status">${esc(saveInfo?.stage||'请选择 .fm 存档；战术 FMF 仍在战术板导入')}</span>${status==='complete'?`<p class="tiny muted">存档日期 ${esc(saveInfo.date)} · 构建 ${esc(saveInfo.build)} · 当前存档属性与教练偏好</p><div class="save-team-controls">${careerLeagueControls()}<label>测试球队<select id="career-club">${careerClubs().map(c=>`<option value="${c.uid}" ${c.uid===saveClub?'selected':''}>${esc(c.name)}${c.players!=null?'（'+c.players+'人）':' · 名单按需读取'}${saveInfo.managed.some(m=>m.club_uid===c.uid)?' · 人类经理执教':''}</option>`).join('')}</select></label>${saveRoster?`<label>存储战术<select id="career-tactic">${storedTacticOptions(saveRoster)}</select></label><button id="career-load" class="button primary" ${saveRoster.tactics.some(t=>t.available)?'':'disabled'}>载入战术板</button><button id="career-lineup-open" class="button">一线队／比赛名单</button>`:''}${saveLoaded?'<button id="league-round" class="button primary">跑一圈联赛</button>':''}<button id="career-opponents" class="button">选择存档对手</button></div>${saveLoaded?`<p class="tiny">已载入：${esc(state?.teams[0]?.name||'')} · ${esc(saveLoaded.tactic_name)} <button id="career-restore" class="button small">恢复导入方案</button></p><p class="tiny muted">${esc(saveLoaded.notice)}</p>`:''}${saveInfo.warnings?.length?`<details><summary>解析提示（${saveInfo.warnings.length}）</summary>${saveInfo.warnings.map(w=>`<p class="tiny">${esc(w)}</p>`).join('')}</details>`:''}<p class="tiny">已选 ${saveChosen.size} 个对手方案。对手使用所选的存档方案。</p>`:''}</div>`:''}`;
+ $$('#mode-switch [data-mode]').forEach(b=>b.onclick=()=>setSaveMode(b.dataset.mode));
  if($('#career-pick'))$('#career-pick').onclick=async()=>{try{const r=await api('/api/save/pick',{});if(r.path){$('#career-path').value=r.path;$('#career-read').click();}}catch(e){toast(e.message)}};
  const readButton=$('#career-read');if(readButton)readButton.onclick=async()=>{
   const path=$('#career-path').value;
@@ -320,7 +324,8 @@ function updateSaveTotal(){
  const valid=input.checkValidity()&&count>0&&(!career||count%2===0&&(!careerTwoRounds||$('#career-retest')?.checkValidity()));
  const qualities=career?1:runQualities().length||1,compare=$('#compare').checked;
  const total=opponents*(count+(career&&careerTwoRounds?careerRetest:0))*(compare?2:1)*qualities;
- runMatchCount.textContent=!valid||!opponents?'':qualities===1?`预计 ${total} 场`:
+ runMatchCount.textContent=!valid||!opponents?'':`预计 ${total} 场`;
+ runMatchCount.title=!runMatchCount.textContent||qualities===1?'':
   `${count}${compare?' × 2 套战术':''}${opponents>1?' × 2 个场地':''} × ${qualities} 种实力 = ${total} 场`;
 }
 $('#count').addEventListener('input',updateSaveTotal);$('#compare').addEventListener('change',updateSaveTotal);
@@ -606,8 +611,8 @@ function historicalConditions(job){
 }
 function careerOpponentTable(j){
  const totalScope=careerResultScope(j,true);
- const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
- return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th><th>场数</th><th>胜率</th><th>控球</th><th>预期进球／预期失球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+ const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
+ return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th><th>场数</th><th>场均积分</th><th>预期进球／预期失球</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
 resultsView=function(){
@@ -707,10 +712,10 @@ function careerVenueSummary(job){
    const wins=part.filter(m=>m.gf>m.ga).length,draws=part.filter(m=>m.gf===m.ga).length;
    const sum=(items,key)=>items.reduce((n,m)=>n+m[key],0);
    const mean=key=>valid.length?fmt(sum(valid,key)/valid.length):'—';
-   return '<tr>'+[label,part.length,wins,draws,part.length-wins-draws,sum(part,'gf'),sum(part,'ga'),3*wins+draws,mean('xg'),mean('xga')].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+   return '<tr>'+[label,part.length,wins,draws,part.length-wins-draws,sum(part,'gf'),sum(part,'ga'),part.length?fmt((3*wins+draws)/part.length):'—',mean('xg'),mean('xga')].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   }).join('');
   return '<div class="table-scroll"><table><caption>'+esc(variantLabel(group,job))+'</caption><thead><tr>'+
-   ['场地','场数','胜','平','负','进球','失球','积分','场均预期进球','场均预期失球'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+   ['场地','场数','胜','平','负','进球','失球','场均积分','场均预期进球','场均预期失球'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  }).join('');
  const scope=careerResultScope(job,true);
  return '<section class="card" id="career-venue-summary"><div class="card-head"><h3>主客场表现'+(scope?' · '+scope:'')+'</h3></div>'+tables+'</section>';

@@ -57,27 +57,27 @@ const fold=context.FM27Fold;
 // Outlines of the rendered pages.
 const card=(title,body='card-body',tag='div',cls='')=>`<${tag} class="card${cls&&' '+cls}"><div class="card-head"><h3>${title}</h3></div><div class="${body}"></div></${tag}>`;
 const name=text=>`<div class="card experiment-heading"><h2>${text}</h2></div>`;
-const batch='<div class="card batch-status"><div class="card-head"><div><h3>批量推演 · 2 路并行 · 完整模式</h3><div class="subtitle"></div></div><div></div></div><div class="card-body tiny"><details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（8）</summary><div></div></details><details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary></details></div></div>';
+const batch='<div class="card batch-status"><div class="run-state" data-state="complete"><strong>实验已完成</strong><details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary></details></div><details class="batch-active" data-fold-key="batch-active"><summary>进行中的比赛（8）</summary><div></div></details></div>';
 const conditions='<p class="experiment-conditions tiny muted"></p>',note='<p class="small-note"></p>';
-const head=text=>`<div class="result-head"><div><h2>${text}</h2></div></div>`;
-const matches=`<div class="result-layout">${card('每场比赛','table-scroll')}${card('比分变化')}</div>`;
+const head='<!--result-head-->',oldHead=text=>`<div class="result-head"><div><h2>${text}</h2></div></div>`;
+const matches=`<details class="card ab-more match-list" data-fold-key="match-list"><summary>每场比赛</summary><div class="result-layout">${card('每场比赛','table-scroll')}${card('比分变化')}</div></details>`;
 const overview='<div class="metric-grid"><div class="card metric"></div><div class="card metric"></div></div><div class="tactic-snapshots"><div class="tactic-snapshot"><strong>test</strong></div></div><div class="history-compare"></div>';
 const lab=(running=true)=>name('Lab')+conditions+batch+`<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>球队指令实验室</h3><div class="subtitle"></div></div></div><div class="card-body"></div></section>`
- +head(running?'正在运行原生比赛':'实验已中断')+'<div class="notice"></div>'+matches+note;
+ +head+'<div class="notice"></div>'+matches+note;
 const pages={
- single:name('Single')+overview+conditions+batch+head('实验已完成')+card('本次 B · 场均比赛数据','card-body','section','match-statistics')+matches+note,
+ single:name('Single')+overview+conditions+batch+head+card('本次 B · 场均比赛数据','card-body','section','match-statistics')+matches+note,
  ab:name('AB with mix')+'<section class="card ab-report"><div class="card-head"><h3>A/B 对比</h3><strong class="ab-verdict">没有明确差别</strong></div><div class="table-scroll"></div></section>'
   +`<details class="card ab-more" data-ab-details="more"><summary>更多统计</summary><div class="table-scroll"></div>${card('对手战术组合','table-scroll','div','pool-summary')}</details>`
   +`<details class="card ab-more" data-ab-details="history"><summary>B 的胜率与历史对照</summary>${overview}</details>`+conditions
-  +'<details class="card save-mode-panel" data-fold-key="save-mode-panel"><summary>战术执行力实验</summary><div class="table-scroll"></div></details>'+batch+head('正在运行原生比赛')+matches+note,
+  +'<details class="card save-mode-panel" data-fold-key="save-mode-panel"><summary>战术执行力实验</summary><div class="table-scroll"></div></details>'+batch+head+matches+note,
  'lab with a screen':lab(),'lab without a screen':lab(),'earlier version':lab(false),
- attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head('实验已完成')+'<div class="notice"></div>'+matches+note,
- 'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+head('定位球片段测试 · 已完成')+'<p class="notice"></p>'
+ attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
+ 'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
   +['对照 A','本次 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
- 'save match':name('Save match')+overview+conditions+card('主客场表现','table-scroll','section')+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head('实验已完成')+matches+note
+ 'save match':name('Save match')+overview+conditions+card('主客场表现','table-scroll','section')+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head+matches+note
   +card('整批球员进球与助攻','card-body','section','event-distribution save-leaderboards'),
 };
-const plain=['result-head','experiment-heading','notice','results-error','empty','fold-bar','small-note'];
+const plain=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','small-note'];
 const controlled=element=>element.classList.contains('fold')&&(element.tagName==='DETAILS'?!!element.querySelector('summary'):element.querySelectorAll('.fold-toggle').length>=1);
 let closedByDefault=0;
 for(const [type,raw] of Object.entries(pages)){
@@ -88,7 +88,7 @@ for(const [type,raw] of Object.entries(pages)){
  if(raw.includes('batch-status'))assert.equal(html.indexOf('<div class="card batch-status">'),html.indexOf('</div>')+6,type);
  const root=new Element('div');root.innerHTML=html;
  const found=fold.apply(root);
- assert.ok(found.length>=4,type);
+ assert.ok(found.length>=3,type);
  // Every block on the page is a plain line, a layout of sections, or a section with the control.
  const walk=parent=>{for(const element of parent.children){
   if(plain.some(item=>element.classList.contains(item)))continue;
@@ -99,14 +99,14 @@ for(const [type,raw] of Object.entries(pages)){
  walk(root);
  assert.ok(root.children[0].classList.contains('fold-bar'),type);
  assert.equal(root.children[0].querySelectorAll('button').length,2,type);
- // Open unless the A/B view already had it closed; inner folds start closed.
+ // Open unless the page already had it closed, as the match list; inner folds start closed.
  for(const element of found)assert.equal(element.tagName==='DETAILS'?element.open:!element.classList.contains('fold-closed'),element.tagName!=='DETAILS',type);
  closedByDefault+=found.filter(element=>element.tagName==='DETAILS').length;
- for(const inner of root.querySelectorAll('.batch-status details'))assert.ok(inner.classList.contains('fold')&&!inner.open,type);
+ for(const inner of root.all().filter(element=>element.dataset.foldKey?.startsWith('batch-')))assert.ok(inner.classList.contains('fold')&&!inner.open,type);
  // Applying twice adds nothing.
  const before=root.all().length;fold.apply(root);assert.equal(root.all().length,before,type);
 }
-assert.equal(closedByDefault,3);
+assert.equal(closedByDefault,3+Object.values(pages).filter(html=>html.includes('match-list')).length);
 // A lab's report comes before the conditions it was measured under; the other pages keep their order.
 for(const type of ['lab with a screen','lab without a screen','earlier version']){
  const html=fold.batchFirst(pages[type]),at=text=>html.indexOf(text);
@@ -117,21 +117,21 @@ assert.ok(fold.batchFirst(pages.single).indexOf('experiment-conditions')<fold.ba
 // A choice is kept per kind of section and survives a redraw; the redrawn section has current content.
 const draw=()=>{const root=new Element('div');root.innerHTML=fold.batchFirst(pages.single);return [root,fold.apply(root)];};
 let [root,found]=draw();
-const panel=found.find(element=>element.classList.contains('batch-status'));
+const panel=found.find(element=>element.classList.contains('match-statistics'));
 assert.equal(panel.querySelector('.fold-toggle').getAttribute('aria-expanded'),'true');
 fold.set(panel,false);fold.save();
 assert.ok(panel.classList.contains('fold-closed'));
 assert.equal(panel.querySelector('.fold-toggle').getAttribute('aria-expanded'),'false');
-assert.deepEqual(JSON.parse(store['fm27-fold']),{'batch-status':false});
+assert.deepEqual(JSON.parse(store['fm27-fold']),{'match-statistics':false});
 [root,found]=draw();
-assert.ok(found.find(element=>element.classList.contains('batch-status')).classList.contains('fold-closed'));
+assert.ok(found.find(element=>element.classList.contains('match-statistics')).classList.contains('fold-closed'));
 assert.equal(found.filter(element=>element.classList.contains('fold-closed')).length,1);
 // Sections without a heading of their own get one above them and keep their own layout.
 const grid=found.find(element=>element.dataset.foldKey==='metric-grid');
 assert.ok(grid.children[0].classList.contains('fold-head')&&grid.children[1].classList.contains('metric-grid'));
 assert.equal(grid.children[1].children.length,2);
 // Keys do not depend on names or counts in a heading.
-assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['batch-status','metric-grid','tactic-snapshots','history-compare','experiment-conditions','match-statistics','每场比赛','比分变化']);
+assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['metric-grid','tactic-snapshots','history-compare','experiment-conditions','match-statistics','match-list']);
 
 // Match rows name the tactic that played at home and the one that played away; the tested one is tagged on its side.
 const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),batchSource=fs.readFileSync(path.join(ui,'batch.js'),'utf8'),labs=fs.readFileSync(path.join(ui,'tactical-analysis.js'),'utf8');
@@ -176,15 +176,16 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['本次 B 
  assert.equal(page.matchTactics({...labJob,tactical_screen:{...labJob.tactical_screen,contexts:[{opponent:'当前对手',reverse:0}]}},'C001x000')[1],'当前对手');
 }
 // The status line names the match in play as the match list does, not as an A/B comparison.
-assert.match(app,/当前种子 '\+j\.current\.seed\+' \/ '\+esc\(compareMatch\(j,j\.current\.variant\)\|\|bestMatch\(j,j\.current\.variant\)\|\|labMatch\(j,j\.current\.variant\)\?scenarioLabel\(/);
+const seed=vm.runInContext('currentSeed',page);
+assert.deepEqual([seed({...bestJob,current:{seed:5,variant:'T1-0'}}),seed({...labJob,current:{seed:6,variant:'Cx001'}}),seed(job)],[' · 当前种子 5 / 验证阶段',' · 当前种子 6 / 复测','']);
 // Other jobs are read as before, whatever their labels look like.
 assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['本次 B 被测','—']);
 assert.equal(page.scenarioLabel('A_0_A',job),'对照 A');
 assert.match(app,/<th>种子 \/ 方案<\/th><th>主队战术<\/th><th>客队战术<\/th><th>比分<\/th>/);
 // The panel: counts with separators, matches in play as one row each in a box of fixed height, the note folded away.
 const panelHtml=page.show(job);
-assert.match(text(panelHtml),/已完成 1,274 \/ 1,600 场/);
-assert.match(text(panelHtml),/进行中的比赛（2） # 种子 \/ 方案 主队战术 客队战术 1 3 · 对照 A · 重试 Old 被测 对手战术组合 2 7 · 本次 B 对手战术组合 New 被测 关于本次运行/);
+assert.match(text(panelHtml),/正在运行原生比赛 1,274 \/ 1,600 场/);
+assert.match(text(panelHtml),/进行中的比赛（2） # 种子 \/ 方案 主队战术 客队战术 1 3 · 对照 A · 重试 Old 被测 对手战术组合 2 7 · 本次 B 对手战术组合 New 被测/);
 assert.match(panelHtml,/batch-active-rows" style="height:243px"/);
 assert.doesNotMatch(panelHtml,/运行中：/);
 assert.equal(page.show({...job,active:[{variant:'B_0_H',seed:1}]}).match(/height:(\d+)px/)[1],'243');
