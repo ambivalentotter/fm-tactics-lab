@@ -6,9 +6,12 @@ import time
 import unittest
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
+import desktop_match_files as match_files
+import desktop_packing as packing
 import desktop_queue
 import desktop_resume
+import match_packs
 from test_history import HistoryCase, match
 
 
@@ -74,6 +77,7 @@ class QueueCase(HistoryCase):
             self.post('/api/cancel', {'id': key})
         self.until(lambda: not app.POOL.playing)
         app.POOL.reset()
+        stop_packing()
 
     def step(self, name):
         return self.steps.setdefault(name, threading.Semaphore(0))
@@ -229,7 +233,7 @@ class PauseTests(QueueCase):
         self.allow(a)
         self.ended(a)
         self.assertEqual(self.states()['waiting'], [b])
-        self.assertTrue(self.get('/api/desktop-idle')['idle'])
+        self.until(lambda: self.get('/api/desktop-idle')['idle'])  # its logs are packed first
         c = self.add()
         self.until(lambda: self.order == [a, c])
         self.assertFalse(self.get('/api/desktop-idle')['idle'])
@@ -335,6 +339,82 @@ class PlannedTests(QueueCase):
             self.assertIn(waited, self.states()['waiting'])
         self.assertEqual([outcome(beside), outcome(waited)], [alone, alone])
         self.ended(other)
+
+
+class PackingTests(QueueCase):
+    """The logs of experiments that play at once are packed, each in its own folder."""
+    def setUp(self):
+        super().setUp()
+        for patcher in (patch.object(packing, 'GROUP', 2), patch.object(match_packs, 'FILES_PER_PACK', 2)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def logs(self, name):
+        """The logs of an experiment as the app reads them, and the names of the loose ones."""
+        job = app.JOBS[name]
+        loose = [path.name for path in job['_dir'].iterdir() if path.name.endswith('.jsonl')]
+        return [match_files.read(job['_dir'], run['log']).decode() for run in job['runs']], loose
+
+    def packs(self, name):
+        return len(match_packs.packs(app.JOBS[name]['_dir']))
+
+    def packed(self):
+        self.until(lambda: not app.PACKING.busy())
+
+    def test_two_at_once_one_paused_and_continued(self):
+        self.at_once(2)
+        a, b = self.add(count=7), self.add(count=7, first_seed=20)
+        self.until(lambda: len(self.order) == 2)
+        self.allow(a, 3)
+        self.until(lambda: app.JOBS[a]['completed'] == 3)
+        self.post('/api/pause', {'id': a})
+        self.ended(a, status='paused')
+        self.allow(b)
+        self.ended(b)
+        self.packed()
+        self.assertEqual(self.logs(b), ([f'log {seed}' for seed in range(20, 27)], []))
+        self.assertEqual(self.logs(a)[0], [f'log {seed}' for seed in (1, 2, 3)])
+        self.post('/api/resume', {'id': a, 'workers': 4}, 202)
+        self.allow(a)
+        self.ended(a)
+        self.packed()
+        self.assertEqual(self.logs(a), ([f'log {seed}' for seed in range(1, 8)], []))
+
+    def test_one_is_deleted_while_the_other_packs(self):
+        self.at_once(2)
+        a, b = self.add(count=4), self.add(count=6, first_seed=20)
+        self.until(lambda: len(self.order) == 2)
+        folder, other = app.JOBS[a]['_dir'], app.JOBS[b]['_dir']
+        entered, go, real = threading.Event(), threading.Event(), match_packs.write
+
+        def slow(directory, *rest, **options):
+            if directory == other:
+                entered.set()
+                go.wait(20)
+            return real(directory, *rest, **options)
+        with patch.object(match_packs, 'write', slow):
+            self.allow(b, 4)
+            self.until(lambda: app.JOBS[b]['completed'] == 4)
+            app.persist(app.JOBS[b])
+            self.assertTrue(entered.wait(20))
+            self.post('/api/cancel', {'id': a})
+            self.ended(a, status='cancelled')
+            self.post('/api/jobs/delete', {'id': a})
+            self.assertEqual((folder.exists(), a in app.JOBS, go.is_set()), (False, False, False))
+            go.set()
+            self.allow(b)
+            self.ended(b)
+            self.packed()
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.logs(b), ([f'log {seed}' for seed in range(20, 26)], []))
+
+    def test_a_stopped_queue_does_not_keep_a_finished_experiment_loose(self):
+        a, b = self.add(), self.add()
+        self.post('/api/queue/stop', {'now': True})
+        self.allow(a)
+        self.ended(a)
+        self.packed()
+        self.assertEqual((self.logs(a)[1], self.states()['waiting']), ([], [b]))
 
 
 class RefusalTests(QueueCase):

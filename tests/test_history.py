@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
 import desktop_resume
 import desktop_storage as storage
 
@@ -44,6 +44,7 @@ class HistoryCase(unittest.TestCase):
                         patch.dict(app.ENGINE_COMPATIBILITY, can_simulate=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
+        self.addCleanup(stop_packing)
 
     def save(self, name='one', status='complete', **changes):
         """An experiment as an earlier version left it: a summary and nothing derived."""

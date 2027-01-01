@@ -1176,6 +1176,7 @@ window.FM27EnglishMessages = {
  "请等待或取消实验“{}”，然后再{}": "Wait for the experiment \"{}\" or cancel it before {}",
  "请等待或取消进行中和等待中的 {} 项实验，然后再{}": "Wait for the {} running and queued experiments or cancel them before {}",
  "更换游戏目录": "changing the game folder",
+ "开始连续赛季推演": "starting the season simulation",
  "生成真实AI战术": "generating real AI tactics",
  "队列位置": "Queue position",
  "同时运行数": "Number run at once",
@@ -1201,5 +1202,17 @@ window.FM27EnglishMessages = {
  "{} 项实验正在进行 {} / {}": "{} experiments running {} / {}",
  "已开始，与其他实验同时运行": "Started. It runs beside the others",
  "已加入队列。队列已停止，点击“开始队列”后继续": "Added to the queue. The queue is stopped; click \"Start queue\" to go on",
- "已加入队列，第 {} 位": "Added to the queue, place {}"
+ "已加入队列，第 {} 位": "Added to the queue, place {}",
+ "压缩已完成实验的比赛日志": "Compress the match logs of finished experiments",
+ "停止": "Stop",
+ "日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。": "The logs keep every byte and can still be downloaded and checked. New experiments are compressed automatically. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them.",
+ "{} 个文件或实验未能压缩，已保持原样，原因见启动日志": "{} files or experiments could not be compressed and were left as they are. The startup log says why",
+ "等待比赛结束后继续压缩": "Compression continues when the matches have finished",
+ "正在压缩：已处理 {} / {} 个实验，节省 {} MB": "Compressing: {} of {} experiments done, {} MB saved",
+ "已压缩 {} 个文件，节省 {} MB": "{} files compressed, {} MB saved",
+ "没有压缩任何文件": "No files were compressed",
+ "保存的比赛输入已损坏，此实验不能继续；已保存的结果仍可查看": "The saved match input is damaged, so this experiment cannot be continued. The saved results can still be viewed",
+ "没有需要压缩的日志": "There are no logs to compress",
+ "无法读取比赛日志。{}": "The match log could not be read. {}",
+ "{}场已完成比赛的日志已损坏，无法核对：{}。已保存的结果保持不变，仍可查看；此实验不能继续。": "The logs of {} finished matches are damaged and cannot be checked: {}. The saved results are unchanged and can still be viewed, but this experiment cannot be continued."
 };

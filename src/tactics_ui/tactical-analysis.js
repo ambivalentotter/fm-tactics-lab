@@ -117,7 +117,28 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required></label>
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
- <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div>
+ <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p>
+ <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-events>采集红黄牌明细（启用牌数约束时勾选）</label></div>
+ <details class="lab-constraints-box"><summary>可选：软 / 硬约束条件（默认不开启，全部由你自选）</summary>
+  <p class="tiny muted">硬约束用于筛除超标候选；软约束用于自定义多目标综合权重（留空表示不限制）。</p>
+  <div class="lab-constraints-grid">
+   <label>硬约束：场均黄牌上限 <input type="number" step="0.1" min="0" max="10" data-lab-max-yc placeholder="不限"></label>
+   <label>硬约束：38轮红牌上限 <input type="number" step="0.5" min="0" max="20" data-lab-max-rc placeholder="不限"></label>
+   <label>硬约束：场均失球上限 <input type="number" step="0.1" min="0" max="10" data-lab-max-ga placeholder="不限"></label>
+   <label>硬约束：平局率上限(%) <input type="number" step="1" min="0" max="100" data-lab-max-draw placeholder="不限"></label>
+   <label>软约束权重预设 <select data-lab-soft-preset>
+    <option value="none">默认（无约束纯胜率/积分）</option>
+    <option value="balanced">纪律稳健（兼顾黄牌与失球）</option>
+    <option value="defensive">铁血防守（重点压低失球）</option>
+    <option value="custom">自定义软权重</option>
+   </select></label>
+   <label data-lab-sw-wrap hidden>积分权重 <input type="number" step="0.1" data-lab-w-pts value="1.0"></label>
+   <label data-lab-sw-wrap hidden>净xG权重 <input type="number" step="0.1" data-lab-w-xg value="0.35"></label>
+   <label data-lab-sw-wrap hidden>黄牌惩罚权重 <input type="number" step="0.1" min="0" data-lab-w-yc value="0.0"></label>
+   <label data-lab-sw-wrap hidden>失球惩罚权重 <input type="number" step="0.1" min="0" data-lab-w-ga value="0.0"></label>
+   <label data-lab-sw-wrap hidden>平局惩罚权重 <input type="number" step="0.1" min="0" data-lab-w-draw value="0.0"></label>
+  </div>
+ </details></div>
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label></div>
  <p data-lab-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button><button type="button" class="button" data-lab-close>取消</button>
@@ -129,8 +150,25 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  const experimentTeams=()=>career?[snapshot.teams[0]]:snapshot.teams;
  let kind=initial,estimateTimer,requestNumber=0,starting=false;
  const phases=()=>get('phase').value==='both'?[0,1]:[Number(get('phase').value)];
+ function collectConstraints(){
+  const num=name=>{const el=get(name);return el&&el.value!==''?Number(el.value):null;};
+  const hard={};
+  if(num('max-yc')!=null)hard.max_yellow_per_match=num('max-yc');
+  if(num('max-rc')!=null)hard.max_red_per_38=num('max-rc');
+  if(num('max-ga')!=null)hard.max_goals_against=num('max-ga');
+  if(num('max-draw')!=null)hard.max_draw_rate=num('max-draw');
+  const preset=get('soft-preset')?.value||'none';
+  let soft=null;
+  if(preset==='balanced')soft={points:1.0,xg_diff:0.35,yellow_penalty:0.25,ga_penalty:0.25,draw_penalty:0.2};
+  else if(preset==='defensive')soft={points:1.0,xg_diff:0.25,yellow_penalty:0.2,ga_penalty:0.6,draw_penalty:0.0};
+  else if(preset==='custom')soft={points:num('w-pts')??1,xg_diff:num('w-xg')??0.35,yellow_penalty:num('w-yc')??0,ga_penalty:num('w-ga')??0,draw_penalty:num('w-draw')??0};
+  if(!Object.keys(hard).length&&!soft)return null;
+  return {hard,soft:soft||{points:1.0,xg_diff:0.35,yellow_penalty:0,ga_penalty:0,draw_penalty:0}};
+ }
  function payload(){
   const selectedSlot=get('slot').value;
+  const constraints=collectConstraints();
+  const needCards=get('events')?.checked||constraints?.hard?.max_yellow_per_match!=null||constraints?.hard?.max_red_per_38!=null||(constraints?.soft?.yellow_penalty||0)>0;
   return {scenario:snapshot,kind,side:Number(get('side').value),phases:phases(),
    slots:kind==='team'?[0]:selectedSlot==='all'?Array.from({length:11},(_,i)=>i):[Number(selectedSlot)],
    groups:!['team','player'].includes(kind)||get('group').value==='all'?[]:[Number(get('group').value)],
@@ -140,7 +178,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value),
    exploration_count:Number(get('discovery').value),validation_count:Number(get('verification').value),
    home_away:get('both').checked,validate_all:get('all').checked,plan:get('plan').value,
-   target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value};
+   target:Number(get('target').value),confidence:Number(get('confidence').value),direction:get('direction').value,interactions:get('interactions').value,
+   event_details:Boolean(needCards),...(constraints?{constraints}:{})};
  }
  function estimate(){
   get('promise').textContent=automaticPromise(Number(get('confidence').value));
@@ -212,7 +251,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  }
  const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);}});
  // The conditions block reports its own changes.
- form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('plan'),get('both')].includes(event.target))redraw();else estimate();};
+ const softWeights=()=>dialog.querySelectorAll('[data-lab-sw-wrap]').forEach(element=>element.hidden=get('soft-preset').value!=='custom');
+ form.oninput=event=>{if(get('conditions').contains(event.target))return;softWeights();if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('plan'),get('both')].includes(event.target))redraw();else estimate();};
 
  function limitPhases(){
   const both=get('phase').querySelector('[value=both]');both.disabled=kind==='position';
@@ -381,10 +421,19 @@ function tacticalReport(job){
  const format=(value,decimals=2)=>value==null?'—':value.toFixed(decimals);
  const percent=value=>value==null?'—':format(value*100,1)+'%';
  const delta=(value,scale=1)=>value==null?'—':(value>0?'+':'')+format(value*scale,scale===100?1:2);
- const rows=sortTacticalRows((job.tactical_report||[]).slice().sort((a,b)=>
-  a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
-  (b.validation.pairs>0)-(a.validation.pairs>0)||
-  (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1)));
+ const rows=sortTacticalRows((job.tactical_report||[]).slice().sort((a,b)=>{
+  const pa=a.constraint_status?Number(a.constraint_status.passed):1,pb=b.constraint_status?Number(b.constraint_status.passed):1;
+  if(pb!==pa)return pb-pa;
+  if(a.constraint_status?.composite_score!=null&&b.constraint_status?.composite_score!=null&&a.constraint_status.composite_score!==b.constraint_status.composite_score){
+   return b.constraint_status.composite_score-a.constraint_status.composite_score;
+  }
+  return a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
+   (b.validation.pairs>0)-(a.validation.pairs>0)||
+   (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1);
+ }));
+ const hasCards=rows.some(r=>r.exploration?.yellow_cards!=null||r.validation?.yellow_cards!=null);
+ const hasConstraints=rows.some(r=>r.constraint_status);
+ const columns=[...tacticalColumns,['goals_against','失球/平率'],...(hasCards?[['yellow_cards','场均黄牌']]:[])];
  const chance=value=>value<.001?'&lt;0.1%':percent(value);
  const cells=(row,sample)=>{
   const total=job.tactical_screen[sample+'_seeds'].length;
@@ -393,17 +442,24 @@ function tacticalReport(job){
   return `<td>${metric.pairs?percent(metric.win_rate):'—'}<small>${metric.pairs?metric.pairs+' 对 · '+metric.seeds+'/'+total+' 种子':''}</small></td>
   <td>${delta(metric.win_delta,100)}${metric.win_delta==null?'':' pp'}<small>${metric.pairs?'原方案 '+percent(metric.baseline_win_rate):''}</small><small>${metric.pairs&&uncertain?'差异未明':''}</small></td>
   <td>${format(metric.points)}</td><td>${delta(metric.xg_delta)}</td>
-  <td title="${luckHelp}">${metric.xg_p==null?'—':chance(metric.xg_p)}<small>${metric.xg_q==null?'':'校正后 '+chance(metric.xg_q)}</small></td>`;
+  <td title="${luckHelp}">${metric.xg_p==null?'—':chance(metric.xg_p)}<small>${metric.xg_q==null?'':'校正后 '+chance(metric.xg_q)}</small></td>
+  <td>${metric.pairs?format(metric.goals_against):'—'}<small>${metric.pairs?'平 '+percent(metric.draw_rate):''}</small></td>
+  ${hasCards?`<td>${metric.yellow_cards!=null?format(metric.yellow_cards):'—'}<small>${metric.yellow_delta!=null?delta(metric.yellow_delta)+' 黄':''}</small></td>`:''}`;
  };
+ const colSpan=hasCards?6:5;
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div>
- <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}<div class="table-scroll"><table>
- <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}<th colspan="5">探索</th><th colspan="5">独立复测</th>${matchupGroup(job.tactical_screen)}</tr>
- <tr>${['exploration','validation'].map(sample=>tacticalColumns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,field==='xg_p'?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
- <tbody>${rows.map(row=>`<tr><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
- ${row.player?` · <span translate="no">${esc(row.player)}</span>`:''}</small><b>${esc(optionTitle(row,job.tactical_screen.kind))}</b>
+ <div class="card-body"><p>${job.completed} / ${job.total} 场${hasConstraints?' · 已按用户自选软/硬约束排序并标出超标项':''}</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}<div class="table-scroll"><table>
+ <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}<th colspan="${columns.length}">探索</th><th colspan="${columns.length}">独立复测</th>${matchupGroup(job.tactical_screen)}</tr>
+ <tr>${['exploration','validation'].map(sample=>columns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,field==='xg_p'?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
+ <tbody>${rows.map(row=>{
+  const cs=row.constraint_status;
+  const badge=cs?(cs.passed?`<span class="constraint-badge ok">满足约束${cs.composite_score!=null?' · '+cs.composite_score.toFixed(2):''}</span>`:`<span class="constraint-badge bad" title="${esc(cs.violations.join('；'))}">超出约束：${esc(cs.violations.join('；'))}</span>`):'';
+  return `<tr class="${cs&&!cs.passed?'constraint-fail':''}"><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
+ ${row.player?` · <span translate="no">${esc(row.player)}</span>`:''}</small><b>${esc(optionTitle(row,job.tactical_screen.kind))}</b>${badge}
  ${row.baseline_option?`<small>原方案 · ${esc(baselineTitle(row))}</small>`:''}
  ${row.adjustments.length?`<small>恢复角色预设 · ${row.adjustments.map(esc).join('、')}</small>`:''}</td>
- ${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}</tr>`).join('')}</tbody></table></div></div></section>`;
+ ${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}</tr>`;
+ }).join('')}</tbody></table></div></div></section>`;
 }
 
 document.addEventListener('click',event=>{

@@ -260,8 +260,8 @@ class ExperimentQueue:
         ready = [entry for entry in self.waiting if not entry.job.get('preparing') and (entry.direct or not self.held)]
         if not ready:
             return None
-        if self.app.SAVE_LIBRARY.real_active:
-            # Its engines take every worker. Nothing tells when it ends, so look again.
+        if self.app.SAVE_LIBRARY.real_active or self.app.SEASON_MANAGER.is_busy():
+            # Generating tactics takes every worker, and the season simulator plays alone. Nothing tells when they end, so look again.
             if not (self.timer and self.timer.is_alive()):
                 self.timer = threading.Timer(1, self.advance)
                 self.timer.daemon = True

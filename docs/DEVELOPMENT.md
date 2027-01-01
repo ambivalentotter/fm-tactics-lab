@@ -94,6 +94,14 @@ The build script packages the save reader from the active Python environment. Th
 python scripts/build_from_release.py --release "<FM27>\data\FM27TacticsDesktop\releases\<release>" --output "dist\FM27-Tactics-Lab.exe"
 ```
 
+## How match logs are stored
+
+The engine writes one log for each match. `src/desktop_packing.py` moves them into packs of 64 matches, `packs/*.fm27pack` in the folder of the experiment, in one background thread: while matches are played, only those already counted in `matches.log`; the rest, with inputs, engine session records and completion markers, when the experiment has finished. `src/match_packs.py` defines the format and has no other dependency; `python src/match_packs.py verify|unpack <experiment folder>` checks or restores an experiment.
+
+A pack is written to a temporary file, flushed, read back and then renamed. A loose file is deleted only after it has been compared with the pack as read from disk, so after a crash each file is loose, packed or both, and the next start finishes the work. After any error the loose files stay and the service's log says why.
+
+Code that reads a log, marker, `.bin` input or session record has to use `src/desktop_match_files.py`, which takes the loose file first and then the pack.
+
 ## Validate and export source
 
 ```powershell
