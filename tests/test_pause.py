@@ -1,6 +1,7 @@
 """Pause: the cancel path under another name. Finished matches are kept, the rest are played on resuming."""
 import json
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -87,6 +88,20 @@ class PauseTests(PauseCase):
         self.assertTrue(self.post('/api/cancel', {'id': self.id})['accepted'])
         self.start()
         self.assertEqual(app.JOBS[self.id]['status'], 'cancelled')
+
+    def test_a_stop_does_not_wait_for_the_choice_of_the_next_round(self):
+        chosen, job = threading.Event(), {'stage': 'round 1'}
+        runner = app.DesktopWarmRunner()
+        with patch.object(app.tactical_analysis, 'automatic_table', side_effect=lambda *a: chosen.wait(30) and {'needs': []}):
+            threading.Timer(1.5, runner.cancel).start()
+            began = time.monotonic()
+            self.assertIsNone(app.decide_next(job, runner, [], {}))
+            self.assertLess(time.monotonic() - began, 10)
+            self.assertEqual(job['stage'], 'round 1')
+            chosen.set()
+            self.assertEqual(app.decide_next(job, runner, [], {}), {'needs': []})
+        with patch.object(app.tactical_analysis, 'automatic_table', side_effect=ValueError('no')), self.assertRaises(ValueError):
+            app.decide_next(job, runner, [], {})
 
     def test_a_stop_at_the_last_match_leaves_it_complete(self):
         for path in ('/api/pause', '/api/cancel'):

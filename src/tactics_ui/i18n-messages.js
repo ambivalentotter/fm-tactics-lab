@@ -301,6 +301,7 @@ window.FM27EnglishMessages = {
  "组合初筛": "Pooled screening",
  "独立复测": "Retest",
  "正在准备组合战术": "Preparing combined tactics",
+ "正在选择下一轮的战术": "Choosing the tactics of the next round",
  "两项一起使用时的额外作用。": "Extra effect of using both together.",
  "组合": "Pair",
  "没有发现两项组合效应。": "No two-option interactions found.",

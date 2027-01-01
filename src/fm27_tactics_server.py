@@ -1320,13 +1320,44 @@ def run_automatic_plan(job, runner, settings, result, progress):
         play_automatic_plan(job, runner, settings, result, progress, recorder.add)
 
 
+def decide_next(job, runner, runs, settings):
+    """The table and the matches it still needs, or nothing after a stop.
+
+    Choosing the next round of Find best tactic can take most of a minute. A stop does not wait
+    for it: the choice is finished behind it and kept, so a resume finds it ready.
+    """
+    found = {}
+    def work():
+        try:
+            found['table'] = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
+        except BaseException as error:
+            found['error'] = error
+    worker = threading.Thread(target=work, daemon=True, name='next-round')
+    worker.start()
+    worker.join(1)
+    if worker.is_alive():
+        with LOCK:
+            stage, job['stage'] = job.get('stage'), '正在选择下一轮的战术'
+        while worker.is_alive() and not runner.stop.is_set():
+            worker.join(.2)
+        with LOCK:
+            job['stage'] = stage
+        if worker.is_alive():
+            return None
+    if 'error' in found:
+        raise found['error']
+    return found['table']
+
+
 def play_automatic_plan(job, runner, settings, result, progress, made=lambda *item: None):
     planned = job['_planned']
     directory = job['_dir']
     while True:
         with LOCK:
             runs = list(job['runs'])
-        table = tactical_analysis.automatic_table(runs, settings, sys.modules[__name__])
+        table = decide_next(job, runner, runs, settings)
+        if table is None:
+            return
         needs = table.pop('needs')
         with LOCK:
             job['tactical_report'] = table
