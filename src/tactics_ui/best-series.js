@@ -73,13 +73,14 @@ function seriesState(row){
  return row.step==='proof'||row.step==='again'?'正在验证':'正在搜索';
 }
 function seriesRow(row,selected){
- const range=row.result&&`${bestSigned(row.result.gain)} <small>${bestSigned(row.result.low)} ～ ${bestSigned(row.result.high)}</small>`;
+ // A gain that an earlier version measured in xG is not shown as points.
+ const range=!row.result?.won?'—':`${bestSigned(row.result.gain)} <small>${bestSigned(row.result.low)} ～ ${bestSigned(row.result.high)}</small>${row.result.won.against&&!['queued','running'].includes(row.status)?' <small>与实得积分相悖</small>':''}`;
  return `<tr ${row.id===selected?'aria-current="true"':''}><th scope="row"><span translate="no">${esc(row.tactic)}</span></th><td>${seriesState(row)} <small>${compareCount(row.completed)} / ${row.open_total&&row.status!=='complete'?'最多 ':''}${compareCount(Math.max(row.total,row.completed))}</small></td>
  ${row.nothing?'<td colspan="4">没有找到更好的战术</td>':row.result?`<td>${bestSigned(row.result.own)}</td><td>${bestSigned(row.result.new)}</td><td class="${row.result.verdict}">${range}</td><td>${row.changes}</td>`:`<td colspan="4">${['queued','running'].includes(row.status)||!row.completed?'':'没有测得提升的数值'}</td>`}
  <td>${row.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${row.id}">打开</button>`} ${row.result?`<button type="button" class="button small" data-best-save="${row.id}">${row.result.verdict==='better'?'保存新战术':'导出试过的战术'}</button>`:''}</td></tr>`;
 }
 // The final round as the comparison page understands it.
-const seriesFinalJob=view=>({id:'series-'+view.id,status:view.last.status==='complete'?'shown':view.last.status,tactical_report:{dropped:[],...view.last.table},tactical_screen:{tactics:view.last.tactics.map(name=>({name}))}});
+const seriesFinalJob=view=>({id:'series-'+view.id,status:view.last.status==='complete'?'shown':view.last.status,tactical_report:{dropped:[],...view.last.table},tactical_screen:{contexts:view.last.home?[{reverse:0}]:[],tactics:view.last.tactics.map(name=>({name}))}});
 function seriesRanking(view){
  const model=compareModel(seriesFinalJob(view));
  return {...model,key:'series',rows:model.rows.map(row=>({...row,unfolds:false}))};
@@ -94,7 +95,7 @@ function seriesCard(id,selected){
  const note=view.problem?`<p class="notice"><span>最后一轮未能开始：</span>${esc(view.problem)}</p>`:!last&&!busy&&!left&&!view.final?'<p class="tiny muted">战术之间还没有排名：请进行最后一轮。</p>':'';
  const button=busy?'':left?'<button type="button" class="button primary" data-starts="more" data-series-resume>继续全部</button>':!last?'<button type="button" class="button primary" data-starts="more" data-series-resume>进行最后一轮</button>':'';
  return head+(ranking?compareVerdict(seriesFinalJob(view))+tacticTableHtml(seriesRanking(view)):'')+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
-  `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
+  `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>估计积分提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
   ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
   </div></section>`;
 }

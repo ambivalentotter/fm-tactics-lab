@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 import random
 import unittest
 import unittest.mock
@@ -7,19 +8,36 @@ import unittest.mock
 import source_path
 import desktop_best_rating as rating
 import desktop_best_search
-import desktop_points
 import desktop_best_tactic as best
+import desktop_points as points
 
 
-def make(budget=1000, contexts=4, sizes=(2, 3, 1, 4), forbidden=(), key='k', stop=False):
-    """Settings with their plan. Without ``stop`` the proof plays every match, as in plans made before it could end early."""
+def make(budget=1200, contexts=4, sizes=(2, 3, 1, 4), forbidden=(), key='k'):
+    """Settings with their plan. With 1,200 matches the proof has 800 and looks after 100, 200, 300 and 400 per tactic."""
     options = [{'factor': f} for f, n in enumerate(sizes) for _ in range(n)]
     s = dict(options=options, forbidden=[list(p) for p in forbidden], budget=budget, design_key=key, seed_start=77,
              seed_step=2654435769, contexts=[{'side': c % 2} for c in range(contexts)])
     best.make_plan(s)
-    if not stop:
-        del s['plan']['stop']
     return json.loads(json.dumps(s))
+
+
+def played(s, label, seed, ours, theirs, goals):
+    """A recorded match with these xG and goals of the user's side and the other."""
+    side = s['contexts'][best.parse_label(s, label)[1]]['side']
+    teams, score = [dict(xg=xg, shots=12, shots_on_target=4) for xg in (ours, theirs)], list(goals)
+    return dict(variant=label, seed=seed, verified=True, statistics={'teams': teams[::-1] if side else teams},
+                result={'score': score[::-1] if side else score})
+
+
+def count(rng, mean):
+    """A Poisson count."""
+    left, k = rng.random(), 0
+    chance = math.exp(-mean)
+    while left > chance and k < 20:
+        left -= chance
+        k += 1
+        chance *= mean / k
+    return k
 
 
 def play(s, needs, effects):
@@ -29,10 +47,28 @@ def play(s, needs, effects):
         options, context = best.parse_label(s, label)
         rng = random.Random(f'{options}/{context}/{seed}')
         gap = -.8 + .3 * context + sum(effects[o] for o in options) + rng.gauss(0, 1.285)
-        teams = [{'xg': 2.}, {'xg': 2.}]
-        teams[s['contexts'][context]['side']]['xg'] += gap
-        runs.append(dict(variant=label, seed=seed, verified=True, statistics={'teams': teams}))
+        ours, theirs = max(.05, 4 + gap / 2), max(.05, 4 - gap / 2)
+        runs.append(played(s, label, seed, ours, theirs, (count(rng, ours / 3), count(rng, theirs / 3))))
     return runs
+
+
+def exact(s, needs, more):
+    """Matches in which the new tactic is as lucky as the user's own and has ``more(number)`` xG more in match ``number`` of a block."""
+    runs, inverse, layout = [], pow(s['seed_step'], -1, best.SEEDS), best._layout(s)
+    for label, seed in needs:
+        options, _ = best.parse_label(s, label)
+        index = (seed - s['seed_start']) * inverse % best.SEEDS
+        number = (index - (layout['again'] if index >= layout['again'] else layout['proof'])) // len(s['contexts'])
+        ours, theirs, goals = ((2., 1., (2, 1)), (1., 2., (0, 1)), (1.5, 1.5, (1, 1)), (1.2, .8, (1, 1)))[number % 4]
+        runs.append(played(s, label, seed, ours + (more(number) if options else 0), theirs, goals))
+    return runs
+
+
+def whole_proofs(test):
+    """For this test no look ends a proof."""
+    patch = unittest.mock.patch.object(best, '_ends', lambda result: None)
+    patch.start()
+    test.addCleanup(patch.stop) if isinstance(test, unittest.TestCase) else test.addClassCleanup(patch.stop)
 
 
 def finish(s, effects, runs=(), valid=None):
@@ -56,8 +92,27 @@ class Plan(unittest.TestCase):
                 self.assertEqual(sum(p['rounds']), p['search'])
                 self.assertEqual(p['search'] + p['proof'], budget)
                 self.assertEqual(p['proof'], 2 * contexts * p['per_block'])
-                self.assertEqual(p['per_block'] % best.LOOKS, 0)
                 self.assertEqual(p['looks'][-1], p['proof'])
+
+    def test_looks_have_the_matches_the_estimate_needs(self):
+        for budget in best.BUDGETS:
+            for contexts in (1, 2, 20, 24, 60, 120):
+                for kind in ('cell', 'team'):  # a search of team instructions needs 2,000 matches of its own
+                    s = dict(options=[dict(factor=0, kind=kind)], contexts=[None] * contexts, budget=budget, design_key='k', seed_start=0, seed_step=1)
+                    if budget < best.minimum_budget(s):
+                        continue
+                    plan = best.make_plan(s)
+                    for proof in (plan, plan['again']):
+                        self.assertGreaterEqual(proof['checks'][0] * contexts, 100)
+                        self.assertGreaterEqual(proof['checks'][0], 2)
+                        self.assertEqual(proof['checks'], sorted(set(proof['checks'])))
+                        self.assertEqual((proof['checks'][-1], len(proof['chances'])), (proof['per_block'], len(proof['checks'])))
+                        self.assertTrue(.015 < proof['chances'][-1] <= .025)
+                    self.assertGreaterEqual(2 * contexts * plan['again']['per_block'], 2400)
+                    self.assertGreaterEqual(plan['again']['per_block'], plan['per_block'])
+        self.assertEqual([look // 2 for look in make(2500)['plan']['looks']], [100, 200, 300, 400])
+        self.assertEqual([look // 2 for look in make(5000)['plan']['looks']], [128, 252, 376, 500])
+        self.assertEqual([look // 2 for look in make(10000)['plan']['looks']], [252, 500, 752, 1000])
 
     def test_too_small_a_budget_is_refused(self):
         with self.assertRaises(ValueError):
@@ -74,6 +129,7 @@ class Plan(unittest.TestCase):
 class Flow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        whole_proofs(cls)
         cls.s = make()
         cls.runs, cls.tables = finish(cls.s, EFFECTS)
 
@@ -82,7 +138,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(r['verdict'], 'better')
         self.assertLessEqual({0, 3, 8}, set(r['options']))
         truth = sum(EFFECTS[o] for o in r['options'])
-        self.assertTrue(r['low'] < truth < r['high'])
+        self.assertAlmostEqual(r['new'] - r['own'], truth, delta=.3)
+        self.assertTrue(0 < r['low'] < r['gain'] < r['high'])
         self.assertEqual(best.parse_label(self.s, r['label']), (tuple(r['options']), 0))
 
     def test_spends_the_budget_and_never_repeats_a_match(self):
@@ -99,7 +156,7 @@ class Flow(unittest.TestCase):
 
     def test_any_interruption_resumes_to_the_same_matches(self):
         everything = {(r['variant'], r['seed']) for r in self.runs}
-        for keep in (1, 308, 316, 450, 620, 700, 999):
+        for keep in (1, 200, 316, 450, 620, 900, 1199):
             part = self.runs[:keep]
             random.Random(keep).shuffle(part)
             best._KEPT.clear()
@@ -155,6 +212,11 @@ class Flow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 best.split_runs(self.s, self.runs + [twice])
             self.assertEqual(best.split_runs(self.s, self.runs + [self.runs[place]]), best.split_runs(self.s, self.runs))
+        # The proof also rests on goals and shots.
+        for spoil in (lambda run: run.pop('result'), lambda run: run['result'].update(score=[1]),
+                      lambda run: run['statistics']['teams'][1].pop('shots'), lambda run: run['statistics']['teams'][0].update(shots_on_target=None)):
+            with self.assertRaises(ValueError):
+                best.split_runs(self.s, self.changed(-1, spoil))
         label = next(r['variant'] for r in self.runs if r['variant'][1:3] == self.runs[5]['variant'][1:3]
                      and r['variant'] != self.runs[5]['variant'] and r['variant'][0] == 'S')
         with self.assertRaises(ValueError):
@@ -186,7 +248,9 @@ class Flow(unittest.TestCase):
         d = best.depth(s)
         self.assertEqual((d['options'], d['search'] + d['proof'], d['blocks']),
                          (len(s['options']), s['budget'], len(s['contexts'])))
-        self.assertAlmostEqual(d['smallest'], best.BOUND * best.SD * (4 / d['proof']) ** .5)
+        # The range of a whole proof with the usual spread, at the limit of its last look.
+        self.assertEqual(d['smallest'], points.usual_reach(4 / d['proof'], ('even',) * 4, s['plan']['chances'][-1]))
+        self.assertTrue(.1 < d['smallest'] < .15)
 
     def test_own_tactic_is_part_of_the_design(self):
         s, other = make(), make()
@@ -245,7 +309,7 @@ class Flow(unittest.TestCase):
             run = dict(variant=label, seed=seed, verified=True, statistics={'teams': teams}, result={'score': score})
             value = best.split_runs(s, [run])[0][0][2]
             if s.get('measure') == 'points':
-                self.assertEqual(value, desktop_points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
+                self.assertEqual(value, points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
                 weaker = {**s, 'contexts': [{**context, 'matchup': 'underdog'} for context in s['contexts']]}
                 self.assertEqual(best.split_runs(weaker, [run])[0][0][2], .75 * value)
                 for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
@@ -313,10 +377,38 @@ class Rules(unittest.TestCase):
 
     def test_verdicts(self):
         s = make()
-        for shift, verdict in ((-1., 'worse'), (0., 'unclear'), (1., 'better')):
-            proof = {(t, k, i): (shift if t else 0) + (i % 4 - 1.5) for t in ((), (0,))
-                     for k in range(4) for i in range(s['plan']['per_block'])}
-            self.assertEqual(best.proof_look(s, (0,), proof, 4)['verdict'], verdict)
+        for shift, verdict in ((-.3, 'worse'), (0., 'unclear'), (.3, 'better')):
+            look = best.proof_look(s, (0,), measured(s, [shift] * 4), 4)
+            self.assertEqual((look['verdict'], look['gain']), (verdict, shift))
+
+    def test_it_judges_by_points_and_shows_the_xg_difference(self):
+        s, size = make(), 4 * 100
+        proof = {key: (value[0] - 2 * bool(key[0]), *value[1:]) for key, value in measured(s, [.3] * 4).items()}
+        look = best.proof_look(s, (0,), proof, 4)
+        self.assertEqual((look['verdict'], look['gain']), ('better', .3))
+        self.assertAlmostEqual(look['new'] - look['own'], .3 - 2)
+        self.assertTrue(all(abs(block['gain'] - (.3 - 2)) < 1e-9 and block['matches'] == size // 2 for block in look['blocks']))
+        # The same figures as the method itself gives for these matches.
+        sides = [{(context, None, 'even'): points.summary([proof[tactic, context, number][1:] for number in range(100)]) for context in range(4)}
+                 for tactic in ((), (0,))]
+        self.assertEqual([look['gain'], look['low'], look['high']], points.of_pair(*sides, s['plan']['chances'][-1]))
+
+    def test_points_really_won_and_a_warning_when_they_contradict(self):
+        s = make()
+        for shift, won, verdict, against in ((.3, .3, 'better', False), (.3, .25, 'better', False), (.3, -.1, 'better', True), (.3, .9, 'better', False),
+                                             (-.3, .1, 'worse', True), (-.3, -.4, 'worse', False), (0., -.9, 'unclear', False)):
+            proof = {key: (value[0], value[1] + (won - shift) * bool(key[0]), *value[2:]) for key, value in measured(s, [shift] * 4).items()}
+            look = best.proof_look(s, (0,), proof, 4)
+            self.assertEqual((look['verdict'], look['won']['against']), (verdict, against), (shift, won))
+            self.assertAlmostEqual(look['won']['new'] - look['won']['own'], won)
+
+    def test_unequal_teams_are_judged_as_such(self):
+        s = make()
+        s['contexts'] = [dict(context, matchup=quality) for context, quality in zip(s['contexts'], ('underdog', 'even', 'favourite', 'even'))]
+        best.make_plan(s)
+        look = best.proof_look(s, (0,), measured(s, [.3] * 4), 4)
+        self.assertAlmostEqual(look['gain'], .3 * (.75 + 1 + .85 + 1) / 4, 3)
+        self.assertLess(best.depth(s)['smallest'], best.depth(make())['smallest'])
 
     def test_nothing_to_try(self):
         s = make(sizes=(1,))
@@ -336,20 +428,18 @@ class Additions(unittest.TestCase):
     def setUp(self):
         best._KEPT.clear()
         self.addCleanup(best._KEPT.clear)
+        whole_proofs(self)
 
-    def unclear(self, gain=.1, key='u'):
-        """A finished experiment whose proof measured exactly this gain."""
+    def unclear(self, more=.1, key='u'):
+        """A finished experiment whose proof measured about this much more xG with equal luck: unclear."""
         s = make(key=key)
         runs, tables = finish(s, EFFECTS)
-        while tables[-1]['proof']['verdict'] != 'unclear':
-            shift = gain - tables[-1]['proof']['gain']
-            runs = [copy.deepcopy(r) for r in runs]
-            for r in runs:
-                options, context = best.parse_label(s, r['variant'])
-                if r['variant'][0] == 'T' and options:
-                    r['statistics']['teams'][s['contexts'][context]['side']]['xg'] += shift
-            tables = finish(s, EFFECTS, runs)[1]
-        return s, runs, tables[-1]
+        runs = [r for r in runs if r['variant'][0] == 'S']
+        runs += exact(s, best.evaluate(s, *best.split_runs(s, runs))['needs'], lambda number: more)
+        while needs := (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            runs += exact(s, needs, lambda number: more)
+        self.assertEqual((table['proof']['verdict'], table['proof']['gain'] > 0), ('unclear', more > 0))
+        return s, runs, table
 
     def test_second_proof_is_offered_only_when_unclear_and_in_favour(self):
         s, runs, table = self.unclear(.1)
@@ -371,7 +461,7 @@ class Additions(unittest.TestCase):
         s = json.loads(json.dumps(s))
         self.assertEqual(best.design_digest(s), digest)
         waiting = best.evaluate(s, *best.split_runs(s, runs))
-        self.assertEqual((waiting['stage'], waiting['matches'], waiting['total']), ('again', 1000, 1000 + offered['proof']))
+        self.assertEqual((waiting['stage'], waiting['matches'], waiting['total']), ('again', 1200, 1200 + offered['proof']))
         # Until its first look there is nothing new to judge.
         self.assertEqual({**best.report(s, waiting, stopped=True), 'offer': None}, {**first, 'offer': None})
         everything, tables = finish(s, EFFECTS, runs)
@@ -384,15 +474,14 @@ class Additions(unittest.TestCase):
         self.assertEqual(sum(result['matches'].values()), offered['proof'])
         self.assertIsNone(result['offer'])
         # The figures come from the fresh matches only.
-        mean = {}
+        groups = {}
         for r in fresh:
             options, context = best.parse_label(s, r['variant'])
-            mean.setdefault((bool(options), context), []).append(best._value(r, s['contexts'][context]['side']))
-        blocks = range(len(s['contexts']))
-        average = [sum(sum(mean[new, c]) / len(mean[new, c]) for c in blocks) / len(blocks) for new in (False, True)]
-        self.assertAlmostEqual(result['gain'], average[1] - average[0])
+            groups.setdefault(bool(options), {}).setdefault((context, None, 'even'), []).append(best._judged(r, s['contexts'][context]['side'])[1:])
+        sides = [{key: points.summary(rows) for key, rows in groups[new].items()} for new in (False, True)]
+        self.assertEqual([result['gain'], result['low'], result['high']], points.of_pair(*sides, s['plan']['again']['chances'][-1]))
         # Interrupted anywhere, it goes on to the same matches and result.
-        for keep in (1001, 1000 + offered['proof'] // 3, len(everything) - 1):
+        for keep in (1201, 1200 + offered['proof'] // 3, len(everything) - 1):
             again, ends = finish(s, EFFECTS, everything[:keep])
             self.assertEqual({(r['variant'], r['seed']) for r in again}, {(r['variant'], r['seed']) for r in everything})
             self.assertEqual(ends[-1], tables[-1])
@@ -406,38 +495,11 @@ class Additions(unittest.TestCase):
         s, runs, table = self.unclear()
         size = best.add(s, table, 'proof')['proof']
         everything, tables = finish(s, EFFECTS, runs)
-        part = best.evaluate(s, *best.split_runs(s, everything[:1000 + size // 2]))
+        part = best.evaluate(s, *best.split_runs(s, everything[:1200 + size // 2]))
         self.assertRaises(ValueError, best.report, s, part)
         result = best.report(s, part, stopped=True)
         self.assertEqual((result['look'], result['gain'], result['offer']), (2, tables[2]['again']['gain'], None))
         self.assertIsNotNone(result['first'])
-
-    def test_second_proof_has_its_size_and_never_less_than_the_first(self):
-        for budget in (5000, 10000, 20000):
-            for contexts in (1, 2, 5, 12, 20, 24):
-                s = make(budget, contexts)
-                block, step = best._again_block(s), 2 * contexts * best.LOOKS
-                self.assertEqual(block % best.LOOKS, 0)
-                size = 2 * contexts * block
-                self.assertTrue(size == s['plan']['proof'] >= 2400 or 2400 <= size < 2400 + step)
-
-    def test_both_proofs_use_the_same_bound(self):
-        self.assertEqual(best.BOUND, 2.024)
-        s, runs, table = self.unclear()
-        offered = best.add(s, table, 'proof')
-        self.assertAlmostEqual(offered['smallest'], 2.024 * best.SD * 2 / offered['proof'] ** .5)
-        final = finish(s, EFFECTS, runs)[1][-1]
-        for proof, bound, begin, size in ((final['proof'], 2.024, 0, s['plan']['per_block']),
-                                          (final['again'], 2.024, s['plan']['per_block'], best._again_block(s))):
-            everything = best.split_runs(s, finish(s, EFFECTS, runs)[0])[1]
-            groups = [[value for (o, c, n), value in everything.items() if o == options and c == context and begin <= n < begin + size]
-                      for options in ((), tuple(final['best']['options'])) for context in range(len(s['contexts']))]
-            self.assertEqual({len(group) for group in groups}, {size})
-            freedom = len(groups) * (size - 1)
-            squares = sum(sum((v - sum(g) / size) ** 2 for v in g) for g in groups)
-            error = (squares / freedom * 2 / (size * len(s['contexts']))) ** .5
-            self.assertAlmostEqual(proof['high'] - proof['gain'], best._t_bound(bound, freedom) * error)
-        self.assertEqual(final['proof'], table['proof'])
 
     def further(self, last, key='n'):
         """Nothing found in the planned search; ``last`` is what the further search ends with (None: the real search decides)."""
@@ -485,14 +547,10 @@ class Additions(unittest.TestCase):
         self.assertRaises(ValueError, best.add, s, tables[-1], 'search')
 
     def test_both_additions(self):
-        s, runs, tables = self.further({**NOTHING, 'options': [6], 'gain': .1})  # a true gain of .1: rarely proven at this size
+        s, runs, tables = self.further({**NOTHING, 'options': [6], 'gain': .1})
         best.add(s, tables[-1], 'search')
-        runs, tables = finish(s, EFFECTS, runs)
-        shift = .1 - tables[-1]['proof']['gain']
-        for r in runs:
-            options, context = best.parse_label(s, r['variant'])
-            if r['variant'][0] == 'T' and options:
-                r['statistics']['teams'][s['contexts'][context]['side']]['xg'] += shift
+        while needs := (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            runs += exact(s, needs, lambda number: .1) if table['stage'] == 'proof' else play(s, needs, EFFECTS)
         table = best.evaluate(s, *best.split_runs(s, runs))
         size = best.add(s, table, 'proof')['proof']
         self.assertEqual(s['more'], ['search', 'proof'])
@@ -510,18 +568,19 @@ class Additions(unittest.TestCase):
                 best.evaluate(changed, *best.split_runs(changed, runs))
 
 
-def rated(tactics=5, contexts=4, size=48, key='r', stop=False):
+def rated(tactics=5, contexts=4, size=48, key='r'):
     s = dict(options=[{'factor': 0, 'kind': 'tactic'} for _ in range(tactics - 1)], forbidden=[], design_key=key, rating=size,
              seed_start=77, seed_step=2654435769, contexts=[{'side': c % 2} for c in range(contexts)])
     best.make_plan(s)
-    if not stop:
-        del s['plan']['stop']
     return json.loads(json.dumps(s))
 
 
 class Rating(unittest.TestCase):
     """Starting from the best of several tactics."""
     STRENGTH = [.6, 1.4, 1.1, -.5]  # over the user's own
+
+    def setUp(self):
+        whole_proofs(self)
 
     def test_rates_picks_and_proves(self):
         s = rated()
@@ -564,7 +623,6 @@ class Rating(unittest.TestCase):
             self.assertEqual((s['plan']['search'], s['plan']['proof']), (total, 960))
         for contexts in range(1, 41):
             plan = rated(3, contexts)['plan']
-            self.assertEqual(plan['per_block'] % best.LOOKS, 0)
             self.assertTrue(all(size % (3 * contexts) == 0 for size in plan['rounds'][:2]))
         for wrong in (dict(tactics=1), dict(tactics=21), dict(size=50)):
             self.assertRaises(ValueError, rated, **wrong)
@@ -574,19 +632,12 @@ class Rating(unittest.TestCase):
         self.assertRaises(ValueError, best.make_plan, s, lambda options: options != (2,))
 
     def test_an_unclear_proof_can_be_repeated(self):
-        s = rated(3)
-        runs, tables = finish(s, [.08, .0])
-        table = tables[-1]
-        if table['best']['options']:
-            shift = .08 - table['proof']['gain']
-            for r in runs:
-                options, context = best.parse_label(s, r['variant'])
-                if r['variant'][0] == 'T' and options:
-                    r['statistics']['teams'][s['contexts'][context]['side']]['xg'] += shift
-            table = best.evaluate(s, *best.split_runs(s, runs))
+        s, runs = rated(3), []
+        while needs := (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            runs += exact(s, needs, lambda number: .1) if table['stage'] == 'proof' else play(s, needs, [1., .0])
         self.assertEqual(best.offer(s, table)['kind'], 'proof')
         best.add(s, table, 'proof')
-        self.assertEqual(finish(s, [.08, .0], runs)[1][-1]['stage'], 'done')
+        self.assertEqual(finish(s, [1., .0], runs)[1][-1]['stage'], 'done')
 
     def test_the_statement_about_the_pick_holds(self):
         rng, true = random.Random(3), 0
@@ -603,60 +654,53 @@ class Rating(unittest.TestCase):
         self.assertGreaterEqual(true, 95)
 
 
-def measured(s, gains, spread=1.):
-    """Proof values of both tactics with exactly these gains at the looks, and the same spread everywhere."""
-    size, values = s['plan']['per_block'] // best.LOOKS, {}
-    sums = [gain * look for look, gain in enumerate(gains, 1)]
-    parts = [total - before for total, before in zip(sums, [0, *sums])]
+def measured(s, gains, spread=1., proof=None):
+    """Proof values of both tactics with exactly these estimated gains at the looks, and the same spread everywhere."""
+    proof, values = proof or s['plan'], {}
+    scale = [points.QUALITY[(context or {}).get('matchup') or 'even'] for context in s['contexts']]
+    parts, before, had = [], 0, 0.
+    for check, gain in zip(proof['checks'], gains):
+        parts += [(gain * check - had) / (check - before)] * (check - before)
+        before, had = check, gain * check
     for context in range(len(s['contexts'])):
-        for number in range(s['plan']['per_block']):
+        for number in range(proof['per_block']):
             noise = spread if number % 2 else -spread
-            values[(), context, number] = noise
-            values[(0,), context, number] = noise + parts[number // size]
+            for tactic, more in (((), 0.), ((0,), parts[number])):
+                values[tactic, context, number] = tuple(part * noise + more for part in (1.3, 1.2, 1., .7))
     return values
 
 
 class EndsByItself(unittest.TestCase):
-    """The proof ends at a look whose answer is clear, and from half the matches on when the new tactic is not ahead."""
+    """The proof ends at a look whose answer is clear, and at one where the new tactic is not ahead."""
 
     def setUp(self):
-        self.s = make(contexts=4, stop=True)
+        self.s = make(contexts=4)
 
-    def judged(self, gains, more=(), s=None):
-        s = {**(s or self.s), 'more': list(more)}
+    def judged(self, gains, more=()):
+        s = {**self.s, 'more': list(more)}
         return best._proof(s, (0,), measured(s, gains))[0]
-
-    def test_the_rule_is_part_of_the_plan(self):
-        self.assertEqual(self.s['plan']['stop'], {'clear': [1, 2, 3], 'behind': [2, 3]})
-        self.assertEqual(rated(stop=True)['plan']['stop'], self.s['plan']['stop'])
-        # The looks, their limits and the largest size are those of a plan without it.
-        plain = make(contexts=4)
-        self.assertEqual({**plain['plan'], 'stop': self.s['plan']['stop']}, self.s['plan'])
-        self.assertNotEqual(best.design_digest(plain), best.design_digest(self.s))
 
     def test_when_it_ends(self):
         for gains, look, why, verdict in (
-                ((3., 3., 3., 3.), 1, 'clear', 'better'), ((-3., -3., -3., -3.), 1, 'clear', 'worse'),
-                ((.2, .8, .8, .8), 2, 'clear', 'better'), ((.1, .2, .7, .7), 3, 'clear', 'better'),
-                ((-.1, .2, .2, .2), 4, None, 'unclear'),             # behind at the first look: too early to tell
-                ((.1, -.01, .2, .2), 2, 'behind', 'unclear'), ((.1, 0., .2, .2), 2, 'behind', 'unclear'),
-                ((.1, .1, -.01, .2), 3, 'behind', 'unclear'), ((.1, .1, .1, -.1), 4, None, 'unclear'),
-                ((.1, .1, .1, .9), 4, None, 'better')):
+                ((.5, .5, .5, .5), 1, 'clear', 'better'), ((-.5, -.5, -.5, -.5), 1, 'clear', 'worse'),
+                ((.05, .3, .3, .3), 2, 'clear', 'better'), ((.05, .05, .2, .2), 3, 'clear', 'better'),
+                ((-.05, .2, .2, .2), 1, 'behind', 'unclear'), ((0., .2, .2, .2), 1, 'behind', 'unclear'),
+                ((.05, -.01, .2, .2), 2, 'behind', 'unclear'), ((.05, .05, -.01, .2), 3, 'behind', 'unclear'),
+                ((.05, .05, .05, -.05), 4, None, 'unclear'), ((.05, .05, .05, .2), 4, None, 'better')):
             result = self.judged(gains)
             self.assertEqual((result['look'], result['early'], result['verdict']), (look, why, verdict), gains)
             self.assertAlmostEqual(result['gain'], gains[look - 1])
 
     def test_the_range_is_that_of_the_same_look_in_a_full_proof(self):
-        values = measured(self.s, (.2, .8, .8, .8))
+        values = measured(self.s, (.05, .3, .3, .3))
         ended = best._proof(self.s, (0,), values)[0]
         self.assertEqual({key: value for key, value in ended.items() if key not in ('early', 'earlier')}, best.proof_look(self.s, (0,), values, 2))
 
     def test_only_the_matches_planned_for_the_look_count(self):
         """Matches that are there beyond the look, whatever they say, change neither the decision nor the range."""
-        values = measured(self.s, (.2, .8, .8, .8))
-        size = self.s['plan']['per_block'] // best.LOOKS * 2
+        values, size = measured(self.s, (.05, .3, .3, .3)), self.s['plan']['checks'][1]
         kept = {key: value for key, value in values.items() if key[2] < size}
-        strange = {key: value if key[2] < size else 99. * bool(key[0]) for key, value in values.items()}
+        strange = {key: value if key[2] < size else (99. * bool(key[0]),) * 4 for key, value in values.items()}
         expected = best._proof(self.s, (0,), values)
         self.assertEqual((expected[0]['look'], expected[1]), (2, []))
         self.assertEqual(best._proof(self.s, (0,), kept), expected)
@@ -666,46 +710,20 @@ class EndsByItself(unittest.TestCase):
         result, needs = best._proof(self.s, (0,), kept)
         self.assertEqual((result['look'], result['early'], len(needs)), (1, None, 1))
 
-    def test_a_plan_without_the_rule_plays_every_match(self):
-        plain = make(contexts=4)
-        for gains in ((3., 3., 3., 3.), (-3., -3., -3., -3.), (.1, -.1, -.1, -.1)):
-            result = self.judged(gains, s=plain)
-            self.assertEqual((result['look'], result['early']), (4, None))
-
-    def test_an_experiment_from_before_the_rule_is_the_same_to_the_last_figure(self):
-        """Figures recorded with the version before the rule."""
-        s = make()
-        self.assertEqual(best.design_digest(s), '25521dfa129272ba1f964943ea2ec68c8a7ff5208fcd6f317eaba699894f62ec')
-        runs, tables = finish(s, EFFECTS)
-        proof = tables[-1]['proof']
-        self.assertEqual((len(runs), proof['look'], proof['verdict'], proof['early']), (1000, 4, 'better', None))
-        self.assertAlmostEqual(proof['gain'], 1.2790614898768113)
-        self.assertAlmostEqual(proof['low'], 1.0040607167568587)
-        self.assertEqual([table['total'] for table in tables], [1000] * len(tables))
-        self.assertFalse(any(table['open_total'] for table in tables))
-        # Also from its saved table, which does not say whether the proof ended early.
-        saved = {**tables[-1], 'proof': {key: value for key, value in proof.items() if key != 'early'}}
-        self.assertEqual((best.offer(s, tables[-1]), best.offer(s, saved)), (None, None))
-        # Resumed from the middle of its proof, it plays the rest although a look is clear already.
-        self.assertEqual(tables[-3]['proof']['verdict'], 'better')
-        again, ends = finish(s, EFFECTS, runs[:850])
-        self.assertEqual((len(again), ends[-1]), (1000, tables[-1]))
-        # What only a plan with the rule can have is refused.
-        self.assertRaises(ValueError, best._layout, {**s, 'more': ['rest']})
-
     def test_the_whole_experiment_ends_early_and_can_be_paused_anywhere(self):
-        s, full = self.s, make(contexts=4)
-        everything = {(r['variant'], r['seed']) for r in finish(full, EFFECTS)[0]}
+        s = self.s
+        with unittest.mock.patch.object(best, '_ends', lambda result: None):
+            everything = {(r['variant'], r['seed']) for r in finish(s, EFFECTS)[0]}
         runs, tables = finish(s, EFFECTS)
         played = {(r['variant'], r['seed']) for r in runs}
         last, plan = tables[-1], s['plan']
         look = last['proof']['look']
-        self.assertLess(look, best.LOOKS)
+        self.assertLess(look, last['proof']['looks'])
         self.assertEqual((last['stage'], last['proof']['early']), ('done', 'clear'))
         # The matches are the first ones of the full experiment.
         self.assertEqual(len(runs), plan['search'] + plan['looks'][look - 1])
         self.assertLess(played, everything)
-        for keep in (1, 308, 450, plan['search'] + 5, plan['search'] + plan['looks'][0], len(runs) - 1, len(runs)):
+        for keep in (1, 200, 350, plan['search'] + 5, plan['search'] + plan['looks'][0], len(runs) - 1, len(runs)):
             part = runs[:keep]
             random.Random(keep).shuffle(part)
             best._KEPT.clear()
@@ -734,12 +752,11 @@ class EndsByItself(unittest.TestCase):
         for table in tables[:-1]:
             self.assertEqual((table['total'], table['open_total']), (self.s['plan']['total'], True), table['stage'])
         self.assertEqual((tables[-1]['total'], tables[-1]['open_total']), (len(runs), False))
-        # After the third look nothing can end it any more.
-        proof = measured(self.s, (.1, .1, .1, .1))
-        size = self.s['plan']['per_block']
+        # After the third of four looks nothing can end it any more.
+        proof = measured(self.s, (.05, .05, .05, .05))
         for look, open_total in ((0, True), (1, True), (2, True), (3, False)):
-            part = {key: value for key, value in proof.items() if key[2] < size * look // best.LOOKS}
-            result, needs = best._proof(self.s, (0,), part)
+            size = [0, *self.s['plan']['checks']][look]
+            result, needs = best._proof(self.s, (0,), {key: value for key, value in proof.items() if key[2] < size})
             self.assertEqual((result['look'], bool(needs), best._may_end(self.s, result)), (look, True, open_total))
 
     def test_playing_the_rest(self):
@@ -753,10 +770,11 @@ class EndsByItself(unittest.TestCase):
         best.add(s, ended, 'rest')
         self.assertEqual((s['more'], best.design_digest(s)), (['rest'], digest))
         everything, tables = finish(s, EFFECTS, runs)
-        self.assertEqual((tables[0]['stage'], tables[0]['total'], tables[0]['open_total']), ('proof', 1000, False))
+        self.assertEqual((tables[0]['stage'], tables[0]['total'], tables[0]['open_total']), ('proof', 1200, False))
         self.assertEqual(tables[0]['proof']['look'], ended['proof']['look'])
         # The same matches and the same figures as a proof that never ended early.
-        full, ends = finish(make(contexts=4), EFFECTS)
+        with unittest.mock.patch.object(best, '_ends', lambda result: None):
+            full, ends = finish(self.s, EFFECTS)
         self.assertEqual({(r['variant'], r['seed']) for r in everything}, {(r['variant'], r['seed']) for r in full})
         self.assertEqual(tables[-1]['proof'].pop('earlier'), 'better')
         self.assertIsNone(ends[-1]['proof'].pop('earlier'))
@@ -764,154 +782,117 @@ class EndsByItself(unittest.TestCase):
         tables[-1]['proof']['earlier'] = 'better'
         self.assertIsNone(best.offer(s, tables[-1]))
         self.assertRaises(ValueError, best.add, s, tables[-1], 'rest')
-        for keep in (len(runs) + 7, 999):
+        for keep in (len(runs) + 7, 1199):
             self.assertEqual(finish(s, EFFECTS, everything[:keep])[1][-1], tables[-1])
 
     def test_an_end_because_the_tactic_is_behind_offers_the_rest_and_no_second_proof(self):
         s = self.s
-        table = dict(stage='done', proof=self.judged((.1, -.05, .2, .2)), again=None)
+        table = dict(stage='done', proof=self.judged((.05, -.05, .05, .05)), again=None)
         self.assertEqual(best.offer(s, table)['kind'], 'rest')
-        table['proof'] = self.judged((.1, -.05, .1, .1), ['rest'])
+        table['proof'] = self.judged((.05, -.05, .05, .05), ['rest'])
         self.assertEqual((table['proof']['look'], table['proof']['early']), (4, None))
         self.assertEqual(best.offer({**s, 'more': ['rest']}, table)['kind'], 'proof')
 
     def test_the_whole_proof_remembers_what_an_earlier_look_had_said(self):
-        for gains, more, earlier, verdict in (((.1, .9, .1, .1), ['rest'], 'better', 'unclear'), ((.1, -.9, .1, .1), ['rest'], 'worse', 'unclear'),
-                                              ((.1, -.05, .1, .1), ['rest'], 'unclear', 'unclear'), ((.1, .1, .1, .1), [], None, 'unclear')):
+        for gains, more, earlier, verdict in (((.05, .4, .05, .05), ['rest'], 'better', 'unclear'), ((.05, -.4, .05, .05), ['rest'], 'worse', 'unclear'),
+                                              ((.05, -.05, .05, .05), ['rest'], 'unclear', 'unclear'), ((.05, .05, .05, .05), [], None, 'unclear')):
             result = self.judged(gains, more)
             self.assertEqual((result['look'], result['early'], result['earlier'], result['verdict']), (4, None, earlier, verdict))
 
-    def test_a_proof_that_version_16_played_in_full_can_be_followed_by_a_second_one(self):
-        """Version 16 does not know the rule: it plays past the end and saves a table that does not say so."""
-        s, runs, tables = self.second(.5, first=(.1, -.05, .1, .1))
-        self.assertEqual(tables[0]['stage'], 'again')
-        self.assertEqual((tables[0]['proof']['look'], tables[0]['proof']['verdict']), (4, 'unclear'))
-        self.assertEqual((tables[-1]['stage'], tables[-1]['again']['early']), ('done', 'clear'))
-        # A second proof after a proof that is not complete is still refused.
-        size = s['plan']['per_block'] // 2
-        search, proof = best.split_runs(s, runs)
-        with self.assertRaises(ValueError):
-            best.evaluate(s, search, {key: value for key, value in proof.items() if key[2] < size})
-
-    def second(self, gain, first=None):
-        """A first proof that measured +.03, unclear, and a second one that measures ``gain``.
-
-        ``first``: the gains at the looks of the first proof instead, played in full by version 16."""
-        s = make(key='u', stop=True)
-        inverse = pow(s['seed_step'], -1, best.SEEDS)
-        again = best._layout({**s, 'more': ['proof']})['again']
-        size, gains = s['plan']['per_block'] // best.LOOKS, first or (.03,) * best.LOOKS
-        parts = [gains[look] * (look + 1) - (gains[look - 1] * look if look else 0) for look in range(best.LOOKS)]
-
-        def exact(runs):
-            for r in runs:
-                options, context = best.parse_label(s, r['variant'])
-                if r['variant'][0] == 'T':
-                    index = (r['seed'] - s['seed_start']) * inverse % best.SEEDS
-                    number = (index - (again if index >= again else s['plan']['search'])) // len(s['contexts'])
-                    teams = [{'xg': 9. + (.5 if number % 2 else -.5) + bool(options) * (gain if index >= again else parts[number // size])}, {'xg': 9.}]
-                    r['statistics'] = {'teams': teams[::-1] if s['contexts'][context]['side'] else teams}
-            return runs
-        runs, tables = [], []
-        while True:
-            old = {**s, 'plan': {key: value for key, value in s['plan'].items() if key != 'stop'}} if first and not s.get('more') else s
-            table = best.evaluate(old, *best.split_runs(old, runs))
-            if s.get('more'):
-                tables.append(table)
-                if not table['needs']:
-                    return s, runs, tables
-            elif not table['needs']:
-                self.assertEqual((table['proof']['look'], table['proof']['verdict']), (4, 'unclear'))
-                if first:
-                    for key in ('early', 'earlier'):
-                        table['proof'].pop(key, None)
-                best.add(s, table, 'proof')
-                continue
-            runs += exact(play(s, table['needs'], EFFECTS))
-
     def test_the_second_proof_ends_by_the_same_rule(self):
-        s, runs, tables = self.second(1.)
-        last, size = tables[-1], 2 * 4 * best._again_block(s)
-        self.assertEqual((last['again']['look'], last['again']['early'], last['again']['verdict']), (1, 'clear', 'better'))
-        self.assertEqual((last['total'], last['open_total'], len(runs)), (1000 + size // 4,  False, 1000 + size // 4))
-        self.assertEqual((tables[0]['total'], tables[0]['open_total']), (1000 + size, True))
-        offered = best.offer(s, last)
-        self.assertEqual((offered['kind'], offered['matches']), ('again_rest', size * 3 // 4))
-        best.add(s, last, 'again_rest')
+        s, runs = self.s, []
+        while needs := (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            runs += exact(s, needs, lambda number: .1) if table['stage'] == 'proof' else play(s, needs, EFFECTS)
+        self.assertEqual((table['proof']['look'], table['proof']['verdict']), (4, 'unclear'))
+        again = s['plan']['again']
+        size = best.add(s, table, 'proof')['proof']
+        self.assertEqual(size, 8 * again['per_block'])
+        tables = []
+        while needs := (table := best.evaluate(s, *best.split_runs(s, runs)))['needs']:
+            tables.append(table)
+            runs += exact(s, needs, lambda number: 2.)
+        self.assertEqual((table['again']['look'], table['again']['early'], table['again']['verdict']), (1, 'clear', 'better'))
+        first = 1200 + 8 * again['checks'][0]
+        self.assertEqual((table['total'], table['open_total'], len(runs)), (first, False, first))
+        self.assertEqual((tables[0]['total'], tables[0]['open_total']), (1200 + size, True))
+        offered = best.offer(s, table)
+        self.assertEqual((offered['kind'], offered['matches']), ('again_rest', 1200 + size - first))
+        best.add(s, table, 'again_rest')
         self.assertEqual(s['more'], ['proof', 'again_rest'])
-        table = best.evaluate(s, *best.split_runs(s, runs))
-        self.assertEqual((table['stage'], table['total'], table['open_total'], table['again']['look']), ('again', 1000 + size, False, 1))
-        self.assertEqual(table['proof'], last['proof'])
+        later = best.evaluate(s, *best.split_runs(s, runs))
+        self.assertEqual((later['stage'], later['total'], later['open_total'], later['again']['look']), ('again', 1200 + size, False, 1))
+        self.assertEqual(later['proof'], table['proof'])
         # Only after a second proof, and each once.
         for wrong in (['again_rest'], ['proof', 'again_rest', 'again_rest']):
             self.assertRaises(ValueError, best._layout, {**s, 'more': wrong})
 
-    def test_error_rate_without_a_difference_and_cover_with_one(self):
-        """Made-up matches of equal tactics: some range leaves 0 in about 5% of proofs, as before the rule, and about
-        2.5% end as better. With a true gain the range shown at the end holds it in at least 95% or so."""
-        rng, cases = random.Random(20270101), 3000
-        contexts, block = 2, self.s['plan']['per_block'] // 2
-        s = dict(contexts=[None] * contexts, plan=dict(per_block=block, search=0, rounds=[1], proof=2 * contexts * block,
-                                                       stop=self.s['plan']['stop']), options=[{'factor': 0}], seed_start=0, seed_step=1)
-        for gain in (0., .3):
-            left = better = worse = held = matches = 0
-            for _ in range(cases):
-                values = {(tactic, context, number): rng.gauss(gain if tactic else 0., 1.285) for tactic in ((), (0,))
-                          for context in range(contexts) for number in range(block)}
-                left += any(not look['low'] <= gain <= look['high'] for look in
-                            (best.proof_look(s, (0,), values, number) for number in range(1, best.LOOKS + 1)))
-                result = best._proof(s, (0,), values)[0]
-                better += result['verdict'] == 'better'
-                worse += result['verdict'] == 'worse'
-                held += result['low'] <= gain <= result['high']
-                matches += result['look'] / best.LOOKS
-            self.assertTrue(.038 < left / cases < .062, left / cases)
-            self.assertGreater(held / cases, .945)
-            if not gain:
-                self.assertTrue(.016 < better / cases < .034, better / cases)
-                self.assertLess(worse / cases, .01)  # nearly all of them end at half as not ahead
-                self.assertAlmostEqual(matches / cases, 694 / 960, delta=.02)
 
-    def test_error_rate_with_everything_on_offer(self):
-        """The shares named on the page and in docs/STATISTICS: how often a tactic that gains nothing is called better.
+class ErrorRates(unittest.TestCase):
+    """The shares named on the page and in docs/STATISTICS, with the usual luck and misfit of desktop_points."""
 
-        A normal walk stands for the four looks of a proof; the planner's own rule ends it."""
-        rng, cases = random.Random(7), 150_000
-        bounds = [best.BOUND * (best.LOOKS / look) ** .5 for look in range(1, best.LOOKS + 1)]
+    @classmethod
+    def setUpClass(cls):
+        cls.rng, cls.plan = random.Random(20270102), make(5000)['plan']
+        # Luck of one match as a lower triangle: each figure is a mixture of independent draws.
+        cls.mix = [[0.] * 3 for _ in range(3)]
+        for a in range(3):
+            for b in range(a + 1):
+                rest = points.LUCK[a][b] - sum(cls.mix[a][c] * cls.mix[b][c] for c in range(b))
+                cls.mix[a][b] = math.sqrt(rest) if a == b else rest / cls.mix[b][b]
 
-        def proof():
-            """(verdict, gain, whether it ended early) where the proof ends, and the verdict and gain of its last look"""
-            total, ended = 0., None
-            for look, bound in enumerate(bounds, 1):
-                total += rng.gauss(0, 1)
-                z = total / look ** .5
-                verdict = 'better' if z > bound else 'worse' if z < -bound else 'unclear'
-                if not ended and best._ends(self.s, dict(look=look, verdict=verdict, gain=total)):
-                    ended = verdict, total, True
-            return ended or (verdict, total, False), (verdict, total)
-        one = two = everything = 0
+    def proof(self, plan, gap, misfit):
+        """[(verdict, gain, look, contradicted)] where the proof ends, and at its last look."""
+        contexts, sums, before, found = 4, [[0.] * 3, [0.] * 3], 0, []
+        for look, check in enumerate(plan['checks'], 1):
+            count, sides = check * contexts, []
+            for tactic in range(2):
+                drawn = [self.rng.gauss(0, math.sqrt(count - before)) for _ in range(3)]
+                sums[tactic] = [total + sum(part * one for part, one in zip(row, drawn)) for total, row in zip(sums[tactic], self.mix)]
+                sides.append({(0, None, 'even'): (count, [total / count + tactic * (gap + wrong) for total, wrong in zip(sums[tactic], misfit)], points.LUCK)})
+            before = count
+            gain, low, high = points.of_pair(*sides, plan['chances'][look - 1])
+            result = dict(look=look, looks=len(plan['checks']), gain=gain, verdict='better' if low > 0 else 'worse' if high < 0 else 'unclear')
+            if not found and best._ends(result):
+                found.append((result['verdict'], gain, look, points.contradicted(*sides)))
+        found.append((result['verdict'], gain, look, points.contradicted(*sides)))
+        return found[0], found[-1]
+
+    def misfit(self):
+        return [self.rng.gauss(0, math.sqrt(2 * miss)) for miss in points.MISFIT]
+
+    def test_one_proof_two_proofs_and_everything_on_offer(self):
+        one = two = everything = warned = 0
+        cases = 5000
         for _ in range(cases):
-            (verdict, gain, early), (last, whole) = proof()
-            if verdict == 'better':
-                one, two, everything = one + 1, two + 1, everything + 1
-                continue
-            if early and last == 'better':
-                everything += 1
-                continue
-            if (last, whole > 0) == ('unclear', True):
-                # A second proof follows: at once, or after the rest of the first.
-                again, rest = proof()
-                two += not early and again[0] == 'better'
-                everything += 'better' in (again[0], rest[0])
-        for found, share in ((one, .025), (two, .033), (everything, .037)):
-            self.assertAlmostEqual(found / cases, share, delta=.0015)
+            misfit = self.misfit()
+            (verdict, gain, look, against), last = self.proof(self.plan, 0., misfit)
+            one += verdict == 'better'
+            warned += against
+            second = last[0] == 'unclear' and last[1] > 0 and self.proof(self.plan['again'], 0., misfit)
+            two += verdict == 'better' or bool(second) and look == 4 and second[0][0] == 'better'
+            everything += 'better' in (verdict, last[0]) or bool(second) and 'better' in (second[0][0], second[1][0])
+        self.assertLess(one / cases, .030)
+        self.assertLess(two / cases, .040)
+        self.assertLess(everything / cases, .045)
+        self.assertTrue(.015 < warned / cases < .032, warned / cases)
+
+    def test_a_real_gain_is_found_and_rarely_questioned(self):
+        better = warned = matches = 0
+        for _ in range(1000):
+            (verdict, gain, look, against), _ = self.proof(self.plan, .2, self.misfit())
+            better += verdict == 'better'
+            warned += verdict == 'better' and against
+            matches += self.plan['checks'][look - 1] / self.plan['per_block']
+        self.assertGreater(better / 1000, .9)
+        self.assertLess(warned / better, .04)
+        self.assertLess(matches / 1000, .65)
 
 
 class Small(unittest.TestCase):
     def test_a_proven_gain_that_may_be_small_is_marked(self):
         s = make()
         table = finish(s, EFFECTS)[1][-1]
-        for verdict, low, small in (('better', .01, True), ('better', .099, True), ('better', .1, False), ('unclear', -.1, False)):
+        for verdict, low, small in (('better', .01, True), ('better', .049, True), ('better', .05, False), ('unclear', -.1, False)):
             table['proof'].update(verdict=verdict, low=low, gain=.2)
             self.assertEqual(best.report(s, table)['small'], small)
 

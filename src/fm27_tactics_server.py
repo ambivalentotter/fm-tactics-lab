@@ -1763,12 +1763,14 @@ def points_gaps(job,runs):
     """
     pairs={}
     for run in runs:
-        spec=job['schedule'][run['variant']];side=spec['tested_side'];goals=run['result']['score'];teams=run['statistics']['teams']
+        # Without a schedule A and B play at home.
+        spec=(job.get('schedule') or {}).get(run['variant']) or {'group':run['variant'],'venue':'H','tested_side':0,'opponent_key':None}
+        side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
         if any(value is None for team in both for value in team):return {'':None}
         pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
-    pairs={key:[(pair['A'],pair['B'])for pair in found.values()if len(pair)==2]for key,found in pairs.items()}
+    pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
     qualities,venues=({key[index] for key in pairs}for index in(1,0))
     gaps={}
     for quality in {None,*qualities}:
@@ -1857,6 +1859,7 @@ def update_metrics(job,scenarios):
     job['metrics']={v:metrics([r for r in job['runs']if r['variant']==v])for v,s in scenarios}
     job['distributions']={v:fm27_match_events.distribution([r for r in job['runs']if r['variant']==v])for v,s in scenarios}
     if len(scenarios)==2:
+        job['points_gaps']=points_gaps(job,job['runs']);job['points_gap']=job['points_gaps']['']
         aa={r['seed']:r for r in job['runs']if r['variant']=='A'};bb={r['seed']:r for r in job['runs']if r['variant']=='B'}
         pairs=[(aa[k],bb[k])for k in aa.keys()&bb.keys()]
         job['paired']={'n':len(pairs),'goal_difference_delta':sum((b['result']['score'][0]-b['result']['score'][1])-(a['result']['score'][0]-a['result']['score'][1])for a,b in pairs)/len(pairs)if pairs else None}
@@ -2328,7 +2331,8 @@ class TacticsApi:
             with LOCK:
                 packing = PACKING.busy()
                 other = bool(SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
-                return self.send({'idle':not(packing or other),'packing':packing and not other})
+                asked = bool((PACKING.status() or {}).get('active'))
+                return self.send({'idle':not(packing or other),'packing':packing and not other,'stoppable':packing and asked and not other})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/queue':return self.send(POOL.status())
         if path=='/api/data-directory':
@@ -2812,7 +2816,7 @@ class TacticsApi:
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
                         job.update(experiment_type='tactical_screen', tactical_screen=tactical_details,total=total)
-                        if 'best' in tactical_details:job['open_total']=bool(tactical_details['plan'].get('stop'))
+                        if 'best' in tactical_details:job['open_total']=True
                         if planned:job['_planned']=planned
                     if screen_details is not None:
                         job.update(experiment_type='attribute_screen',attribute_screen=copy.deepcopy(screen_details),total=total)

@@ -81,24 +81,27 @@ assert.doesNotMatch(c.abReport(plain),/NaN|undefined|ab-toggle|tfoot/);
 assert.equal(c.abReport({mode:'comparison',runs:[]}),'');
 // More statistics: totals and ratios, from each side's point of view.
 const team=(xg,shots,target,passes,completed,possession)=>({xg,shots,shots_on_target:target,passes,completed_passes:completed,possession});
-const statistics=(mode,rows)=>{
- const html=c.matchStatistics({mode,runs:rows.map(([variant,score,...teams],seed)=>({variant,seed,result:{score},statistics:{teams}}))});
+const statistics=(mode,rows,more)=>{
+ const html=c.matchStatistics({mode,...more,runs:rows.map(([variant,score,...teams],seed)=>({variant,seed,result:{score},statistics:{teams}}))});
  return Object.fromEntries([...html.matchAll(/<tr><th scope="row">(.*?)<\/th>(.*?)<\/tr>/g)].map(([,label,cells])=>[label,[...cells.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(cell=>cell[1])]));
 };
 const made=[['A',[1,0],team(1,10,4,400,300,.5),team(.5,5,1,400,320,.5)],['A',[0,2],team(2,20,5,600,500,.6),team(1.5,15,5,400,280,.4)],
  ['B',[1,0],team(1.2,8,4,500,450,.55),team(.4,8,2,300,180,.45)],['B',[2,0],team(1.6,12,6,500,400,.65),team(.6,12,3,300,240,.35)]];
-// Each line: your team's A, B and B minus A, then the opponent's.
+// Each line: A, B and B minus A, in three groups. What the opponent did is what the tactic allowed.
 const both=statistics('comparison',made);
-assert.deepEqual(both['进球'],['0.50','1.50','+1.00','1.00','0.00','-1.00']);
-assert.deepEqual(both['xG'],['1.50','1.40','-0.10','1.00','0.50','-0.50']);
-assert.deepEqual(both['射正'].slice(3),['3.00','2.50','-0.50']);
-assert.deepEqual(both['每次射门 xG'].slice(3),['0.100','0.050','-0.050']);
-assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp','50.0%','0.0%','-50.0 pp']);
-assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp','75.0%','70.0%','-5.0 pp']);
-assert.deepEqual(both['控球率'].slice(0,3),['55.0%','60.0%','+5.0 pp']);
+assert.deepEqual(both['进球'],['0.50','1.50','+1.00']);assert.deepEqual(both['失球'],['1.00','0.00','-1.00']);
+assert.deepEqual(both['xG'],['1.50','1.40','-0.10']);assert.deepEqual(both['对手 xG'],['1.00','0.50','-0.50']);
+assert.deepEqual(both['被射正'],['3.00','2.50','-0.50']);
+assert.deepEqual(both['每次被射门 xG'],['0.100','0.050','-0.050']);
+assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp']);
+assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp']);
+assert.deepEqual(both['控球率'],['55.0%','60.0%','+5.0 pp']);
+assert.deepEqual(Object.keys(both),['进球','xG','射门次数','射正','射正率','每次射门 xG','失球','对手 xG','零封率','被射门次数','被射正','每次被射门 xG','控球率','传球次数','成功传球','传球成功率']);
+// Home v Away: both teams of the board. One tactic against a list: only what it did and allowed.
 const single=statistics('single',made.slice(2));
 assert.deepEqual([single['零封率'],single['xG'],single['进球'],single['成功传球']],[['100.0%','0.0%'],['1.40','0.50'],['1.50','0.00'],['425.00','210.00']]);
 assert.equal(Object.keys(single).length,11);
+for(const more of [{tactic_pool:{enabled:true}},{experiment_type:'save_opponents'}]){const listed=statistics('single',made.slice(2),more);assert.deepEqual([listed['失球'],listed['射门次数'],Object.keys(listed).length],[['0.00'],['10.00'],16]);}
 assert.match(c.matchStatistics(plain),/没有球队统计/);
 assert.doesNotMatch(c.matchStatistics(job),/NaN|undefined/);
 
@@ -135,8 +138,8 @@ assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three
 assert.doesNotMatch(report,/NaN|undefined|null/);
 // More statistics stays one narrow table: a team quality is chosen, not listed beside the others. Two tactics have one filter for all tables.
 const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
-assert.deepEqual(xg(),['2.00','2.50','+0.50','1.00','1.00','0.00']);
-c.abFilters.set('q',{quality:'even',venue:''});assert.deepEqual(xg(),['2.00','3.20','+1.20','1.00','1.00','0.00']);
+assert.deepEqual(xg(),['2.00','2.50','+0.50']);
+c.abFilters.set('q',{quality:'even',venue:''});assert.deepEqual(xg(),['2.00','3.20','+1.20']);
 assert.doesNotMatch(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics({...job,mode:'single'}),/data-stat-quality/);
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
 assert.match(c.matchStatistics(one),/data-stat-quality/);

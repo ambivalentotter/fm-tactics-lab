@@ -144,7 +144,7 @@ class V12(unittest.TestCase):
 
     def test_nothing_skipped_and_version(self):
         self.assertEqual(m.VERSION, 12); self.assertFalse(hasattr(m, 'WORTH')); self.assertFalse(hasattr(m.learn, '_open'))
-        self.assertEqual(best.VERSION, 12005)
+        self.assertEqual(best.VERSION, 12006)
 
 
 if __name__ == '__main__':

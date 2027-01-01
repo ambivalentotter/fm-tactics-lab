@@ -380,9 +380,16 @@ class RunTests(unittest.TestCase):
         job['runs'] = runs(100)
         app.update_metrics(job, list(self.variants.items()))
         self.assertEqual({name for name, value in job['points_gaps'].items() if value}, {'', 'venue=H', 'venue=A'})
+        home = job['points_gaps']['venue=H']
         job['runs'] = runs(49)
         app.update_metrics(job, list(self.variants.items()))
         self.assertIsNone(job['points_gap'])
+        # Home matches alone need no schedule.
+        plain = self.run_job(reference=scenario('Other', 2), event_details=False)
+        self.assertNotIn('schedule', plain)
+        plain['runs'] = [{**run, 'variant': run['variant'][0]} for run in runs(100) if run['variant'].endswith('H')]
+        app.update_metrics(plain, list(self.variants.items()))
+        self.assertEqual(plain['points_gap'], home)
         # Matches of older versions without shots have none either.
         job['runs'] = runs(50)
         del job['runs'][7]['statistics']['teams'][0]['shots_on_target']
