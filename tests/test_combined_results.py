@@ -5,6 +5,7 @@ import json
 import math
 import random
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -548,7 +549,12 @@ class Saving(Case):
         base = scenario()
         job = self.experiment({'B': base}, [match('B', 1, 1.0)])
         worked_out = combined.prepare(app, job, job['runs'])
-        combined.record_safe(app, job, [('B', 'B', base)])
+        recorder = combined.Recorder(app, job, [('B', 'B', base)])
+        for _ in range(400):
+            if recorder.waiting.empty():
+                break
+            time.sleep(0.01)
+        recorder.close()
         saved = json.loads((job['_dir'] / combined.FINGERPRINTS).read_text(encoding='utf8'))
         self.assertEqual((saved['app_version'], list(saved['inputs'])), (app.APP_VERSION, ['B']))
         with patch.object(combined, 'fingerprint', side_effect=AssertionError('worked out again')):
@@ -556,6 +562,23 @@ class Saving(Case):
         # A changed input is not believed.
         (job['_dir'] / 'B.bin').write_bytes(app.encode_scenario(changed_instruction(base)))
         self.assertEqual(dict(combined.prepare(app, job, job['runs'])['excluded']), {'inputs': 1})
+
+    def test_stopping_does_not_wait_for_the_tactics_still_to_come(self):
+        base, began = scenario(), threading.Event()
+        job = self.experiment({'B': base}, [match('B', 1, 1.0)])
+        def slow(*args):
+            began.set()
+            time.sleep(0.05)
+            return {}
+        with patch.object(combined, '_entry', side_effect=slow) as entry:
+            with combined.Recorder(app, job) as recorder:
+                for number in range(200):
+                    recorder.add('B', f'B{number}', base)
+                self.assertTrue(began.wait(5))
+        self.assertLess(entry.call_count, 5)
+        # What was done by then is kept.
+        saved = json.loads((job['_dir'] / combined.FINGERPRINTS).read_text(encoding='utf8'))
+        self.assertEqual(len(saved['inputs']), entry.call_count)
 
 
 class Filters(Case):

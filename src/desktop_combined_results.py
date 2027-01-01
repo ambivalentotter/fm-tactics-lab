@@ -13,8 +13,10 @@ established is left out and counted.
 import hashlib
 import json
 import math
+import queue
 import struct
 import threading
+import time
 from array import array
 from collections import Counter
 from itertools import chain
@@ -307,25 +309,60 @@ def _stored(app, directory):
     return {}
 
 
-def save(app, experiment, items):
-    """Save the fingerprints of new match inputs: (variant, file stem, scenario)."""
-    from desktop_storage import write_text_atomic
-    inputs = _stored(app, experiment.directory)
-    for variant, stem, scenario in items:
-        inputs[stem] = {**_entry(app, experiment, variant, scenario, app.encode_scenario(scenario)),
-                        'tested': experiment.side_and_context(variant)[0], 'whole': experiment.whole(variant)}
-    write_text_atomic(experiment.directory / FINGERPRINTS, [json.dumps(
-        {'version': VERSION, 'app_version': app.APP_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
-        ensure_ascii=False, separators=(',', ':'))])
+class Recorder:
+    """Saves the fingerprints of a run's match inputs while its matches are played.
 
+    They are worked out one at a time in a thread of their own, which rests three times as long as it works, so that
+    the matches go on. Closing never waits for the rest, and a run never fails by it: what is missing is
+    worked out from the saved inputs when the experiment is read.
+    """
 
-def record_safe(app, job, items):
-    """save() for a run: it never fails by it."""
-    try:
-        provenance = json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8'))
-        save(app, _Experiment(app, job, provenance), items)
-    except Exception:
-        pass  # Then the fingerprints are worked out from the saved inputs when the experiment is read.
+    def __init__(self, app, job, items=()):
+        self.app, self.job = app, job
+        self.waiting, self.stop = queue.SimpleQueue(), threading.Event()
+        for item in items:
+            self.waiting.put(item)
+        self.thread = threading.Thread(target=self._work, daemon=True)
+        self.thread.start()
+
+    def add(self, variant, stem, scenario):
+        self.waiting.put((variant, stem, scenario))
+
+    def close(self):
+        self.stop.set()
+        self.waiting.put(None)
+        self.thread.join()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.close()
+
+    def _work(self):
+        app, directory, experiment, before = self.app, self.job['_dir'], None, 0
+        try:
+            while not self.stop.is_set() and (item := self.waiting.get()):
+                began = time.perf_counter()
+                if experiment is None:
+                    experiment = _Experiment(app, self.job, json.loads((directory / 'provenance.json').read_text(encoding='utf8')))
+                    inputs = experiment.stored
+                    before = len(inputs)
+                variant, stem, scenario = item
+                if stem not in inputs:
+                    inputs[stem] = {**_entry(app, experiment, variant, scenario, app.encode_scenario(scenario)),
+                                    'tested': experiment.side_and_context(variant)[0], 'whole': experiment.whole(variant)}
+                    self.stop.wait(3 * (time.perf_counter() - began))
+        except Exception:
+            pass
+        try:
+            if experiment and len(inputs) > before:
+                from desktop_storage import write_text_atomic
+                write_text_atomic(directory / FINGERPRINTS, [json.dumps(
+                    {'version': VERSION, 'app_version': app.APP_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
+                    ensure_ascii=False, separators=(',', ':'))])
+        except OSError:
+            pass
 
 
 def _solve(experiment, variant, stem):

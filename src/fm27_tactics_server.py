@@ -1314,11 +1314,13 @@ def run_automatic_plan(job, runner, settings, result, progress):
 
     The engines stay between the rounds: starting them again took longer than many a decision.
     """
-    with getattr(runner, 'hold_engines', contextlib.nullcontext)():
-        play_automatic_plan(job, runner, settings, result, progress)
+    import desktop_combined_results
+    with getattr(runner, 'hold_engines', contextlib.nullcontext)(), \
+         desktop_combined_results.Recorder(sys.modules[__name__], job) as recorder:
+        play_automatic_plan(job, runner, settings, result, progress, recorder.add)
 
 
-def play_automatic_plan(job, runner, settings, result, progress):
+def play_automatic_plan(job, runner, settings, result, progress, made=lambda *item: None):
     planned = job['_planned']
     directory = job['_dir']
     while True:
@@ -1345,7 +1347,6 @@ def play_automatic_plan(job, runner, settings, result, progress):
         stem = best_mode.file_stem if 'best' in settings else str
         if 'best' in settings:
             best_mode.index_files(directory, {label for label, _ in needs})
-        made = []
         def prepare(task):
             # Several engines may ask at once, also for the same tactic.
             with planned.lock:
@@ -1357,7 +1358,7 @@ def play_automatic_plan(job, runner, settings, result, progress):
                         raise ValueError('保存的战术输入已改变')
                     config.write_bytes(encoded)
                     planned.written.add(label)
-                    made.append((label, label, task['scenario']))
+                    made(label, label, task['scenario'])
         # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
         later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
         for label, seed in needs:
@@ -1381,9 +1382,6 @@ def play_automatic_plan(job, runner, settings, result, progress):
                     active, context = sampling_plan.parse_label(settings, label)
                     mixes[label] = [len(active), context]
         runner.run(tasks, result, progress)
-        if made:
-            import desktop_combined_results
-            desktop_combined_results.record_safe(sys.modules[__name__], job, made)
 
 
 def tactical_table(runs, settings):
@@ -1665,6 +1663,7 @@ def execute(job,scenarios,seeds):
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
             job.pop('_picked',None);WORKER['job']=None;persist(job)
         return
+    recorder=None
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
         pool_variants=job.get('_pool_variants')or{}
@@ -1696,6 +1695,12 @@ def execute(job,scenarios,seeds):
             return tasks
 
         tasks = pending_tasks() if not job.get('tactical_screen') else []
+        # A plan's tactics are saved as they are made (run_automatic_plan).
+        if not job.get('episode_settings') and not tactical_analysis.planned(job.get('tactical_screen', {})):
+            import desktop_combined_results
+            recorder=desktop_combined_results.Recorder(sys.modules[__name__], job,
+                [(label,f'{label}_pool{index}',item)for label,items in pool_variants.items()for index,item in enumerate(items)]
+                if pool_variants else [(label,label,item)for label,item in scenarios])
         def result(run):
             nonlocal stale
             log_sha256=None if run.get('failed') else hashlib.sha256((job['_dir']/run['log']).read_bytes()).hexdigest()
@@ -1784,13 +1789,8 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 if not runner.stop.is_set() and not job['failures']:job['stage']='正在核对已完成比赛'
             unsound=check.finish(cancelled=runner.stop.is_set() and check.error is None);owed=check.done<len(check.later)
-        # Saved while the experiment still counts as running, so that nothing else touches its folder.
-        # A plan's tactics are saved as they are made (play_automatic_plan).
-        if not job.get('episode_settings') and not tactical_analysis.planned(job.get('tactical_screen', {})):
-            import desktop_combined_results
-            desktop_combined_results.record_safe(sys.modules[__name__], job,
-                [(label,f'{label}_pool{index}',item)for label,items in pool_variants.items()for index,item in enumerate(items)]
-                if pool_variants else [(label,label,item)for label,item in scenarios])
+        # Closed while the experiment still counts as running, so that nothing else touches its folder.
+        if recorder:recorder.close()
         with LOCK:
             # A stop that comes after the last match changes nothing, unless finished matches still have to be checked.
             finished=not runner.stop.is_set()or job['completed']>=job['total']and not owed
@@ -1800,6 +1800,7 @@ def execute(job,scenarios,seeds):
     except Exception as e:
         with LOCK:job['status']='error';job['error']=str(e)
     finally:
+        if recorder:recorder.close()
         check=job.pop('_background_check',None)
         if check:check.finish(cancelled=True)
         with LOCK:
