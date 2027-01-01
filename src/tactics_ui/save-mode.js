@@ -593,8 +593,7 @@ function historicalConditions(job){
 }
 // Results against each opponent as the server gives them for all matches, here of those the filter of two tactics leaves.
 function careerOpponentMetrics(job){
- const {quality,venue}=abFilter(job);
- if(!quality&&!venue)return job.opponent_metrics||{};
+ if(!abFilter(job).quality)return job.opponent_metrics||{};
  const matches=abFiltered(job,abMatches({...job,test_rounds:null}).matches).filter(match=>match.own);
  return Object.fromEntries(Object.keys(job.opponent_metrics||{}).map(key=>[key,Object.fromEntries(['A','B'].map(group=>{
   const part=matches.filter(match=>match.key===key&&match.group===group);
@@ -640,10 +639,7 @@ resultsView=function(){
   }
  }
  if(j.schedule)html=html.replaceAll('主队视角','己方视角').replaceAll('主队胜率','己方胜率');
- if(j.schedule&&!isComparison(j)){
-  if(j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
-  if(new Set(Object.values(j.schedule).map(game=>game.venue)).size>1||j.experiment_type==='save_opponents')html=careerVenueSummary(j)+html;
- }
+ if(j.schedule&&!isComparison(j)&&j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
  const busy=['queued','running'].includes(j.status);
  return `<div class="card experiment-heading"><div class="experiment-name"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
   <button class="button small" id="open-experiment-history">历史实验</button>
@@ -695,24 +691,4 @@ function careerMatch(job,run){
  if(!fixture||!run.result?.score)return null;
  const i=fixture.tested_side,score=run.result.score,stats=run.statistics?.teams;
  return {fixture,variant:run.variant,seed:run.seed,gf:score[i],ga:score[1-i],xg:stats?.[i]?.xg,xga:stats?.[1-i]?.xg};
-}
-function careerVenueSummary(job){
- const games=job.runs.map(r=>careerMatch(job,r)).filter(Boolean);
- if(!games.length)return '';
- const groups=[...new Set(games.map(m=>m.fixture.group))],chosen=abFilter(job).venue;
- const tables=groups.map(group=>{
-  const matches=games.filter(m=>m.fixture.group===group);
-  const rows=[['','全部'],['H','主场'],['A','客场']].filter(([venue])=>!chosen||venue===chosen).map(([venue,label])=>{
-   const part=matches.filter(m=>!venue||m.fixture.venue===venue);
-   const valid=part.filter(m=>Number.isFinite(m.xg)&&Number.isFinite(m.xga));
-   const wins=part.filter(m=>m.gf>m.ga).length,draws=part.filter(m=>m.gf===m.ga).length;
-   const sum=(items,key)=>items.reduce((n,m)=>n+m[key],0);
-   const mean=key=>valid.length?fmt(sum(valid,key)/valid.length):'—';
-   return '<tr>'+[label,part.length,wins,draws,part.length-wins-draws,sum(part,'gf'),sum(part,'ga'),part.length?fmt((3*wins+draws)/part.length):'—',mean('xg'),mean('xga')].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
-  }).join('');
-  return '<div class="table-scroll"><table><caption>'+esc(variantLabel(group,job))+'</caption><thead><tr>'+
-   ['场地','场数','胜','平','负','进球','失球','场均实得积分','场均预期进球','场均预期失球'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
- }).join('');
- const scope=careerResultScope(job,true);
- return '<section class="card" id="career-venue-summary"><div class="card-head"><h3>主客场表现'+(scope?' · '+scope:'')+'</h3></div>'+tables+'</section>';
 }

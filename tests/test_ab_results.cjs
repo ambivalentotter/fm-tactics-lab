@@ -139,7 +139,7 @@ assert.doesNotMatch(report,/NaN|undefined|null/);
 // More statistics stays one narrow table: a team quality is chosen, not listed beside the others. Two tactics have one filter for all tables.
 const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
 assert.deepEqual(xg(),['2.00','2.50','+0.50']);
-c.abFilters.set('q',{quality:'even',venue:''});assert.deepEqual(xg(),['2.00','3.20','+1.20']);
+c.abFilters.set('q',{quality:'even'});assert.deepEqual(xg(),['2.00','3.20','+1.20']);
 assert.doesNotMatch(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics({...job,mode:'single'}),/data-stat-quality/);
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
 assert.match(c.matchStatistics(one),/data-stat-quality/);

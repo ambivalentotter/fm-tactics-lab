@@ -430,17 +430,16 @@ def _groups(settings, cells, contexts):
                    for tactic in range(cells.layout.tactics)] for name, rows in groups(settings).items()}
 
 
-def split(settings, runs, table, quality=None, venue=None):
-    """What ``table`` shows, from its matches at one team quality and venue ('H' or 'A') only; None is all of them.
+def split(settings, runs, table, quality=None):
+    """What ``table`` shows, from its matches at one team quality only; None is all of them.
 
     The leader stays that of all matches; the ranges to it have the strictest limit of its verdict. Points are
     estimated from these matches alone, and only if there are enough of them. ``runs`` gives the matches; it is only
     called when the figures of the table are not at hand, as after a restart.
     """
-    shown = [index for index, row in enumerate(settings['contexts'])
-             if quality in (None, row.get('matchup')) and venue in (None, 'A' if row['reverse'] else 'H')]
+    shown = [index for index, row in enumerate(settings['contexts']) if quality in (None, row.get('matchup'))]
     if not shown:
-        raise ValueError('请选择有效的球队实力和场地')
+        raise ValueError('请选择有效的球队实力')
     plan = layout(settings)
     played, cells = plan.latest
     if played != table['matches']:
@@ -458,15 +457,14 @@ def split(settings, runs, table, quality=None, venue=None):
 
 
 def groups(settings):
-    """Contexts by opponent, team quality and venue, in the order of the settings' names."""
+    """Contexts by opponent and by team quality, in the order of the settings' names."""
     contexts = settings['contexts']
     found = {'opponents': [[] for _ in settings['opponent_names']]}
     for index, row in enumerate(contexts):
         found['opponents'][row['entry']].append(index)
-    for name, key in (('matchups', 'matchup'), ('venues', 'reverse')):
-        values = list(dict.fromkeys(row.get(key) for row in contexts))
-        if len(values) > 1:
-            found[name] = [[index for index, row in enumerate(contexts) if row.get(key) == value] for value in values]
+    qualities = list(dict.fromkeys(row.get('matchup') for row in contexts))
+    if len(qualities) > 1:
+        found['matchups'] = [[index for index, row in enumerate(contexts) if row.get('matchup') == quality] for quality in qualities]
     return found
 
 

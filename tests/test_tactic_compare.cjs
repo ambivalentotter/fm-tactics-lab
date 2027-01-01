@@ -65,7 +65,7 @@ const same={...done,id:'later'};c.tacticalReport({...job('search','running'),id:
 const difference=(reference,tactic)=>{c.compareView(done).reference=String(reference);return plain(c.compareModel(done)).rows.find(row=>row.id===String(tactic)).difference;};
 assert.ok(Math.abs(difference(0,1).value-.7)<1e-9);assert.ok(Math.abs(difference(1,0).value+.7)<1e-9);assert.equal(difference(1,1),null);
 c.compareView(done).reference='';c.compareView(done).open.add('1');html=c.tacticalReport(done);
-assert.match(html,/实力相当/);assert.match(html,/>在主场</);
+assert.match(html,/实力相当/);assert.doesNotMatch(html,/在主场|主客场/);
 // The grid: a tactic against itself is named as such, and a cell without matches is a dash.
 assert.match(html,/title="同一套战术">0\.00/);assert.match(html,/<td>—<\/td>/);assert.match(html,/95% 区间 \+0\.40 ～ \+0\.80 · 40 场/);
 const csv=c.compareCsv(done).split('\r\n');

@@ -176,19 +176,8 @@ function abOpponents(matches){
 const abFilters=new Map();
 const abFilter=job=>isComparison(job)&&abFilters.get(job.id)||splitAll();
 function abFiltered(job,matches){
- const {quality,venue}=abFilter(job);
- if(!quality&&!venue)return matches;
- const part=matches.filter(match=>(!quality||match.quality===quality)&&(!venue||match.venue===venue));
- return quality?part.map(match=>({...match,qualities:1})):part;
-}
-// The venues of the experiment, home first, also before the first match at one of them has ended.
-const abVenues=job=>{const planned=Object.values(job.schedule||{}).map(game=>game.venue);return ['H','A'].filter(venue=>planned.includes(venue));};
-function abVenueRows(job,matches){
- const venues=abVenues(job),only=abFilter(job).venue;
- return venues.length<2?[]:venues.filter(venue=>!only||venue===only).map(venue=>{
-  const part=matches.filter(match=>match.venue===venue);
-  return {key:'venue-'+venue,venue,part,...abRow(part)};
- });
+ const {quality}=abFilter(job);
+ return quality?matches.filter(match=>match.quality===quality).map(match=>({...match,qualities:1})):matches;
 }
 // One row per team quality, when more than one was played.
 function abQualityRows(job,matches){
@@ -207,21 +196,17 @@ const abSigned=value=>value==null?'—':(value>=.005?'+':'')+abNumber(value);
 const abWhole=value=>value==null?'—':(value>0?'+':'')+value;
 const abBounds=range=>range?`${abSigned(range[0])} ～ ${abSigned(range[1])}`:'—';
 const abTone=range=>!range?'':range[0]>0?'up':range[1]<0?'down':'';
-// The filter above the tables of a result: its team quality and venue, each only where the run played more than one.
-// ``chosen`` is {quality, venue}, '' for all of them. What the tables show under a filter is up to the result.
-const splitAll=()=>({quality:'',venue:''});
-const splitVenues={H:'在主场',A:'在客场'};
+// The filter above the tables of a result: its team quality, where the run played more than one.
+// ``chosen`` is {quality}, '' for all of them. What the tables show under a filter is up to the result.
+const splitAll=()=>({quality:''});
 // A filter as the server reads it; empty when it leaves everything.
 const splitQuery=filter=>Object.entries(filter).filter(([,value])=>value).map(([name,value])=>`${name}=${encodeURIComponent(value)}`).join('&');
-function splitFilter(qualities,venues,chosen){
- const menu=(key,title,all,ids,name)=>ids.length<2?'':`<label>${title} ${select([{id:'',label:all},...ids.map(id=>({id,label:name(id)}))],chosen[key],`data-split="${key}"`)}</label>`;
- return menu('quality','球队实力','全部',qualities,id=>labMatchupNames[id])+menu('venue','场地','主场和客场',venues,id=>splitVenues[id]);
+function splitFilter(qualities,chosen){
+ return qualities.length<2?'':`<label>球队实力 ${select([{id:'',label:'全部'},...qualities.map(id=>({id,label:labMatchupNames[id]}))],chosen.quality,'data-split="quality"')}</label>`;
 }
-// An estimated points gap with its range; where all matches are at one venue it is named so.
-const abEstimate=([gap,...bounds],matches)=>{
- const [venue,other]=new Set(matches.map(match=>match.venue));
- return `<span>${other?'每场':venue==='H'?'每个主场':venue==='A'?'每个客场':'每场'}约 ${abSigned(gap)}（95% 区间 ${abBounds(bounds)}）</span>`;
-};
+// An estimated points gap with its range; that of a run with home matches only is named so.
+const abEstimate=([gap,...bounds],matches)=>
+ `<span>${matches.length&&matches.every(match=>match.venue==='H')?'每个主场':'每场'}约 ${abSigned(gap)}（95% 区间 ${abBounds(bounds)}）</span>`;
 // The estimated points gap decides where the server could work it out (desktop_points.py); otherwise the net xG does.
 function abVerdict({points_gap:estimate,status},{range,n},matches){
  if(estimate){
@@ -287,12 +272,11 @@ function abReport(job){
  if(!all.length)return '';
  // The verdict rests on all matches, the tables on those the filter leaves.
  const matches=abFiltered(job,all),total=abRow(matches),d=total.d;
- const qualities=abQualityRows(job,matches),venues=abVenueRows(job,matches),opponents=new Set(all.map(match=>match.key)).size>1;
- const filter=splitFilter((job.run_conditions?.matchups||[]).map(({id})=>id),abVenues(job),abFilter(job));
+ const qualities=abQualityRows(job,matches),opponents=new Set(all.map(match=>match.key)).size>1;
+ const filter=splitFilter((job.run_conditions?.matchups||[]).map(({id})=>id),abFilter(job));
  // A team quality unfolds to its result against each opponent, sorted like the opponent table.
  const against=opponents?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
- const tables=(qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'')
-  +(venues.length?abBreakdown(matches,venues,'主客场',row=>splitVenues[row.venue],false,null):'');
+ const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
  const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
  const [tone,verdict]=abVerdict(job,abDifference(all),all),chosen=splitQuery(abFilter(job)),part=chosen&&job.points_gaps?.[chosen];
@@ -416,7 +400,7 @@ function experimentOverview(job){
   </div>${snapshots}${controls}`;
  if(!compare)return overview+qualityReport(job)+(job.runs?.length?abDetails('statistics','更多统计',matchStatistics(job)):'');
  const more=job.runs?.length?abDetails('more','更多统计',matchStatistics(job)+(job.tactic_pool?.enabled?poolCard(job.tactic_pool):'')
-  +(job.experiment_type==='save_opponents'?careerVenueSummary(job)+careerOpponentTable(job,careerOpponentMetrics(job)):'')):'';
+  +(job.experiment_type==='save_opponents'?careerOpponentTable(job,careerOpponentMetrics(job)):'')):'';
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
