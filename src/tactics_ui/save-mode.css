@@ -243,6 +243,7 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .compare-results .combined-tools :is(select,input){width:auto;max-width:260px;margin:0}.compare-more input{max-width:110px}
 .compare-by{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-block:16px 8px}.compare-by h4{margin:0}.compare-by .segmented button{padding-block:5px}
 @keyframes split-wait{to{opacity:.5}}.compare-results[aria-busy=true] .table-scroll{animation:split-wait .2s .3s forwards}
+.ab-filter{padding:0 16px}.ab-filter label{display:flex;align-items:center;gap:8px;margin:0}.ab-filter select{width:auto}
 .compare-grid{margin-block-end:12px}.compare-grid table{width:auto;font-variant-numeric:tabular-nums}
 .compare-grid :is(th,td){padding:5px 8px;text-align:right;white-space:nowrap;border:1px solid var(--border)}
 .compare-grid th:first-child{position:sticky;z-index:1;left:0;max-width:260px;background:var(--panel,#22242d);text-align:left;white-space:normal;overflow-wrap:break-word}

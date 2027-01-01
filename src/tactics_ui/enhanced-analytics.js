@@ -87,7 +87,7 @@ const detailedAnalysis=(()=>{
    .filter(section=>section.rows.length>1);
  }
  function teamTables(job,{groups:played,strength}){
-  const all=abMatches(job).matches.map(match=>({...match,cards:cards(job,match)}));
+  const all=abFiltered(job,abMatches(job).matches).map(match=>({...match,cards:cards(job,match)}));
   const groups=['A','B'].filter(group=>played[group]&&all.some(match=>match.group===group));
   const sections={};
   return {groups,totals:Object.fromEntries(groups.map(group=>[group,teamRow(all.filter(match=>match.group===group))])),
@@ -149,7 +149,7 @@ const detailedAnalysis=(()=>{
  }
 
  // Loading and redrawing -----------------------------------------------------
- const known=new Map(),keyOf=job=>[job.id,job.completed,job.status].join(':'),running=job=>['queued','running'].includes(job.status);
+ const known=new Map(),keyOf=job=>[job.id,job.completed,job.status,splitQuery(abFilter(job))].join(':'),running=job=>['queued','running'].includes(job.status);
  const offered=job=>Boolean(job?.completed)&&!job.tactical_screen&&!job.attribute_screen&&!['setpiece_episode','season'].includes(job.experiment_type);
  function content(job){
   if(running(job))return '<p class="tiny muted">比赛结束后可以查看。</p>';
@@ -160,10 +160,10 @@ const detailedAnalysis=(()=>{
  function load(){
   const job=selectedJob;
   if(!offered(job)||running(job)||known.has(keyOf(job)))return;
-  const entry={};
+  const entry={},query=splitQuery(abFilter(job));
   known.clear(); // only the experiment on the page is kept here; the server keeps its part
   known.set(keyOf(job),entry);
-  api('/api/jobs/'+encodeURIComponent(job.id)+'/analytics').then(data=>{entry.tables=teamTables(job,data);entry.data=data;})
+  api('/api/jobs/'+encodeURIComponent(job.id)+'/analytics'+(query&&'?'+query)).then(data=>{entry.tables=teamTables(job,data);entry.data=data;})
    .catch(error=>{entry.error=error.message;}).finally(draw);
  }
  const scrolled={};

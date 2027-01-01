@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {Element}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
-const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
+const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),career=read('save-mode.js');
 const esc=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const workspace=new Element('main'),focused=[],requests=[],listeners={},toasts=[];
 const all=selector=>selector==='#workspace'?[workspace]:selector.split(' ').reduce((found,one)=>found.flatMap(element=>element.querySelectorAll(one)),[workspace]);
@@ -21,6 +21,7 @@ const c=vm.createContext({structuredClone,esc,select,fmt:x=>Number(x).toFixed(2)
 c.render=()=>{workspace.innerHTML=c.abReport(c.selectedJob)+c.matchStatistics(c.selectedJob);};
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('function experimentOverview'))+results.slice(results.indexOf("document.addEventListener('click'"))
+ +career.slice(career.indexOf('// Results against each opponent as'),career.indexOf('function careerOpponentTable'))
  +read('tactic-table.js')+read('compare-results.js'),c);
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 const text=row=>row.children.map(cell=>cell.text),body=table=>table.querySelector('tbody').querySelectorAll('tr').map(text);
@@ -99,5 +100,44 @@ requests[6].resolve(tables(45));await settle();assert.equal(ranking()[0][3],'45'
 // An answer for an experiment that is no longer on the page changes nothing on it.
 show(job('live',100,'running'));show(job('two'));const before=workspace.text;requests[7].resolve(tables(50));await settle();assert.equal(workspace.text,before);
 
+// Two tactics -----------------------------------------------------------------
+const stats=xg=>({xg,shots:10,shots_on_target:4,passes:400,completed_passes:300,possession:.5});
+const played=[];
+for(const [q,quality] of qualities.entries())for(const entry of [0,1])for(const venue of ['H','A'])for(const seed of [1,2,3,4])for(const group of ['A','B']){
+ const gain=(group==='B')*(1-q)*(venue==='H'?1:-.5),teams=[stats(1+seed/10+gain+(group==='B')*(seed%2)/5),stats(1+entry/5)],score=[1+(gain>0),1];
+ played.push({quality,venue,run:{variant:`${group}_${q}_${entry}_${venue}`,seed,tactic_pool_entry:{index:entry,name:['Diamond','Anchor'][entry]},
+  result:{score:venue==='A'?score.reverse():score},statistics:{teams:venue==='A'?teams.reverse():teams}}});
+}
+const pair=(id,part=()=>true,matchups=qualities)=>({id,mode:'comparison',status:'complete',runs:played.filter(part).map(row=>row.run),run_conditions:{matchups:matchups.map(name=>({id:name,tested_ca:138,opponent_ca:119}))},
+ schedule:Object.fromEntries(played.map(({quality,venue,run})=>[run.variant,{group:run.variant[0],venue,tested_side:+(venue==='A'),opponent_key:run.variant.split('_')[2],matchup:quality}])),
+ opponent_metrics:{0:{A:{n:1},B:{n:1}},1:{A:{n:1},B:{n:1}}}});
+const filter=(name,value)=>{const control=c.$('.ab-filter').querySelector(`[data-split="${name}"]`);control.value=value;listeners.change.forEach(run=>run({target:control}));};
+const named=title=>c.$$('.ab-report table').find(table=>table.querySelector('thead').text.startsWith(title));
+const summary=()=>body(c.$('.ab-summary'));
+c.selectedJob=pair('ab');c.render();
+assert.deepEqual(['主客场','球队实力','对手战术'].map(title=>body(named(title)).map(row=>row[0].replace(/^▸\s*/,''))),
+ [['在主场','在客场'],['劣势 CA 138 对 119','势均力敌 CA 138 对 119','优势 CA 138 对 119'],['Diamond','Anchor']]);
+assert.match(named('主客场').querySelector('tfoot').text,/^合计/);
+const best=c.$('.ab-verdict').text;
+// The tables under a filter are those of an experiment with only these matches.
+for(const [quality,venue] of [['','H'],['','A'],['underdog',''],['favourite','A']]){
+ const inside=row=>(!quality||row.quality===quality)&&(!venue||row.venue===venue);
+ c.selectedJob=pair('only'+quality+venue,inside,quality?[quality]:qualities);c.render();
+ const wanted=[summary(),body(named('球队实力')),body(named('对手战术')),body(c.$('.stat-compact'))].map(rows=>rows.map(row=>row.map(cell=>cell.replace(/^▸\s*/,''))));
+ c.selectedJob=pair('ab');c.render();filter('quality',quality);filter('venue',venue);
+ const got=[summary(),body(named('球队实力')),body(named('对手战术')),body(c.$('.stat-compact'))].map(rows=>rows.map(row=>row.map(cell=>cell.replace(/^▸\s*/,''))));
+ assert.deepEqual(got,wanted,quality+venue);
+ assert.equal(body(named('主客场')).length,venue?1:2);assert.equal(c.$('.ab-verdict').text,best);
+ assert.deepEqual([summary()[0][1],chosen(c.$('.ab-filter').querySelector('[data-split="venue"]'))],[String(48/(quality?3:1)/(venue?2:1)),venue?{H:'在主场',A:'在客场'}[venue]:'主场和客场']);
+ assert.equal(focused.at(-1).getAttribute('data-split'),'venue');
+}
+// Results against the save's opponents, which the server gives for all matches, are worked out for these.
+const metrics=c.careerOpponentMetrics(c.selectedJob)[1];
+assert.deepEqual([metrics.A.n,metrics.B.n,metrics.A.pass_completion,metrics.A.shots,metrics.A.win_rate],[4,4,.75,10,0]);
+// Another experiment starts with everything, and one without a choice has no filter.
+c.selectedJob=pair('later');c.render();assert.equal(summary()[0][1],'48');
+const lone=pair('lone',row=>row.quality==='even'&&row.venue==='H',['even']);lone.schedule=Object.fromEntries(Object.entries(lone.schedule).filter(([,game])=>game.venue==='H'));
+c.selectedJob=lone;c.render();assert.equal(c.$('.ab-filter'),null);assert.equal(named('主客场'),undefined);
+assert.doesNotMatch(workspace.text,/NaN|undefined|null/);
 console.log('Split by team quality and venue verified');
 })().catch(error=>{console.error(error.stack.slice(0,1500));process.exit(1);});
