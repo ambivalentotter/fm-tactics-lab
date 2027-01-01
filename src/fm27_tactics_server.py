@@ -551,6 +551,8 @@ def save_plan(job,settings):
     record=job['_dir']/'provenance.json'
     provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
     write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
+# What a run changes before its first match.
+BEFORE_MORE=('finished','elapsed_seconds','tactical_report','open_total','projected','matches_per_minute','stage','runtime_mode')
 def as_before_more(job):
     """Matches were added to a finished experiment and cancelled before the first one: it is finished, as it was."""
     if job['status']!='cancelled' or 'more_added' not in job:return
@@ -558,7 +560,9 @@ def as_before_more(job):
     if not settings['more']:del settings['more']
     try:save_plan(job,settings)
     except OSError:return
-    job.update(tactical_screen=settings,status='complete',total=job['completed'],eta_seconds=0,finished=job.pop('more_added'))
+    for key in BEFORE_MORE:job.pop(key,None)
+    job.update(job.pop('more_added'),tactical_screen=settings,status='complete',total=job['completed'],eta_seconds=0)
+    return True
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
     return 'paused'if job.get('_cancel')=='pause'else'cancelled'
@@ -1841,7 +1845,7 @@ def complete_table(job):
 
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
-    job.pop('_table_current',None);job.pop('more_added',None)
+    job.pop('_table_current',None)
     began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
@@ -1934,6 +1938,7 @@ def execute(job,scenarios,seeds):
             nonlocal stale
             log_sha256=None if run.get('failed') else hashlib.sha256(match_files.read(job['_dir'],run['log'])).hexdigest()
             with LOCK:
+                job.pop('more_added',None)
                 if pool_variants:
                     entry_index=job['_pool_draws'][str(run['seed'])];entry=job['tactic_pool']['entries'][entry_index]
                     run['tactic_pool_entry']={'index':entry_index,'name':entry['name'],'weight':entry['weight'],'probability':entry['probability']}
@@ -2043,10 +2048,11 @@ def execute(job,scenarios,seeds):
             job.pop('_runner',None);job['finished']=time.time();job['current']=None;job['active']=[];job['elapsed_seconds']=round(previous+time.perf_counter()-began,3)
             job.pop('_pool_variants',None);job.pop('_pool_draws',None);job.pop('_planned',None)
             if job['status']=='complete':job['eta_seconds']=0
+            unplayed=as_before_more(job)
             saved=False
             try:persist(job);saved=True
             finally:job.pop('_run_json',None);PACKING.end(job,saved)
-        desktop_series.settled(sys.modules[__name__],job)
+        if not unplayed:desktop_series.settled(sys.modules[__name__],job)
 
 def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
@@ -2808,7 +2814,7 @@ class TacticsApi:
                         else:best_mode.more(sys.modules[__name__],job,data['kind'])
                         save_plan(job,job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
-                        job['_more_added']=True;job['more_added']=job.get('finished');job.pop('workers_changed',None)
+                        job['_more_added']=True;job['more_added']={key:job[key] for key in BEFORE_MORE if key in job};job.pop('workers_changed',None)
                         resume_job(job,workers)
                     except Exception:
                         job.pop('_more_added',None);job.pop('more_added',None)
