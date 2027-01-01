@@ -530,8 +530,22 @@ def waiting_stage(job):
 def cancel_waiting(job):
     """Cancel an experiment that has not begun; nothing else would ever read its cancel flag in time."""
     if job['status']!='queued' or job.get('_picked'):return False
-    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job);POOL.take_out(job)
+    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());as_before_more(job);persist(job);POOL.take_out(job)
     return True
+def save_plan(job,settings):
+    """The saved record of the plan changes with it, so that a resume accepts the added part."""
+    from desktop_storage import write_text_atomic
+    record=job['_dir']/'provenance.json'
+    provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
+    write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
+def as_before_more(job):
+    """Matches were added to a finished experiment and cancelled before the first one: it is finished, as it was."""
+    if job['status']!='cancelled' or 'more_added' not in job:return
+    settings=copy.deepcopy(job['tactical_screen']);settings['more'].pop()
+    if not settings['more']:del settings['more']
+    try:save_plan(job,settings)
+    except OSError:return
+    job.update(tactical_screen=settings,status='complete',total=job['completed'],eta_seconds=0,finished=job.pop('more_added'))
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
     return 'paused'if job.get('_cancel')=='pause'else'cancelled'
@@ -1814,7 +1828,7 @@ def complete_table(job):
 
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
-    job.pop('_table_current',None)
+    job.pop('_table_current',None);job.pop('more_added',None)
     began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
@@ -2168,7 +2182,7 @@ def resume_checked(job,scenarios,seeds,planned):
         return
     if checked is False:
         with LOCK:
-            job.update(status=stopped_status(job),stage=None);released(job);persist(job)
+            job.update(status=stopped_status(job),stage=None);as_before_more(job);released(job);persist(job)
         return
     if checked:
         def stop_run():
@@ -2772,26 +2786,21 @@ class TacticsApi:
                         # How many matches it would be; nothing is changed.
                         if data['kind']!='compare':raise ValueError('此实验不能追加比赛')
                         return self.send({'total':compare_mode.more(job,data.get('tactics'),data.get('matches'),dry=True)})
-                    from desktop_storage import write_text_atomic
-                    before=copy.deepcopy(job['tactical_screen']);record=job['_dir']/'provenance.json'
-                    def save_plan(settings):
-                        # The saved record of the plan changes with it, so that a resume accepts the added part.
-                        provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
-                        write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
+                    before=copy.deepcopy(job['tactical_screen'])
                     try:
                         if data['kind']=='compare':
                             extra=compare_mode.more(job,data.get('tactics'),data.get('matches'))
                             if job['completed']+extra>MAX_ATTRIBUTE_MATCHES:raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
                             require_space(RUNS,additional_bytes=extra*256*1024)
                         else:best_mode.more(sys.modules[__name__],job,data['kind'])
-                        save_plan(job['tactical_screen'])
+                        save_plan(job,job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
-                        job['_more_added']=True;job.pop('workers_changed',None)
+                        job['_more_added']=True;job['more_added']=job.get('finished');job.pop('workers_changed',None)
                         resume_job(job,workers)
                     except Exception:
-                        job.pop('_more_added',None)
+                        job.pop('_more_added',None);job.pop('more_added',None)
                         if job['status']=='complete':
-                            job['tactical_screen']=before;job['total']=job['completed'];save_plan(before)
+                            job['tactical_screen']=before;job['total']=job['completed'];save_plan(job,before)
                         raise
                 return self.send({'id':job['id']},202)
             if path=='/api/resume':
@@ -2824,7 +2833,7 @@ class TacticsApi:
                     j=JOBS.get(data['id']);runner=None
                     if j and data.get('only') is not True and (j['status'] in ('running','paused') or j.get('_picked')):desktop_series.hold(sys.modules[__name__],j,False)
                     if j and j['status']=='paused':
-                        j['status']='cancelled';persist(j)
+                        j['status']='cancelled';as_before_more(j);persist(j)
                     elif j and j['status']in ('queued','running') and not cancel_waiting(j):
                         j['_cancel']=True;runner=j.get('_runner')
                 if runner:runner.cancel()

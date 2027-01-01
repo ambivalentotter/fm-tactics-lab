@@ -61,6 +61,33 @@ class ProofStop(SearchCase):
         self.assertEqual((job['tactical_report']['proof']['look'], job['tactical_report']['result']['offer']), (4, None))
         self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 400)
 
+    def test_the_rest_cancelled_while_it_waits_leaves_the_experiment_complete(self):
+        job = self.search()
+        self.work()
+        record = job['_dir']/'provenance.json'
+
+        def state(job):
+            return [copy.deepcopy(job[key]) for key in ('status', 'completed', 'total', 'tactical_screen', 'finished')] + [self.figures(job), json.loads(record.read_text(encoding='utf8'))]
+        before = state(job)
+        self.assertEqual(before[0], 'complete')
+        for restart in (False, True):
+            self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 202)
+            if restart:
+                self.start()
+                job = app.JOBS[job['id']]
+            self.assertEqual((job['status'], job['tactical_screen']['more']), ('queued', ['rest']))
+            self.post('/api/cancel', {'id': job['id']})
+            self.assertEqual(state(job), before)
+            self.assertEqual(self.get('/api/queue')['experiments'], [])
+        self.start()
+        job = app.JOBS[job['id']]
+        self.assertEqual(state(job), before)
+        # The rest is still on offer, and once a match of it is played a cancel counts as one.
+        self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 202)
+        self.stops = {len(self.played) + 20: [('/api/cancel', None)]}
+        self.work()
+        self.assertEqual((job['status'], job['completed']), ('cancelled', before[1] + 20))
+
     def test_paused_at_any_point_it_ends_with_the_same_matches_and_figures(self):
         whole = self.search()
         self.work()

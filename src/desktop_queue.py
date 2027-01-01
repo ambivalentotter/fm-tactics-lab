@@ -230,6 +230,7 @@ class ExperimentQueue:
             if job.get('_cancel'):
                 self.take_out(job)
                 job.update(status='cancelled', preparing=False, stage=None, finished=time.time())
+                app.as_before_more(job)
                 app.persist(job)
                 return
             entry.call = (function, *args)
