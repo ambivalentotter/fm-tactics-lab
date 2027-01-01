@@ -1166,6 +1166,7 @@ window.FM27EnglishMessages = {
  "每个客场约 {}（95% 区间 {} ～ {}）": "about {} per away match (95% range {} to {})",
  "所选比赛的估计积分，B − A：": "Estimated points in these matches, B − A:",
  "每个主场约 {}（95% 区间 {} ～ {}）": "about {} per home match (95% range {} to {})",
+ "按净 xG 判断：此实验早于版本 19": "Judged by xG difference: this experiment is from before version 19",
  "估计积分需要每套至少 100 场": "Estimated points need 100 matches each",
  "估计积分需要每套至少 100 场。": "Estimated points need 100 matches each.",
  "净 xG：B 更好": "B is better on xG difference",
