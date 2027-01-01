@@ -13,26 +13,26 @@ import math
 # thresholds: [yellow cards, last round in which reaching them brings a ban, matches].
 # bench: substitutes that may be named; the engine takes 12 at most.
 # assumed: the length of a ban for a straight red card is a typical one, not a fixed rule.
+WHOLE_SEASON = 80  # more rounds than any league has, and more yellow cards than a player can collect
 LEAGUE_RULES = {
-    11: dict(id='premier_league', thresholds=[[5, 19, 1], [10, 32, 2], [15, 38, 3]],
+    11: dict(id='premier_league', thresholds=[[5, 19, 1], [10, 32, 2], [15, WHOLE_SEASON, 3]],
              straight_red_games=3, bench=9, assumed=False),
-    67: dict(id='la_liga', thresholds=[[n, 38, 1] for n in range(5, 39, 5)],
+    67: dict(id='la_liga', thresholds=[[n, WHOLE_SEASON, 1] for n in range(5, 39, 5)],
              straight_red_games=1, bench=12, assumed=False),
-    32: dict(id='serie_a', thresholds=[[n, 38, 1] for n in (5, 10, 14, 17, *range(19, 39))],
+    32: dict(id='serie_a', thresholds=[[n, WHOLE_SEASON, 1] for n in (5, 10, 14, 17, *range(19, 39))],
              straight_red_games=1, bench=12, assumed=False),
-    22: dict(id='bundesliga', thresholds=[[n, 34, 1] for n in range(5, 35, 5)],
+    22: dict(id='bundesliga', thresholds=[[n, WHOLE_SEASON, 1] for n in range(5, 35, 5)],
              straight_red_games=2, bench=9, assumed=True),
-    16: dict(id='ligue_1', thresholds=[[n, 34, 1] for n in range(5, 35, 5)],
+    16: dict(id='ligue_1', thresholds=[[n, WHOLE_SEASON, 1] for n in range(5, 35, 5)],
              straight_red_games=2, bench=9, assumed=True),
 }
 # Calendars name a competition by another id, the save's own. The other three are not known, so nothing is assumed for them.
 COMPETITION_THRESHOLDS = {7: LEAGUE_RULES[11]['thresholds'], 51: LEAGUE_RULES[67]['thresholds']}
-MOST_YELLOWS = 80  # more than a player can collect in a season
 GENERAL_BENCH = 12
 
 
 def every(step, length=1):
-    return [[n, MOST_YELLOWS, length] for n in range(step, MOST_YELLOWS, step)]
+    return [[n, WHOLE_SEASON, length] for n in range(step, WHOLE_SEASON, step)]
 
 
 def rule_for(database_id):

@@ -1343,8 +1343,11 @@ def read_log(job,evidence,packed=False):
     runs,state=log.read_packed(job['_dir'],job['_log']) if packed else log.read_runs(job['_dir'],job['_log'],evidence)
     with LOCK:
         if 'runs' not in job:
-            if state['records']<job['_log']['records']:log.shorten(job,state)
+            shorter=state['records']<job['_log']['records']
+            if shorter:log.shorten(job,state)
             job['_log']=state
+            if shorter and job.get('season_report'):
+                job['season_report']=season_suite.report(job['season'],log.read_runs(job['_dir'],state,False)[0]if packed else runs)
     return runs
 
 def saved_runs(job):

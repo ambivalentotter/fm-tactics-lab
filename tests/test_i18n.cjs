@@ -42,6 +42,8 @@ async function environment(system,browser){
  assert.equal(translate('有球阶段配置'),'In-possession phase Configuration');
  assert.equal(translate('导入客队战术池'),'Import into away tactic pool');
  assert.equal(translate('主队球员 01'),'Home Player 01');
+ assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
+ assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');

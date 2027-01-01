@@ -73,7 +73,7 @@ function workerOptions(){
 }
 const apiBeforeWorkers=api;
 const workerEndpoints=new Set(['/api/run','/api/save/run','/api/run-episodes',
- '/api/run-attribute-screen','/api/run-tactical-screen','/api/resume','/api/jobs/retest','/api/jobs/best-more']);
+ '/api/run-attribute-screen','/api/run-tactical-screen','/api/resume','/api/jobs/retest','/api/jobs/best-more','/api/season/run']);
 api=async function(url,data){
  if(data&&workerEndpoints.has(url))data={...data,...workerOptions()};
  return apiBeforeWorkers(url,data);

@@ -118,7 +118,7 @@ class SeasonCase(HistoryCase):
         folder.mkdir()
         self.addCleanup(__import__('shutil').rmtree, folder)
         self.library = Library(folder, squad_of(self.squad))
-        self.inputs, self.batches, self.events, self.stops, self.fail = {}, [], {}, {}, {}
+        self.inputs, self.batches, self.events, self.stops, self.crashes, self.ends = {}, [], {}, {}, {}, {}
         test = self
 
         class Runner:
@@ -138,8 +138,10 @@ class SeasonCase(HistoryCase):
                         test.post(path, {'id': test.id})
                     if self.stop.is_set():
                         return
+                    if label in test.ends:
+                        raise test.ends.pop(label)
                     test.inputs[label] = task
-                    failures = test.fail.get(label)
+                    failures = test.crashes.get(label)
                     if failures:
                         result(dict(variant=label, seed=task['seed'], failed=True, failure_phase='native_session', errors=[failures.pop()]))
                         return
@@ -538,13 +540,54 @@ class StopAndResume(SeasonCase):
         self.assertEqual(job['status'], 'complete')
 
     def test_an_engine_crash_plays_only_that_match_again(self):
-        self.fail['S1_03'] = ['原生会话退出 3']
+        self.crashes['S1_03'] = ['原生会话退出 3']
         job = self.play()
         self.assertEqual((job['completed'], len(job['failure_history'])), (8, 1))
-        self.fail['S1_03'] = ['原生会话退出 3', '原生会话退出 3']
+        self.crashes['S1_03'] = ['原生会话退出 3', '原生会话退出 3']
         job = self.begin()
         self.work()
         self.assertEqual((job['status'], job['completed']), ('error', 2))
+
+    def test_a_run_ended_by_the_engine_leaves_a_table_of_every_kept_match(self):
+        # The last of three seasons is played when the engine gives up; the two before it are whole.
+        self.ends['S3_08'] = RuntimeError('未连接到 Steam')
+        job = self.begin(seasons=3)
+        self.work()
+        table = lambda: job['season_report']['kinds']['S']
+        self.assertEqual((job['status'], job['completed']), ('error', 23))
+        self.assertEqual([season['played'] for season in table()['seasons']], [8, 8, 7])
+        self.assertEqual((table()['complete'], table()['points']['n']), (2, 2))
+        self.assertNotIn('season_now', job)
+        self.resume()
+        self.work()
+        self.assertEqual((job['status'], table()['complete']), ('complete', 3))
+
+    def test_a_shortened_log_shortens_the_table(self):
+        import desktop_match_log
+        for packed in (False, True):
+            with self.subTest(packed=packed):
+                job = self.play()
+                whole = job['season_report']['kinds']['S']['seasons'][0]
+                log = job['_dir']/desktop_match_log.LOG
+                with open(log, 'r+b') as stream:
+                    stream.truncate(log.stat().st_size - 5)
+                self.start()
+                job = app.JOBS[job['id']]
+                (app.packed_runs if packed else app.load_page_runs)(job)
+                self.assertEqual(job['completed'], 7)
+                season = job['season_report']['kinds']['S']['seasons'][0]
+                self.assertEqual((whole['played'], season['played']), (8, 7))
+                self.assertIsNone(job['season_report']['kinds']['S']['points'])
+
+    def test_a_ban_for_a_straight_red_card_of_one_s_own(self):
+        league = suite.chosen_rule(app, {'rule': 'serie_a'}, 32)
+        own = suite.chosen_rule(app, {'rule': 'serie_a', 'rule_red': 3}, 32)
+        self.assertEqual((league['straight_red_games'], own['straight_red_games'], own['own_red']), (1, 3, True))
+        self.assertEqual((own['thresholds'], own['label']), (league['thresholds'], league['label']))
+        self.assertNotIn('own_red', league)
+        self.assertEqual(suite.chosen_rule(app, {'rule_red': 2}, 999)['straight_red_games'], 2)
+        with self.assertRaises(ValueError):
+            suite.chosen_rule(app, {'rule': 'auto', 'rule_red': 7}, 11)
 
     def test_cancelled_before_it_started(self):
         job = self.begin()

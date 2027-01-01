@@ -123,6 +123,28 @@ function seasonJob(change = {}, table = {}) {
  assert.equal(call(`FM27I18n.translate('赛季')`), 'Season');
  assert.doesNotMatch(read('index.html').match(/<div class="header-actions">.*?<\/div>/)[0], /season|赛季/);
 
+ // A season obeys the worker mode and its memory budget like every other experiment.
+ {
+  const sent = [], from = batch.indexOf('function workerOptions()'), to = batch.indexOf('const quickModeLabel');
+  const page = vm.createContext({workerMode: {value: 'auto'}, workerBudget: {value: '4', checkValidity: () => true}, api: async (url, data) => sent.push(data)});
+  vm.runInContext(batch.slice(from, to), page);
+  await vm.runInContext("api('/api/season/run',{workers:24})", page);
+  assert.deepEqual({...sent[0]}, {workers: 24, worker_mode: 'auto', worker_memory_limit_gib: 4});
+  // Every route that starts matches is in the set.
+  const routes = new Set(fs.readdirSync(ui).filter(name => name.endsWith('.js')).flatMap(name => read(name).match(/\/api\/(?:season\/|save\/|jobs\/)?(?:run[\w-]*|resume|retest|best-more)(?=')/g) || []));
+  const known = batch.match(/workerEndpoints=new Set\(\[([^\]]*)\]/)[1];
+  assert.ok(routes.size >= 9);
+  for (const route of routes) assert.ok(known.includes(`'${route}'`), route);
+ }
+
+ // A ban of one's own for a straight red card is named with the league's rules.
+ {
+  const job = seasonJob();
+  Object.assign(job.season.rule, {own_red: true, straight_red_games: 3});
+  assert.match(english(page(job)), /Straight red card changed to a ban of 3 matches/);
+  page(seasonJob());
+ }
+
  // A redraw keeps the place in the wide table and the focus on the choice of season.
  {
   const old = {scrollLeft: 140}, drawn = {scrollLeft: 0}; let table = old, focused = 0;

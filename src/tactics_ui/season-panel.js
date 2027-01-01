@@ -54,7 +54,7 @@
     <div class="season-grid">
      ${choice('rule','停赛规则',['auto',...info.rules.map(rule=>rule.id),'custom'].map(id=>[id,RULES[id]]))}
      ${number('rule_every','每几张黄牌停赛 1 场',2,15,5,'data-custom')}
-     ${number('rule_red','直接红牌停赛场数',1,6,1,'data-custom')}
+     <label data-red>直接红牌停赛场数<input type="number" name="rule_red" min="1" max="6" placeholder="按停赛规则"></label>
      ${number('rotation_limit','体能低于此值时轮换（%）',60,95,82,'data-rotation')}
      ${number('injury_days','受伤缺阵天数',1,200,14,'data-injuries')}
      ${choice('morale','士气',[['result_delta','随比赛结果变化'],['fixed','固定为最高']])}
@@ -95,7 +95,7 @@
  function requestOf(form,tactic){
   const field=form.elements,on=name=>field[name].checked,mode=field.mode.value;
   // A field that is not in use is left out, whatever was typed into it.
-  const counts=(...names)=>Object.fromEntries(names.filter(name=>!field[name].disabled).map(name=>[name,Number(field[name].value)]));
+  const counts=(...names)=>Object.fromEntries(names.filter(name=>!field[name].disabled&&field[name].value!=='').map(name=>[name,Number(field[name].value)]));
   return {...counts('seasons','rest_days','rotation_limit','injury_days','rule_every','rule_red'),schedule:field.schedule.value,
    suspensions:on('suspensions'),fatigue:on('fatigue'),rotation:on('rotation'),injuries:on('injuries'),
    rule:field.suspensions.checked?field.rule.value:'auto',morale:field.morale.value,switch:{mode,...counts('top_n','strength_delta')},
@@ -142,7 +142,7 @@
    const mode=field.mode.value,rule=field.rule.value,second=mode!=='off';
    const custom=rule==='custom'&&field.suspensions.checked;
    shown('made-up',field.schedule.value==='made_up');
-   shown('custom',custom);shown('injuries',field.injuries.checked);
+   shown('custom',custom);shown('red',field.suspensions.checked);field.rule_red.required=custom;shown('injuries',field.injuries.checked);
    field.rotation.disabled=!field.fatigue.checked;
    shown('rotation',field.fatigue.checked&&field.rotation.checked);
    shown('top',mode==='top_n'||mode==='away_top_n');shown('delta',mode==='strength_delta');shown('second',second);
@@ -154,7 +154,10 @@
    get('total').textContent=!field.seasons.checkValidity()?'':plain?`${seasons} 个赛季 × ${info.rounds} 轮 × 2 = ${seasons*info.rounds*2} 场`:`${seasons} 个赛季 × ${info.rounds} 轮 = ${seasons*info.rounds} 场`;
   }
   fillTactics();remembered(form);draw();
-  form.oninput=()=>{fail();draw();};
+  form.oninput=event=>{
+   if(event.target===field.rule&&field.rule.value==='custom'&&!field.rule_red.value)field.rule_red.value='1';
+   fail();draw();
+  };
   get('file').onclick=()=>file.click();
   file.onchange=async()=>{
    const picked=file.files[0];file.value='';
@@ -198,6 +201,7 @@
  }
  function settingsList(settings){
   const lines=[switchText(settings.switch),settings.suspensions?settings.rule.label:'不计停赛',
+   ...(settings.suspensions&&settings.rule.own_red?[`直接红牌改为停赛 ${settings.rule.straight_red_games} 场`]:[]),
    settings.schedule.kind==='save'?'存档赛程，按比赛日期计算休息':`虚构赛程，每 ${settings.rest_days} 天一场`,
    !settings.fatigue?'不计体能消耗':settings.rotation?`开赛体能低于 ${settings.rotation}% 时轮换`:'计体能消耗，不轮换',
    settings.injuries?`受伤球员缺阵 ${settings.injury_days} 天`:'不计伤病',settings.morale==='fixed'?'士气固定为最高':'士气随比赛结果变化'];

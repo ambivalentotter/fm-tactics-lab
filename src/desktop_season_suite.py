@@ -69,6 +69,9 @@ def chosen_rule(app, data, database_id):
         rule = rules.rule_by_name(name)
         if rule is None:
             raise ValueError('未知的停赛规则')
+    if name != 'custom' and data.get('rule_red') is not None:
+        # The yellow cards of the league with a ban of one's own for a straight red card.
+        rule.update(straight_red_games=app.integer(data['rule_red'], 1, 6, '直接红牌停赛场数'), assumed=False, own_red=True)
     return {**rule, 'bench': league['bench'], 'label': rule_label(rule)}
 
 
@@ -440,10 +443,10 @@ def play(job, runner, settings, result, progress):
             try:
                 runner.run(tasks, take, progress)
             finally:
+                # Also when the engine ends the run: the table shows every match that was kept.
                 with app.LOCK:
                     del job['season_now']
-            with app.LOCK:
-                job['season_report'] = report(job['season'], job['runs'])
+                    job['season_report'] = report(job['season'], job['runs'])
             if problems:
                 raise problems[0]
             if runner.stop.is_set() or job['failures']:

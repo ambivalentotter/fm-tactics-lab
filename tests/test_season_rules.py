@@ -44,14 +44,19 @@ class Table(unittest.TestCase):
             self.assertEqual((general['id'], general['straight_red_games'], general['bench']), ('general', 1, 12))
             self.assertEqual(self.bans(database_id, 11), [5, 10])
 
+    def test_yellow_cards_count_to_the_end_of_a_longer_league(self):
+        for name, cards_before in (('premier_league', 14), ('la_liga', 4), ('serie_a', 4), ('bundesliga', 4), ('ligue_1', 4)):
+            thresholds = rules.rule_by_name(name)['thresholds']
+            self.assertGreater(rules.book(cards_before, 1, 46, thresholds)[1], 0, name)
+
     def test_a_rule_can_be_changed_without_changing_the_table(self):
         rules.rule_for(32)['thresholds'].clear()
         self.assertEqual(self.bans(32, 5), [5])
 
     def test_the_script_knows_its_leagues_by_the_save_s_own_ids(self):
         self.assertEqual(set(rules.COMPETITION_THRESHOLDS), {7, 51})
-        self.assertEqual(rules.COMPETITION_THRESHOLDS[7], [[5, 19, 1], [10, 32, 2], [15, 38, 3]])
-        self.assertEqual(rules.COMPETITION_THRESHOLDS[51], [[n, 38, 1] for n in range(5, 39, 5)])
+        self.assertEqual(rules.COMPETITION_THRESHOLDS[7], [[5, 19, 1], [10, 32, 2], [15, rules.WHOLE_SEASON, 3]])
+        self.assertEqual(rules.COMPETITION_THRESHOLDS[51], [[n, rules.WHOLE_SEASON, 1] for n in range(5, 39, 5)])
 
     def test_calibration_does_not_judge_a_competition_it_has_no_rules_for(self):
         def history(competition):
