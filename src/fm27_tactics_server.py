@@ -46,6 +46,7 @@ import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
+import desktop_points
 import desktop_role_duty as role_duty
 import desktop_position_guess as position_guess
 import desktop_tactical_analysis as tactical_analysis
@@ -101,6 +102,7 @@ phase_inputs.annotate(CATALOG)
 CATALOG['setpieces']=setpieces.CATALOG
 CATALOG['role_duties']=role_duty.DUTIES
 CATALOG['lost_role']=legality.LOST_ROLE
+CATALOG['points_range']=desktop_points.usual_ranges()
 CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
@@ -1723,6 +1725,18 @@ def episode_metrics(runs,side):
     valid=[r for r in runs if r.get('episode',{}).get('found')];n=len(valid)
     return {'generated':len(runs),'n':n,'unavailable':len(runs)-n,'goals_for':sum(r['result']['score'][side]for r in valid),'goals_against':sum(r['result']['score'][1-side]for r in valid),'goals_per_100':sum(r['result']['score'][side]for r in valid)*100/n if n else None,'conceded_per_100':sum(r['result']['score'][1-side]for r in valid)*100/n if n else None,'shots_per_100':sum(r['statistics']['teams'][side]['shots']for r in valid)*100/n if n else None,'xg_per_100':sum(r['statistics']['teams'][side]['xg']for r in valid)*100/n if n else None}
 
+def points_gap(job,runs):
+    """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None."""
+    pairs={}
+    for run in runs:
+        spec=job['schedule'][run['variant']];side=spec['tested_side'];goals=run['result']['score'];teams=run['statistics']['teams']
+        both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
+        if any(value is None for team in both for value in team):return None
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
+            goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
+    pairs={key:[(pair['A'],pair['B'])for pair in found.values()if len(pair)==2]for key,found in pairs.items()}
+    return desktop_points.of_pairs(pairs)
+
 # How often a running tactical experiment refreshes its results table.
 TABLE_REFRESH_SECONDS=120
 COMPARISON_REFRESH_SECONDS=10
@@ -1755,7 +1769,7 @@ def update_metrics(job,scenarios):
                     possession=sum(a['possession']for a,b in stats)/len(stats),shots=sum(a['shots']for a,b in stats)/len(stats),
                     pass_completion=sum(a['completed_passes']for a,b in stats)/max(1,sum(a['passes']for a,b in stats)))
             return value
-        groups=['A','B'] if job['mode']=='comparison' else ['B']
+        groups=['A','B'] if job['mode']=='comparison' else ['B'];gap=None
         job['metrics']={g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g]) for g in groups}
         if job.get('test_rounds'):
             by_round={}
@@ -1764,14 +1778,18 @@ def update_metrics(job,scenarios):
                 part=[r for r in job['runs'] if r['seed'] in seeds]
                 values={g:save_metrics([r for r in part if job['schedule'][r['variant']]['group']==g]) for g in groups}
                 expected=len(seeds)*len(job['schedule'])
+                gap=points_gap(job,part) if len(groups)==2 and part else gap
                 by_round[str(stage['number'])]={'name':stage['name'],'metrics':values,'completed':len(part),
                     'total':expected,'complete':len(part)==expected,
-                    'ranking':desktop_test_rounds.ranking(values) if len(part)==expected else [],
+                    'ranking':desktop_test_rounds.ranking(values,gap) if len(part)==expected else [],
                     'seed_first':stage['seeds'][0],'seed_last':stage['seeds'][-1]}
             job['round_results']=by_round
             # The primary summary is the independent second round once it starts.
             latest=by_round['2'] if by_round['2']['completed'] else by_round['1']
             job['metrics']=latest['metrics']
+
+        elif len(groups)==2:gap=points_gap(job,job['runs'])
+        job['points_gap']=gap
 
         if job.get('experiment_type')=='save_opponents':
             job['opponent_metrics']={key:{g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g and job['schedule'][r['variant']]['opponent_key']==key])for g in groups}for key in {v['opponent_key']for v in job['schedule'].values()}}

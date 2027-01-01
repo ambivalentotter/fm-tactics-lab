@@ -56,6 +56,7 @@ def _goal_score(goals, conceded):
     return WORTH[1] * _replayed(GOALS * goals, GOALS * conceded)
 
 
+@lru_cache(1 << 18)    # a run's table is worked out again and again from the same matches
 def measures(goals, conceded, xg, conceded_xg, shots, conceded_shots, on_target, conceded_on_target):
     """(points, goal score, calm score) of one match between even teams, seen from the tested side."""
     (a, b, c), (chance, scored) = CHANCES, CALM
@@ -145,6 +146,37 @@ def summary(rows, quality='even'):
     return count, [x * mean for x, (mean, _) in zip(scale, columns)], spread
 
 
+def error(variance, below, gap, weight, uneven):
+    """(variance, degrees of freedom) of a gap with what the scores themselves miss.
+
+    ``variance``: from the spread of the matches; ``below``: the sum of its squared parts, each divided by its matches + 1;
+    ``uneven``: the share of conditions between unequal teams.
+    """
+    leaning = 1 - weight[0]
+    other = (2 * math.fsum(w * w * miss for w, miss in zip(weight, MISFIT))
+             + (gap * leaning) ** 2 * (WORTH_ERROR[0] ** 2 + (uneven * WORTH_ERROR[1]) ** 2))
+    parts = (variance, max(1., variance * variance / below - 2) if below else 1e6), (other, FREEDOM)
+    total = variance + other
+    return total, total * total / math.fsum(part * part / free for part, free in parts)
+
+
+def _estimate(parts, size, uneven, chance):
+    """[gap, low, high] from independent parts (share, matches, means, covariances), or None with too few matches."""
+    if 2 / size < LEAST - 1e-6:    # exactly LEAST matches can come out a rounding error lower
+        return None
+    weight = weights(size)
+    used = [a for a in range(3) if weight[a]]
+    gap = variance = below = 0.
+    for share, count, means, spread in parts:
+        gap += share * math.fsum(weight[a] * means[a] for a in used)
+        part = share * share * math.fsum(weight[a] * weight[b] * spread[a][b] for a in used for b in used) / count
+        variance += part
+        below += part * part / (count + 1)
+    total, freedom = error(variance, below, gap, weight, uneven)
+    reach = critical(chance, round(freedom, 1)) * math.sqrt(total)
+    return [round(value, 4) for value in (gap, gap - reach, gap + reach)]
+
+
 def of_pair(first, second, chance=.025):
     """[gap, low, high] per match, the second tactic minus the first, or None with too few matches or other conditions.
 
@@ -153,26 +185,37 @@ def of_pair(first, second, chance=.025):
     if not first or set(first) != set(second) or any(one[key][0] < 2 for one in (first, second) for key in one):
         return None
     share = 1 / len(first)
-    size = math.fsum(share * share / one[key][0] for one in (first, second) for key in first)
-    if 2 / size < LEAST - 1e-6:    # exactly LEAST matches can come out a rounding error lower
+    return _estimate([(sign * share, *one[key]) for key in first for sign, one in ((-1, first), (1, second))],
+                     math.fsum(share * share / one[key][0] for one in (first, second) for key in first),
+                     share * sum(key[2] != 'even' for key in first), chance)
+
+
+def of_pairs(pairs, chance=.025):
+    """The same for matches played in pairs, each with the same opponent and seed: what they share drops out.
+
+    ``pairs``: {(venue, quality): [(measures of the first tactic, measures of the second)]}. Qualities count equally,
+    and so does every pair of one quality. Any part of the matches can be given. A quality that is not known counts
+    as even teams, with the larger error of unequal ones.
+    """
+    if not pairs or any(len(rows) < 2 for rows in pairs.values()):
         return None
-    weight = weights(size)
-    used = [a for a in range(3) if weight[a]]
-    gap = variance = below = uneven = 0.
-    for key in first:
-        for sign, one in ((-1, first), (1, second)):
-            count, means, spread = one[key]
-            value = sign * share * math.fsum(weight[a] * means[a] for a in used)
-            gap += value
-            part = share * share * math.fsum(weight[a] * weight[b] * spread[a][b] for a in used for b in used) / count
-            variance += part
-            below += part * part / (count + 1)
-        uneven += share * (key[2] != 'even')
-    leaning = 1 - weight[0]
-    other = (2 * math.fsum(w * w * miss for w, miss in zip(weight, MISFIT))
-             + (gap * leaning) ** 2 * (WORTH_ERROR[0] ** 2 + (uneven * WORTH_ERROR[1]) ** 2))
-    parts = (variance, max(1., variance * variance / below - 2) if below else 1e6), (other, FREEDOM)
-    total = variance + other
-    freedom = total * total / math.fsum(part * part / free for part, free in parts)
-    reach = critical(chance, round(freedom, 1)) * math.sqrt(total)
-    return [round(value, 4) for value in (gap, gap - reach, gap + reach)]
+    of_quality = {quality: sum(len(rows) for (_, other), rows in pairs.items() if other == quality) for _, quality in pairs}
+    parts = [(len(rows) / of_quality[quality] / len(of_quality), *summary([tuple(b - a for a, b in zip(*pair)) for pair in rows],
+             quality if quality in QUALITY else 'even')) for (_, quality), rows in pairs.items()]
+    return _estimate(parts, math.fsum(2 * share * share / count for share, count, *_ in parts),
+                     sum(quality != 'even' for quality in of_quality) / len(of_quality), chance)
+
+
+def usual_range(matches, quality='even'):
+    """Half the 95% range to expect of a small gap with so many matches per tactic, before any is played."""
+    weight = weights(2 / matches)
+    scaled = [w * (QUALITY[quality] if a else 1.) for a, w in enumerate(weight)]
+    variance = math.fsum(scaled[a] * scaled[b] * LUCK[a][b] for a in range(3) for b in range(3)) * 2 / matches
+    total, freedom = error(variance, variance * variance / (2 * matches), 0., weight, 0.)
+    return critical(.025, round(freedom, 1)) * math.sqrt(total)
+
+
+def usual_ranges():
+    """{quality: [(matches, usual range)]} for the page, which reads off what lies between two sizes."""
+    sizes = [round(LEAST * 2 ** (step / 2)) for step in range(23)]
+    return {quality: [(size, round(usual_range(size, quality), 4)) for size in sizes] for quality in QUALITY}

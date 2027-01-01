@@ -9,7 +9,7 @@ vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('con
 const figures=net=>({xg:1+net,xga:1,net,variance:.01,freedom:9,gf:2,ga:1,points:1.5});
 const row=(id,name,net,matches)=>({id,name,matches,figures:net==null?null:figures(net),difference:null,unfolds:true,lines:null});
 const model={key:'one',counts:[['matches','场数']],rows:[row('x','Press',.5,10),row('y','Block',.8,30),row('z','Wide',null,20)],
- compared:false,sort:null,open:new Set()};
+ compared:'',sort:null,open:new Set()};
 let html=c.tacticTableHtml(model);
 // The 95% range is the A/B report's: 2.262 standard errors at 9 degrees of freedom.
 assert.match(html,/\+0\.27 ～ \+0\.73/);assert.doesNotMatch(html,/NaN|undefined|null|与对照之差/);
@@ -18,7 +18,7 @@ assert.equal(order(),'Press,Block,Wide');
 for(const [key,direction,want] of [['net',-1,'Block,Press,Wide'],['matches',-1,'Block,Wide,Press'],['name',1,'Block,Press,Wide']]){
  model.sort={key,direction};assert.equal(order(),want,key);
 }
-model.sort=null;model.compared=true;
+model.sort=null;model.compared='估计积分，与对照之差';
 model.rows[1].difference={value:.3,variance:.01,freedom:9,shared:2};model.rows[1].mark='基准';
 model.rows[1].lines=[{title:'球队实力',items:[{label:'even',matches:5,figures:figures(.1),difference:null}]},{title:'对手',items:[]}];
 assert.doesNotMatch(c.tacticTableHtml(model),/ab-sub/);
@@ -26,5 +26,5 @@ model.open.add('y');html=c.tacticTableHtml(model);
 assert.match(html,/\+0\.07 ～ \+0\.53/);assert.equal(html.match(/class="ab-sub/g).length,2);assert.doesNotMatch(html,/>对手<\/th><td colspan/);
 assert.doesNotMatch(html,/NaN|undefined|null/);
 const csv=c.tacticTableCsv(model).split('\r\n');
-assert.equal(csv.length,4);assert.match(csv[0],/"战术".*"共同情境"/);assert.match(csv[2],/^"Block","","30",.*"0.3",.*"2"$/);
+assert.equal(csv.length,4);assert.match(csv[0],/"战术".*"估计积分，与对照之差","差值下限","差值上限","共同情境"/);assert.match(csv[2],/^"Block","","30",.*"0.3",.*"2"$/);
 console.log('Tactic table verified');

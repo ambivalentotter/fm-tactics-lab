@@ -53,8 +53,21 @@ assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]
 }
 // Critical values against published t tables.
 near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,1.984,1.962]);
-assert.match(c.abVerdict({range:[.1,.3]}),/净 xG：B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
-assert.match(c.abVerdict({range:[-.1,.3]}),/没有明确差别/);assert.match(c.abVerdict({range:null}),/太少/);
+// The verdict: the estimated points gap of the server, or net xG where there is none.
+{
+ const verdict=(points_gap,range,n=100,venues='HA',status='complete')=>{const [tone,html]=c.abVerdict({points_gap,status},{range,n},[...venues].map(venue=>({venue})));return [tone,html.replace(/<[^>]*>/g,'')].join('|');};
+ assert.equal(verdict([.12,.03,.21],[-.3,-.1]),'up|估计积分：B 更好 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+ assert.equal(verdict([-.12,-.21,-.03],null,200,'HH'),'down|估计积分：B 更差 每个主场约 -0.12（95% 区间 -0.21 ～ -0.03）');
+ assert.equal(verdict([.12,-.03,.27],[.1,.3]),'|估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
+ // While matches are played there is a figure and no verdict.
+ assert.equal(verdict([.12,.03,.21],[.1,.3],100,'HA','running'),'|目前估计积分，B − A： 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+ assert.equal(verdict(null,[.1,.3],60),'up|净 xG：B 更好 估计积分需要每套至少 100 场');
+ // Experiments of older versions and matches without shots: net xG, with nothing to explain.
+ assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差');assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
+ assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间');
+ const shown=c.abReport({...job,points_gap:[.12,.03,.21]});
+ assert.match(shown,/ab-verdict up" role="status"><span>估计积分：B 更好/);assert.match(shown,/场均实得积分/);assert.doesNotMatch(shown,/>积分</);
+}
 const order=()=>{const html=c.abReport(job);return html.indexOf('>Press<')<html.indexOf('>Block<');};
 c.setSort({key:'d.xgd',direction:1});assert.equal(order(),false);
 c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),true);
@@ -128,7 +141,7 @@ assert.match(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
 assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
 assert.equal(c.qualityReport(one).match(/<tr>/g).length,5);assert.doesNotMatch(c.qualityReport(one),/NaN|undefined|null/);
-assert.match(c.qualityReport(one),/场均积分/);
+assert.match(c.qualityReport(one),/场均实得积分/);
 // A mix adds a table by opponent, also for one tactic.
 const mixed={...job,mode:'single',runs:runs.filter(r=>r.variant[0]==='B')};
 assert.match(c.qualityReport(mixed),/各对手战术的结果.*对手战术[^]*Press[^]*Block/);

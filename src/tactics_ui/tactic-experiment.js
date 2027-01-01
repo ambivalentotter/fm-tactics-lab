@@ -34,7 +34,7 @@ const chosenOpponents=()=>tacticsTaking('opponent').length?'pool':['current'];
 function tacticRunSize(){
  const {tests,opponents,compares}=runPlan(),many=tests.length>2,count=Number($('#count').value)||0;
  const parts=(runQualities().length||1)*($('#run-venues').value?2:1);
- const each=!opponents.length?[many?Math.max(2,count):count]:many?opponents.map(()=>Math.max(2,Math.round(count/opponents.length))):poolAllocate(opponents.map(row=>row.weight||1),count);
+ const each=!opponents.length?[many?Math.max(2,count):count]:many?opponents.map(()=>Math.max(2,Math.ceil(count/opponents.length))):poolAllocate(opponents.map(row=>row.weight||1),count);
  const against=each.map(matches=>matches*parts),matches=against.reduce((sum,value)=>sum+value,0);
  const known=many&&tacticRunKnown.key===tacticRunKey()?tacticRunKnown:null;
  return {tests,opponents,many,against,matches,total:known?.result?.total??matches*(compares?2:Math.max(1,tests.length)),known,compares};
@@ -73,15 +73,25 @@ function estimateTacticRun(){
   tacticRunKnown=known;updateSaveTotal();drawTacticList();
  },350);
 }
+// Half the 95% range to expect between two tactics, in estimated points, or in net xG with too few matches for them.
+function usualRange(matches){
+ if(matches<100)return (1.96*1.35*Math.sqrt(2/Math.max(1,matches))).toFixed(2);
+ const qualities=runQualities().length?runQualities():['even'],at=Math.log(matches);
+ const squares=qualities.map(quality=>{
+  const row=catalog.points_range[quality],next=Math.max(1,row.findIndex(([size])=>size>=matches)),[[n,low],[m,high]]=row.slice(next-1,next+1);
+  return (low+(high-low)*(at-Math.log(n))/(Math.log(m)-Math.log(n)))**2;
+ });
+ return Math.sqrt(squares.reduce((sum,value)=>sum+value,0)/squares.length).toFixed(2);
+}
 // The foot of the list: what the ticks and the bar come to.
 function drawTacticRun(size){
  const dialog=tacticListDialog;if(!dialog)return;
  const {tests,opponents,many,against,matches,total,known,compares}=size,lines=[],idle=against.filter(value=>!value).length;
- const qualities=runQualities(),conditions=`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'与战术板相同'} · ${$('#run-venues').value?'主场和客场':'主场'}</span>`,range=tests.length>1||compares?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
+ const qualities=runQualities(),conditions=`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'与战术板相同'} · ${$('#run-venues').value?'主场和客场':'主场'}</span>`;
  if(!playsList()){
   const each=saveMode==='save'?'':`${conditions}`;
   const all=saveMode==='save'?runMatchCount.textContent:compares?`2 套方案 · 每套 ${compareCount(matches)} 场 · 共 ${compareCount(total)} 场`:`共 ${compareCount(total)} 场`;
-  lines.push(all?`<b>${all}</b>`:'',each,compares&&saveMode!=='save'?`两套方案之差的 95% 区间：约 ±${range.toFixed(2)} 净 xG`:'');
+  lines.push(all?`<b>${all}</b>`:'',each,...compares&&saveMode!=='save'?(matches<100?[`两套方案之差的 95% 区间：约 ±${usualRange(matches)} 净 xG`,'估计积分需要每套至少 100 场']:[`两套方案之差的 95% 区间：约 ±${usualRange(matches)} 估计积分`]):[]);
   dialog.querySelector('[data-tactic-run]').innerHTML=lines.filter(Boolean).map(line=>`<span>${line}</span>`).join(' ');
   dialog.querySelector('[data-tactic-early]').hidden=true;
   return;
@@ -90,7 +100,7 @@ function drawTacticRun(size){
  const board=[!tests.length&&'测试：主队',!opponents.length&&'对手：客队'].filter(Boolean);
  if(board.length)lines.push(board.map(text=>`<span>${text}</span>`).join(' · '));
  lines.push(conditions);
- if(range)lines.push(`两套战术之差的 95% 区间：约 ±${range.toFixed(2)} 净 xG`);
+ if(tests.length>1)lines.push(...matches<100?[`两套战术之差的 95% 区间：约 ±${usualRange(matches)} 净 xG`,'估计积分需要每套至少 100 场']:[`两套战术之差的 95% 区间：约 ±${usualRange(matches)} 估计积分`]);
  if(tests.length)lines.push(qualities.length?'定位球和针对性指令：与战术板相同':'球员、定位球和针对性指令：与战术板相同');
  if(idle&&!many)lines.push(`<span class="over">场数太少：${idle} 个对手没有比赛</span>`);
  if(known?.problem)lines.push(`<span class="over">${esc(known.problem)}</span>`);

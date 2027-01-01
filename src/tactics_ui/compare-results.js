@@ -13,12 +13,17 @@ const compareName=(settings,tactic)=>`<span translate="no">${esc(settings.tactic
 // Who is behind is judged when the matches are done; looking again and again while they are played would mislead.
 const compareBehind=table=>table.stage==='done'?table.behind||[]:[];
 const compareNet=(table,tactic)=>compareFigures(table,table.tactics[tactic].figures)?.net;
-// Tactics from the highest net xG down; those without figures keep their order at the end.
-const compareOrder=table=>table.tactics.map((_,tactic)=>tactic).sort((a,b)=>(compareNet(table,b)??-Infinity)-(compareNet(table,a)??-Infinity)||a-b);
+// What ranks the tactics: their estimated points against the leader, once the server could work them out, otherwise the net xG.
+const compareEstimated=table=>table.tactics.every(row=>row.estimate!=null);
+const compareValue=(table,tactic)=>compareEstimated(table)?table.tactics[tactic].estimate:compareNet(table,tactic);
+const compareHome=settings=>settings.contexts?.every(row=>!row.reverse);
+const compareShort=table=>!compareEstimated(table)&&table.tactics.some(row=>(compareFigures(table,row.figures)?.matches??0)<100);
+// Tactics from the best down; those without figures keep their order at the end.
+const compareOrder=table=>table.tactics.map((_,tactic)=>tactic).sort((a,b)=>(compareValue(table,b)??-Infinity)-(compareValue(table,a)??-Infinity)||a-b);
 function compareDifference(table,tactic,reference){
  if(reference==null||tactic===reference||!table.pairs)return null;
  const [variance,freedom]=table.pairs[Math.max(tactic,reference)][Math.min(tactic,reference)];
- return {value:compareNet(table,tactic)-compareNet(table,reference),variance,freedom,critical:reference===table.leader?table.critical?.[tactic]:null};
+ return {value:compareValue(table,tactic)-compareValue(table,reference),variance,freedom,critical:reference===table.leader?table.critical?.[tactic]:null};
 }
 const compareOpponent=(settings,index)=>{const name=settings.opponent_names[index];return name==='当前对手'?name:`<span translate="no">${esc(name)}</span>`;};
 function compareLines(settings,table,tactic){
@@ -29,11 +34,13 @@ function compareLines(settings,table,tactic){
   line('venues','场地',index=>values('reverse')[index]?'客场':'主场'),
   line('opponents','对手',index=>compareOpponent(settings,index))];
 }
+// Older versions dropped tactics by other rules; such a run cannot go on.
+const compareMore=({status,tactical_screen:settings,tactical_report:table})=>status==='complete'&&table.stage==='done'&&!(settings.drop&&!settings.plan.looks);
 function compareModel(job){
  const settings=job.tactical_screen,table=job.tactical_report,view=compareView(job);
- const reference=view.reference===''?table.leader:Number(view.reference),more=job.status==='complete'&&table.stage==='done';
+ const reference=view.reference===''?table.leader:Number(view.reference),more=compareMore(job);
  if(more)view.ticked??=new Set(compareOrder(table).filter(tactic=>!compareBehind(table).includes(tactic)));
- return {key:'compare',counts:[['matches','场数']],compared:reference!=null,shared:false,sort:view.sort,open:view.open,
+ return {key:'compare',counts:[['matches','场数']],compared:reference==null?'':!compareEstimated(table)?'净 xG，与对照之差':compareHome(settings)?'主场估计积分，与对照之差':'估计积分，与对照之差',shared:false,sort:view.sort,open:view.open,
   rows:compareOrder(table).map(tactic=>{
    const figures=compareFigures(table,table.tactics[tactic].figures),dropped=table.dropped?.[tactic];
    return {id:String(tactic),name:settings.tactics[tactic].name,figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),
@@ -68,11 +75,12 @@ function compareVerdict(job){
  if(table.leader==null)return '<p class="notice">每套战术在每种情境都有比赛后，这里会显示排名。</p>';
  const view=compareView(job),chosen=view.reference!==''&&Number(view.reference)!==table.leader;
  const level=compareOrder(table).filter(tactic=>tactic!==table.leader&&!compareBehind(table).includes(tactic));
- if(table.stage!=='done')return `<div class="best-verdict unclear"><span>目前净 xG 最高：</span> <b>${compareName(settings,table.leader)}</b></div>
-  <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}</p>`;
- return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>净 xG 最高。</span>
- ${level.length?`<span title="真正最好的战术被误判为落后的机会不超过 5%，已考虑战术数量。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
- <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的净 xG 多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}</p>`;
+ const short=compareShort(table)?' <span>估计积分需要每套至少 100 场。</span>':'';
+ if(table.stage!=='done')return `<div class="best-verdict unclear"><span>${compareEstimated(table)?'目前估计积分最高：':'目前净 xG 最高：'}</span> <b>${compareName(settings,table.leader)}</b></div>
+  <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}${short}</p>`;
+ return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'估计积分最高。':'净 xG 最高。'}</span>
+ ${level.length?`<span title="任何战术被误判为落后的机会不超过 5%，已计入所有战术和轮次。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
+ <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${short}</p>`;
 }
 function compareReport(job){
  const settings=job.tactical_screen,table=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:null,view=compareView(job);
@@ -81,7 +89,7 @@ function compareReport(job){
  const plan=`<p>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareCount(settings.plan.each*settings.contexts.length)} 场${settings.drop?' · 提前淘汰':''}</p>`;
  if(job.earlier_version)return head+'<p class="notice">由早期版本生成，此版本无法显示。</p></div></section>';
  if(!table?.tactics)return head+plan+labConditionsSummary(settings)+'</div></section>';
- const model=compareModel(job),more=job.status==='complete'&&table.stage==='done';
+ const model=compareModel(job),more=compareMore(job);
  const reference=`<label>对照 <select data-compare-reference><option value="">排名第一</option>${settings.tactics.map((row,index)=>`<option value="${index}" translate="no" ${view.reference===String(index)?'selected':''}>${esc(row.name)}</option>`).join('')}</select></label>`;
  return head+compareVerdict(job)+`<div class="combined-tools">${reference}</div>${tacticTableHtml(model)}
  ${more?`<div class="combined-tools compare-more"><label>每套再赛 <input type="number" min="1" max="100000" step="1" value="${settings.plan.each*settings.contexts.length}" data-compare-matches> 场</label>
@@ -90,7 +98,7 @@ function compareReport(job){
 }
 function compareCsv(job){
  const settings=job.tactical_screen,table=job.tactical_report,quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
- const rows=[['战术','对手','场数','xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','积分'].map(text=>FM27I18n.translate(text))];
+ const rows=[['战术','对手','场数','xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','实得积分'].map(text=>FM27I18n.translate(text))];
  for(const tactic of compareOrder(table))settings.opponent_names.forEach((name,opponent)=>{
   const figures=compareFigures(table,table.groups.opponents[tactic][opponent])||{},range=figures.variance==null?null:tacticRange(figures,'net');
   rows.push([settings.tactics[tactic].name,FM27I18n.label(name),figures.matches,figures.xg,figures.xga,figures.net,range?.[0],range?.[1],figures.gf,figures.ga,figures.points]);
