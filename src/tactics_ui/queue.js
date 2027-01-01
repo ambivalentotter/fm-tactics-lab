@@ -20,9 +20,11 @@ function queueOpen(){
  return queueChoice==='open'||window.innerHeight>=800&&(rows.length>1||rows[0].state==='waiting');
 }
 function queueFigures(row){
- if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${row.open_total?'最多 ':''}${Number(row.total).toLocaleString('en-US')} 场`,row.alone?'单独运行':''];
+ const resumes=row.stopping?'':resumeNote(row);if(resumes)return [jobProgress(row),resumes];
+ if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${row.open_total?'最多 ':''}${Number(row.total).toLocaleString('en-US')} 场`,[row.completed?'等待继续':'',row.alone?'单独运行':''].filter(Boolean).join(' · ')];
  if(row.state==='paused')return [jobProgress(row),'已暂停'];
  if(row.stopping)return [jobProgress(row),'正在停止…'];
+ if(row.idle&&row.stage)return [jobProgress(row),row.stage];
  return [jobProgress(row),[runSpeed(row),queueRows('playing').length>1?`使用 ${row.workers_now} 个并行`:''].filter(Boolean).join(' · ')||row.stage||''];
 }
 function queueRow(row,index,rows){

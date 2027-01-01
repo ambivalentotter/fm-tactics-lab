@@ -313,10 +313,11 @@ function seedRequest(countOverride) {
  return request;
 }
 function clearActionError(){
- $('#action-error').hidden=true;delete $('#action-error').dataset.unkept;
+ $('#action-error').hidden=true;unkeptShown=false;
 }
+let unkeptShown=false; // the message shown is about an experiment that is not kept
 function showActionError(title,detail){
- delete $('#action-error').dataset.unkept;
+ unkeptShown=false;
  $('#action-error-title').textContent=title;
  $('#action-error-detail').textContent=detail;
  $('#action-error').hidden=false;
@@ -384,25 +385,37 @@ function runSpeed(j){
  if(j.open_total)return hours?`${speed} 场/分钟 · 最多还剩 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 最多还剩 ${minutes} 分钟`;
  return hours?`${speed} 场/分钟 · 预计剩余 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 预计剩余 ${minutes} 分钟`;
 }
+// The runs that the user has just asked to continue, until the server has answered.
+const resumeAsked=new Set();
+// What continuing an experiment is busy with, from the click on, until its matches go on. Empty otherwise.
+function resumeNote(j){
+ const step=j?.resuming;
+ if(step?.total)return `正在核对已完成比赛：${Number(step.done).toLocaleString('en-US')} / ${Number(step.total).toLocaleString('en-US')}`;
+ return step||resumeAsked.has(j?.id)?'正在继续：正在读取已完成的比赛':'';
+}
+function resumeShown(ids,asked){
+ for(const id of ids)asked?resumeAsked.add(id):resumeAsked.delete(id);
+ showRunbar(barJob??polledJob);drawQueue();if(view==='results')render();
+}
 function showRunbar(job){
  const busy=['queued','running'].includes(job?.status),pause=$('#pause');
  const j=barJob=busy||job?.status==='paused'?job:history.filter(h=>h.status==='paused').sort((a,b)=>b.finished-a.finished)[0]||job,paused=j?.status==='paused';
  if(!busy)pausing=stopping=null;
- const ending=busy&&stopping===j.id?'正在停止…':busy&&pausing===j.id?'正在暂停…':'';
+ const resumes=resumeNote(j),ending=busy&&stopping===j.id?'正在停止…':busy&&pausing===j.id?'正在暂停…':'';
  $('#cancel').disabled=busy&&stopping===j.id;
  $('#cancel').hidden=!busy&&!paused;$('.runbar').dataset.state=j?.status||'';
  // A queued experiment cannot be paused yet; the button's place is kept so the bar does not move when it can.
  pause.hidden=!paused&&!(busy&&(j.pausable||j.status==='queued'));pause.style.visibility=busy&&!j.pausable?'hidden':'';
- pause.disabled=!!ending;pause.textContent=paused?'继续':'暂停';
- $('#run-label').textContent=!j?'就绪':ending||(busy?(j.preparing?'正在准备对手':`${runSpeed(j)?'':'正在模拟 '}${jobProgress(j)}`):paused?`已暂停 ${jobProgress(j)}`:j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消');
+ pause.disabled=!!ending||paused&&!!resumes;pause.textContent=paused?'继续':'暂停';
+ $('#run-label').textContent=!j?'就绪':ending||resumes||(busy?(j.preparing?'正在准备对手':`${runSpeed(j)?'':'正在模拟 '}${jobProgress(j)}`):paused?`已暂停 ${jobProgress(j)}`:j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消');
  $('#run-label').title=busy&&!ending?'正在模拟':paused?FM27I18n.label(j.name)||j.id:'';
- $('#run-speed').textContent=busy&&!ending&&!j.preparing?runSpeed(j):'';
- $('#run-detail').textContent=j?.status==='error'?j.stage||'':'';
+ $('#run-speed').textContent=busy&&!ending&&!resumes&&!j.preparing?runSpeed(j):'';
+ $('#run-detail').textContent=j?.status==='error'||busy&&!ending&&!resumes&&j.completed&&!j.active?.length?j.stage||'':'';
  $('#run-progress').style.width=((j?.projected??j?.total)?100*j.completed/(j.projected??j.total):0)+'%';
 }
 async function resumeExperiment(id,button){
- button.disabled=true;toast('正在准备继续实验');
- try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});await startedExperiment(response.id,false)}catch(e){toast(e.message)}finally{button.disabled=false}
+ button.disabled=true;resumeShown([id],true);
+ try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});await startedExperiment(response.id,false)}catch(e){toast(e.message)}finally{resumeShown([id],false);button.disabled=false}
 }
 // An experiment other than the one shown has ended: only a short note, the page stays as it is.
 const experimentEnd=j=>j.status==='error'?`实验“${FM27I18n.label(j.name)||j.id}”失败：${j.error||''}`:`实验“${FM27I18n.label(j.name)||j.id}”已完成`;
@@ -424,9 +437,8 @@ function experimentUnkept(j){
  if(j.status==='cancelled')return toast(`实验“${name}”已取消。没有完成的比赛，因此没有保留。`);
  const detail=[name,...[j.error||j.stage||'','没有完成的比赛，因此没有保留此实验。'].filter(Boolean).map(line=>FM27I18n.translate(line))].join('\n');
  // Several may fail one after another: none of the messages is lost.
- const before=$('#action-error');
- showActionError('实验失败',before.hidden||!before.dataset.unkept?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
- before.dataset.unkept='1';
+ showActionError('实验失败',$('#action-error').hidden||!unkeptShown?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
+ unkeptShown=true;
 }
 let pollNumber=0;
 async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.unkept)return experimentUnkept(j);if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;

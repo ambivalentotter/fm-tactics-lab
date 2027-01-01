@@ -311,6 +311,7 @@ class ExperimentQueue:
             function, *args = entry.call or self._read_back(job)
             function(*args)
         except Exception as error:
+            self.app.resuming(job)
             self._failed(job, error)
         finally:
             with self.app.LOCK:
@@ -326,6 +327,8 @@ class ExperimentQueue:
     def _read_back(self, job):
         app = self.app
         app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
+        if job.get('completed'):
+            app.resuming(job, 0)
         app.load_runs(job)
         inputs, added = app.read_inputs(job, waited=True)
         with app.LOCK:
@@ -437,14 +440,14 @@ class ExperimentQueue:
 
             def add(job, state, **more):
                 keys = ('id', 'name', 'status', 'completed', 'total', 'open_total', 'projected', 'matches_per_minute', 'eta_seconds', 'stage',
-                        'preparing', 'pausable', 'workers', 'error')
+                        'preparing', 'pausable', 'workers', 'error', 'resuming')
                 row = {key: job[key] for key in keys if key in job}
                 if job.get('tactical_screen', {}).get('automatic'):
                     row['tactical_screen'] = {'automatic': True}
                 rows.append({**row, 'state': state, **more})
             for job in self.playing.values():
                 if job['status'] in ('queued', 'running'):
-                    add(job, 'playing', stopping=bool(job.get('_cancel')), workers_now=job['_slots'].used if '_slots' in job else 0)
+                    add(job, 'playing', stopping=bool(job.get('_cancel')), idle=not job.get('active'), workers_now=job['_slots'].used if '_slots' in job else 0)
             for place, entry in enumerate(self.waiting):
                 add(entry.job, 'waiting', place=place, direct=entry.direct, alone=alone(entry.job))
             for key in reversed(self.paused):
