@@ -8,7 +8,7 @@ toolbar=function(){
  const base=workspaceToolbarPrevious();if(view!=='tactics')return base;
  const sides=editableTeamSides(),single=sides.length===1;
  const rows=sides.map(s=>{
-  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'默认／手动设置';
+  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'手动战术';
   const name=`${t.name===label?'':`<span class="tag">${label}</span>`}<b>${esc(t.name)}</b>`;
   const pick=single?`<span class="team-pick">${name}</span>`:`<button type="button" class="team-pick" data-side="${s}" aria-pressed="${s===side}">${name}</button>`;
   return `<section class="team-row${s===side?' editing':''}" data-loaded-team="${s}">${pick}<span class="team-tactic" title="${esc(tactic)}">${esc(tactic)}</span><div class="team-load-actions"><button class="button small" data-match-import="${s}" title="导入${label}比赛战术 FMF">导入 FMF</button><button class="button small" data-match-export="${s}" title="${matchExportAvailable?'另存战术 FMF':'导出需要比赛引擎，请先设置游戏目录'}">导出 FMF</button>${single?'':`<button class="button small" data-tactic-add="${s}" title="${s?'作为对手加入战术列表':'作为测试战术加入战术列表'}">加入列表</button>`}${single?'':boardRosterControls(s)}${t.players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</div></section>`;
