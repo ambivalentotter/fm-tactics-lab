@@ -253,7 +253,7 @@ const abColumns=[['n','场数'],['points','实得积分'],['xgd','净 xG'],['xg'
 function abBreakdown(matches,rows,title,name,sortable,unfold){
  const help='每场 B 减 A。';
  const header=(key,label,first='')=>sortable?sortHeader(key,label,first,abSort,'ab-sort'):`<th ${first}>${label}</th>`;
- const cells=row=>`<td class="ab-first ab-delta ${abTone(row.d.pointsRange)}">${abSigned(row.d.points)}</td><td>${abBounds(row.d.pointsRange)}</td><td class="ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
+ const cells=row=>`<td class="ab-first">${abSigned(row.d.points)}</td><td>${abBounds(row.d.pointsRange)}</td><td class="ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
   +['a','b'].map(group=>abColumns.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${key==='n'?row[group].n:key==='xgd'?abSigned(row[group][key]):abNumber(row[group][key])}</td>`).join('')).join('');
  const line=(row,label,lines)=>{
   const open=Boolean(lines)&&abOpen.has(row.key);
