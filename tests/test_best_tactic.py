@@ -310,6 +310,8 @@ class Flow(unittest.TestCase):
             value = best.split_runs(s, [run])[0][0][2]
             if s.get('measure') == 'points':
                 self.assertEqual(value, points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
+                weaker = {**s, 'contexts': [{**context, 'matchup': 'underdog'} for context in s['contexts']]}
+                self.assertEqual(best.split_runs(weaker, [run])[0][0][2], .75 * value)
                 for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
                     self.assertRaises(ValueError, best.split_runs, s, [{**run, 'result': broken}])
                 del teams[side]['shots']

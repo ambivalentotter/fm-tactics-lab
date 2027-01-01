@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import patch
 
 from server_inputs import app
 from test_series import SearchCase
@@ -85,6 +86,33 @@ class ProofStop(SearchCase):
         self.stops = {len(self.played) + 20: [('/api/cancel', None)]}
         self.work()
         self.assertEqual((job['status'], job['completed']), ('cancelled', before[1] + 20))
+
+    def test_the_rest_cancelled_before_its_first_match_leaves_the_experiment_complete(self):
+        job = self.search()
+        self.work()
+        record, index_files = job['_dir']/'provenance.json', app.best_mode.index_files
+
+        def state(job):
+            keys = [key for key in job if not key.startswith('_') and key not in ('runs', 'session_diagnostics', 'pausable', 'started', 'validated_runs')]
+            return json.loads(json.dumps({key: job[key] for key in keys})), json.loads(record.read_text(encoding='utf8'))
+        before, played = state(job), len(self.played)
+        for path in ('/api/cancel', '/api/pause'):
+            def stop(*args):
+                self.post(path, {'id': job['id']})
+                return index_files(*args)
+            self.post('/api/jobs/best-more', {'id': job['id'], 'kind': 'rest', 'workers': 1}, 202)
+            with patch.object(app.best_mode, 'index_files', stop):
+                self.work()
+            if path == '/api/pause':
+                # Paused, the request stays; given up after a restart, the experiment is as it was.
+                self.assertEqual((job['status'], job['tactical_screen']['more']), ('paused', ['rest']))
+                self.start()
+                job = app.JOBS[job['id']]
+                self.post('/api/cancel', {'id': job['id']})
+            now = state(job)
+            self.assertEqual({key for key in before[0].keys() | now[0].keys() if before[0].get(key) != now[0].get(key)}, set())
+            self.assertEqual(now[1], before[1])
+        self.assertEqual(len(self.played), played)
 
     def test_paused_at_any_point_it_ends_with_the_same_matches_and_figures(self):
         whole = self.search()

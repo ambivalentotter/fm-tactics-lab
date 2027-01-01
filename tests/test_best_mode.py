@@ -36,7 +36,7 @@ def started(**changes):
 
 def match(settings, label, seed, value):
     _, context = best.parse_label(settings, label)
-    teams = [{'xg': 5 + value, 'shots': 12, 'shots_on_target': 4}, {'xg': 5, 'shots': 12, 'shots_on_target': 4}]
+    teams = [{'xg': max(0., 1.5 + half), 'shots': 12, 'shots_on_target': 4} for half in (value / 2, -value / 2)]
     return {'variant': label, 'seed': seed, 'verified': True, 'result': {'score': [1, 1]},
             'statistics': {'teams': teams if settings['contexts'][context]['side'] == 0 else teams[::-1]}}
 

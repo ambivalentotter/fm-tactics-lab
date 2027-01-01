@@ -363,7 +363,7 @@ class ExperimentQueue:
             playing += [job for job in app.JOBS.values() if job['status'] in ('queued', 'paused') and job['id'] not in self.playing
                         and (job.get('series') or {}).get('id') in series]
             for job in playing:
-                job.update(workers=workers, workers_changed=True)
+                job.update(workers=workers, workers_changed=time.time())
                 app.persist(job)
             self.share.resize(workers)
             self.advance()

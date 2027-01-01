@@ -287,9 +287,9 @@ def _judged(run, side):
     return net, *points.measures(*figures)
 
 
-def _calm_score(run, side):
-    """Calm score of one match for the user's side: points, with the least luck in them."""
-    return _judged(run, side)[3]
+def _calm_score(run, context):
+    """Calm score of one match for the user's side: points, with the least luck in them. Less between unequal teams."""
+    return points.QUALITY[context.get('matchup') or 'even'] * _judged(run, context['side'])[3]
 
 
 def split_runs(settings, runs):
@@ -303,7 +303,7 @@ def split_runs(settings, runs):
     inverse = pow(settings['seed_step'], -1, SEEDS)
     plan, layout, search, proof = settings['plan'], _layout(settings), {}, {}
     contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
-    measured = {'xg': _value, 'points': _calm_score}[settings.get('measure', 'xg')]
+    calm = {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
         if not run.get('verified'):
             continue
@@ -324,8 +324,11 @@ def split_runs(settings, runs):
             fits = label[0] == 'T' and at == context and 0 <= number < (layout['again_block'] if later else plan['per_block'])
         if not fits or context >= contexts:
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
-        side = settings['contexts'][context]['side']
-        value = (options, context, measured(run, side)) if place is search else _judged(run, side)
+        where = settings['contexts'][context]
+        if place is search:
+            value = options, context, _calm_score(run, where) if calm else _value(run, where['side'])
+        else:
+            value = _judged(run, where['side'])
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
     return search, proof
