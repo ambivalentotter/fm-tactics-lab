@@ -132,6 +132,28 @@ class PackedExperiments(PackedCase):
         self.assertEqual(len(found), 3 + 2)
         self.assertEqual(set(found), {match_files.read(folder, 'B.bin')})
 
+    def test_inputs_are_packed_again_when_nothing_more_is_played(self):
+        # A resume puts the inputs back before it finds that every match is played.
+        job, folder = self.play(4)
+        del job['pack_logs']  # one packed with the button
+        before = everything(folder)
+        self.assertFalse((folder / 'B.bin').exists())
+        self.assertIn('error', self.resume(400))
+        self.packed()
+        self.assertFalse((folder / 'B.bin').exists())
+        self.assertEqual(everything(folder), before)
+        # A paused experiment that is cancelled is finished as well.
+        job = self.begin(4)
+        self.stops[len(self.played) + 3] = ['/api/pause']
+        self.work()
+        self.packed()
+        self.assertEqual(job['status'], 'paused')
+        self.assertTrue((job['_dir'] / 'B.bin').exists())
+        self.post('/api/cancel', {'id': self.id})
+        self.packed()
+        self.assertFalse((job['_dir'] / 'B.bin').exists())
+        self.assertEqual(self.loose_logs(job['_dir']), [])
+
     def test_a_pack_that_is_held_for_a_moment_is_not_called_damaged(self):
         job, folder = self.play(4)
         match_files.INDEXES.clear()

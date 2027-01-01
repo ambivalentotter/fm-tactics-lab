@@ -520,11 +520,12 @@ class RestartTests(QueueCase):
     def reopen(self):
         """What is on disk now, opened by a new program. The old one's threads end on folders of their own objects."""
         before = dict(app.JOBS)
-        self.addCleanup(lambda: None)
         saved = {path: path.read_bytes() for path in self.runs.rglob('*') if path.is_file()}
         self.free = True
         app.POOL.closing = True
         self.until(lambda: not app.POOL.playing)
+        stop_packing()
+        match_files.INDEXES.clear()
         app.POOL.closing = False
         self.free = False
         for path in [path for path in self.runs.rglob('*') if path.is_file() and path not in saved]:

@@ -1205,7 +1205,7 @@ window.FM27EnglishMessages = {
  "已加入队列，第 {} 位": "Added to the queue, place {}",
  "压缩已完成实验的比赛日志": "Compress the match logs of finished experiments",
  "停止": "Stop",
- "日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。": "The logs keep every byte and can still be downloaded and checked. New experiments are compressed automatically. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them.",
+ "日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。请勿用旧版程序继续已暂停的实验，否则它会被标记为失败。": "The logs keep every byte and can still be downloaded and checked. New experiments are compressed automatically. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them. Do not continue a paused experiment in an older version: it would be marked as failed.",
  "{} 个文件或实验未能压缩，已保持原样，原因见启动日志": "{} files or experiments could not be compressed and were left as they are. The startup log says why",
  "等待比赛结束后继续压缩": "Compression continues when the matches have finished",
  "正在压缩：已处理 {} / {} 个实验，节省 {} MB": "Compressing: {} of {} experiments done, {} MB saved",

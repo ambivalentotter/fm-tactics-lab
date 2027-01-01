@@ -552,6 +552,14 @@ def folders_to_pack():
     others={path.parent for name in ('experiment.json','summary.json') for path in RUNS.glob('*/'+name)}
     return sorted(fit)+sorted(others-known)
 
+def pack_again(data):
+    """After a request that released an experiment or ended it: if it is finished, its inputs are packed again."""
+    try:
+        with LOCK:
+            job=JOBS.get(data.get('id'));folder=job['_dir'] if job and packing_allowed(job) else None
+        if folder and (job.get('pack_logs') or match_files.match_packs.packs(folder)):PACKING.finish_later([folder])
+    except (AttributeError,TypeError,OSError):pass  # the request has its answer; the next start looks again
+
 def remove_folder(directory):
     """Delete an experiment's folder. A file that is just being read is tried again for a moment."""
     for wait in (.1,.3,.6,1,None):
@@ -2063,6 +2071,7 @@ class TacticsApi:
     def post(self, data):
         """Answer a request. Tactics that come in or go out for editing or a new experiment have their duties corrected."""
         value,status,kind=self.answer(data)
+        if urlparse(self.path).path in ('/api/resume','/api/jobs/best-more','/api/jobs/delete','/api/cancel'):pack_again(data)
         if status<400 and isinstance(value,dict):
             try:value,loaded=self.correct_duties(value)
             except (KeyError,TypeError,ValueError) as error:return self.send({'error':str(error)},400)

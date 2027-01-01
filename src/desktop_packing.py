@@ -52,10 +52,19 @@ QUIET = LowPriority()
 
 
 def loose_groups(directory):
-    """The loose files of an experiment that can go into packs, one list for each pack."""
+    """The loose files of an experiment that can go into packs, one list for each pack.
+
+    Inputs first: versions 15 and 16 stop harmlessly at a missing input, but save an experiment that has its
+    inputs and not its logs as failed.
+    """
     packed = match_files.packed_in(directory).files
-    return match_packs.groups({name: details for name, details in match_packs.loose_files(directory).items()
-                               if name not in packed}, packed)
+    groups = match_packs.groups({name: details for name, details in match_packs.loose_files(directory).items()
+                                 if name not in packed}, packed)
+    return sorted(groups, key=lambda names: match_packs.kind(names[0]) != 'inputs')
+
+
+def loose_inputs(directory):
+    return any(match_packs.kind(name) == 'inputs' for name in os.listdir(directory))
 
 
 class Playing:
@@ -108,6 +117,7 @@ class Packing:
         with self.turn:
             playing = self.playing.pop(job['_dir'], None)
             if playing and playing.job is job and saved and job['status'] in FINISHED:
+                self.asked.discard(job['_dir'])
                 self.folders.appendleft(job['_dir'])
                 self._wake()
 
@@ -121,9 +131,10 @@ class Packing:
                 self.turn.wait(.1)
 
     def finish_later(self, directories):
-        """At the start of the service: what an earlier session did not get to."""
+        """Finished experiments with something left to pack: from an earlier session, or released and not continued."""
         with self.turn:
-            self.folders.extend(directories)
+            self.blocked.difference_update(directories)
+            self.folders.extend(directory for directory in directories if directory not in self.folders)
             self._wake()
 
     def pack_all(self, directories):
@@ -165,17 +176,25 @@ class Packing:
         while True:
             with self.turn:
                 playing = list(self.playing.values())
-                if not playing:
-                    if not self.folders:
-                        self.thread = None
-                        return
-                    folder = self.folders[0]
-            if not playing:
+                folder = self._just_finished() or (None if playing or not self.folders else self.folders[0])
+                if not playing and not folder:
+                    self.thread = None
+                    return
+            served = [self._serve(one) for one in playing]  # one pack of each, so that none waits for another
+            if folder:
                 self._finished(folder)
-            elif not any([self._serve(one) for one in playing]):  # one pack of each, so that none waits for another
+            elif not any(served):
                 with self.turn:
                     if self.playing:
                         self.turn.wait(.5)
+
+    def _just_finished(self):
+        """The next finished experiment that the button did not ask for.
+
+        It is not left until the others have been played, which a long queue can put off for days: versions 15 and 16
+        save a finished experiment whose logs are packed and whose inputs are not as failed.
+        """
+        return next((folder for folder in self.folders if folder not in self.asked), None)
 
     def _serve(self, playing):
         """Pack the next matches of a running experiment. False if there is nothing to do for it now."""
@@ -225,9 +244,10 @@ class Packing:
                 match_packs.clean(directory)
                 files = match_files.packed_in(directory).files
                 packs = {place.pack for name, place in files.items() if (directory / name).exists()}
+                inputs = {place.pack for name, place in files.items() if match_packs.kind(name) == 'inputs'}
                 if playing:
                     packs -= {place.pack for name, place in files.items() if match_packs.kind(name) != 'logs'}
-        for pack in sorted(packs) if allowed else ():
+        for pack in sorted(packs, key=lambda pack: (pack not in inputs, pack)) if allowed else ():
             with self._step(directory, playing) as allowed:
                 if allowed:
                     try:
@@ -283,9 +303,9 @@ class Packing:
                         return
                     if self.report:
                         self.report['waiting'] = playing
-                    if playing:
+                    if playing and directory in self.asked:
                         # Its files can wait for the matches.
-                        if self.playing:
+                        if self.playing or self._just_finished():
                             return
                         self.turn.wait(.5)
                         continue
@@ -306,6 +326,9 @@ class Packing:
                     done = True
                     return
                 names = groups.popleft()
+                if match_packs.kind(names[0]) != 'inputs' and loose_inputs(directory):
+                    done = True  # one could not be packed, as _problem said: see loose_groups
+                    return
                 with self._step(directory) as allowed:
                     if not allowed:
                         done = True

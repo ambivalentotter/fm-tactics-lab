@@ -296,6 +296,37 @@ class PackingTests(unittest.TestCase):
         worker.pack_all([])
         self.assertEqual((worker.status()['active'], worker.busy()), (False, False))
 
+    def order(self, **job):
+        """Pack a finished experiment; the kinds of files in the order they were deleted."""
+        kinds, real = [], match_packs.remove_loose
+        def remove(directory, pack, *rest):
+            kinds.append(match_packs.kind(match_packs.header(pack).entries[0].name))
+            return real(directory, pack, *rest)
+        with patch.object(match_packs, 'remove_loose', remove):
+            report = pack(self.folder, self.runs, **job)
+        return kinds, report
+
+    def test_inputs_go_before_logs(self):
+        # Versions 15 and 16 stop harmlessly at a missing input, but save an experiment without its logs as failed.
+        kinds, _ = self.order()
+        self.assertEqual(kinds[0], 'inputs')
+        self.assertEqual(kinds.count('inputs'), 1)
+        # The same when deletions that were interrupted are finished.
+        for name, content in self.before.items():
+            if name not in self.KEPT:
+                match_files.restore(self.folder, name)
+        kinds, _ = self.order()
+        self.assertEqual((kinds[0], kinds.count('inputs')), ('inputs', 1))
+        self.assertEqual((self.loose(), everything(self.folder)), (self.KEPT, self.before))
+
+    def test_logs_stay_loose_while_an_input_cannot_be_packed(self):
+        with open(self.folder / 'B.bin', 'rb'):
+            kinds, report = self.order()
+        self.assertEqual((kinds, len(report['problems'])), (['inputs'], 1))
+        self.assertEqual(self.loose(), set(self.before) - {'C.bin'})
+        self.assertEqual(self.order()[1]['problems'], [])
+        self.assertEqual((self.loose(), everything(self.folder)), (self.KEPT, self.before))
+
     def test_while_playing_only_recorded_matches_go_and_no_lock_is_held(self):
         app, job = server(self.folder, [], status='running', pack_logs=True, _log={'records': 0})
         worker = packing.Packing(app)
@@ -372,6 +403,37 @@ class PackingTests(unittest.TestCase):
         for folder, content in ((self.folder, self.before), (two['_dir'], before)):
             self.assertEqual(everything(folder), content)
             self.assertFalse([path for path in folder.iterdir() if '.jsonl' in path.name and not path.name.startswith('0009')])
+
+    def test_a_finished_one_does_not_wait_for_the_other(self):
+        # Its logs are packed in part. Versions 15 and 16 would save it as failed if its inputs stayed until a long queue ends.
+        worker, one, two, first, second = self.two()
+        for run in first:
+            worker.add(one, run)
+        wait(lambda: len(match_packs.packs(self.folder)) == 1 and not worker.active)
+        kinds, real = [], match_packs.remove_loose
+        def remove(directory, pack, *rest):
+            kinds.append(match_packs.kind(match_packs.header(pack).entries[0].name))
+            return real(directory, pack, *rest)
+        with patch.object(match_packs, 'remove_loose', remove):
+            one.update(status='complete', runs=self.runs)
+            worker.end(one)
+            wait(lambda: self.folder not in worker.folders)
+        self.assertEqual((kinds[0], kinds.count('inputs')), ('inputs', 1))
+        self.assertEqual((self.loose(), everything(self.folder)), (self.KEPT, self.before))
+        # Those of the button do wait, and hold up no other.
+        third = self.root / 'three'
+        job = worker.app.JOBS['three'] = {**one, 'id': 'three', '_dir': third, 'runs': make(third)}
+        worker.pack_all([third])
+        wait(lambda: worker.status().get('waiting') or not worker.playing[two['_dir']].waiting)
+        for run in second:
+            worker.add(two, run)
+        wait(lambda: len(match_packs.packs(two['_dir'])) == 1 and not worker.active)
+        self.assertEqual(match_packs.packs(job['_dir']), [])
+        two.update(status='complete', runs=second)
+        worker.end(two)
+        wait(lambda: not worker.busy())
+        self.assertTrue(match_packs.packs(third))
+        self.assertFalse(worker.status()['active'])
 
     def test_one_paused_while_the_other_goes_on(self):
         worker, one, two, first, second = self.two()
