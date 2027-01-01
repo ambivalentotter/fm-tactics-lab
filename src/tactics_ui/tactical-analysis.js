@@ -337,7 +337,7 @@ const splitMatchups=settings=>settings.matchups?.length>1?settings.matchups:[];
 const matchupGroup=settings=>splitMatchups(settings).length?`<th colspan="${settings.matchups.length}">按对阵</th>`:'';
 const matchupHeaders=settings=>splitMatchups(settings).map(row=>`<th>${labMatchupNames[row.id]}<small>CA ${row.tested_ca} 对 ${row.opponent_ca}</small></th>`).join('');
 function matchupCells(row,settings){
- const number=value=>(value>0?'+':'')+value.toFixed(2);
+ const number=value=>labSigned(value,2);
  return splitMatchups(settings).map(({id})=>{
   const value=row.matchups?.[id];
   const [low,high]=value?abRange(value.delta,value.error,value.df):[];
@@ -431,7 +431,8 @@ function labRows(rows,job,basis){
 const labRowClass=row=>row.over?' class="lab-over"':'';
 const labLimitLines=row=>row.limits.map(({state,label,value,limit,missing})=>`<small class="lab-limit ${state}">${
  {over:`${label}：${value}，超出上限 ${limit}`,above:`${label}：${value}，高于上限 ${limit}，但不确定`,within:`${label}：${value}，在上限 ${limit} 以内`,unknown:`${label}：${missing}`}[state]}</small>`).join('');
-const labSigned=(value,digits)=>(value>0?'+':'')+value.toFixed(digits);
+// A figure with its sign; one that rounds to 0 has none.
+const labSigned=(value,digits)=>{const text=value.toFixed(digits),shown=Number(text);return shown>0?'+'+text:shown?text:text.replace('-','');};
 const labScoreHeader=(attributes='')=>labWeighted()?tacticalHeader('score','分数',`class="lab-score" ${attributes}`):'';
 const labScoreCell=row=>labWeighted()?`<td class="lab-score">${row.score==null?`—<small>${row.lacking}</small>`:`${labSigned(row.score,2)}<small>${row.stage}</small>`}</td>`:'';
 const labFigureHeaders=(attributes='')=>labView.columns?labFigures.map(([name,label])=>tacticalHeader('shown.'+name,label,attributes)).join(''):'';
@@ -501,7 +502,7 @@ function jobProgress(job){
 function automaticReport(job){
  if(job.earlier_version)return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div><div class="card-body"><p class="notice">由早期版本生成，此版本无法显示。</p></div></section>`;
  const settings=job.tactical_screen,plan=settings.plan,state=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:{stage:'screen',options:[],pairs:[]};
- const number=value=>(value>0?'+':'')+value.toFixed(2),count=value=>value.toLocaleString('en-US');
+ const number=value=>labSigned(value,2),count=value=>value.toLocaleString('en-US');
  const chance=value=>value<.001?'&lt;0.1%':(value*100).toFixed(1)+'%';
  // A plan without a screen shows nothing about screening.
  const pooled=plan.mode==='pooled',estimated=labEstimated(settings),help=estimated?estimatedHelp:automaticHelp,columns=automaticColumns(settings).filter(([key])=>pooled||!key.startsWith('screen.'));
