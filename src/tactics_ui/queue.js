@@ -116,6 +116,7 @@ async function readQueue(){
    const job=history.find(job=>job.id===row.id);
    if(job)for(const key of ['status','completed','total','open_total','projected','stage'])if(key in row)job[key]=row[key];
   }
+  for(const row of next.ended||[])experimentUnkept(row);
   labelStarts();drawQueue();
   // An experiment that has just ended is read once more by poll, which then lets go of it.
   const active=next.experiments.find(row=>row.id===activeJob&&row.state!=='paused'),wanted=followedExperiment();

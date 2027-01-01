@@ -574,6 +574,7 @@ KEPT_READS=desktop_fmf_reader.KeptReads(RUNS.parent/'imports'/'read')
 import desktop_save_mode
 import desktop_test_rounds
 import desktop_series
+import desktop_unkept
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
@@ -637,7 +638,7 @@ def new_experiment_name(data, base):
     name = data.get('name')
     if name is not None:
         return {'name': experiment_name(name, base)}
-    return experiment_context.numbered_name(base, JOBS.values())
+    return experiment_context.numbered_name(base, [*JOBS.values(), *desktop_unkept.named(sys.modules[__name__])])
 
 
 def experiment_workers(data, default=None):
@@ -1711,6 +1712,15 @@ def job_analytics(job,quality=None):
         return value
 
 def persist(job):
+    """Save an experiment. One that has ended without a finished match is then let go; see desktop_unkept."""
+    with LOCK:
+        if desktop_unkept.gone(job):return
+        if desktop_unkept.empty(job):job['unkept']=True
+        else:job.pop('unkept',None)
+        write_job(job)
+        if job.get('unkept') and not desktop_unkept.drop(sys.modules[__name__],job):job.pop('unkept')
+
+def write_job(job):
     from desktop_storage import write_text_atomic, job_json_parts, publish_summary, write_history_files
     import desktop_match_log
     with LOCK:
@@ -1735,7 +1745,7 @@ def persist(job):
         def retry():
             with LOCK:
                 job.pop('_summary_timer', None)
-                if directory.exists() and not publish():
+                if directory.exists() and JOBS.get(job['id']) is job and not publish():
                     schedule()
 
         def schedule():
@@ -2397,7 +2407,8 @@ class TacticsApi:
             try:return self.send(desktop_player_display.result_labels(SAVE_LIBRARY,directory,variants))
             except (OSError,ValueError) as error:return self.send({'error':str(error)},400)
         if len(parts)>=3 and parts[:2]==['api','jobs']:
-            with LOCK:job=JOBS.get(parts[2])
+            with LOCK:job=JOBS.get(parts[2]);told=None if job else desktop_unkept.told(parts[2])
+            if told and len(parts)==3:return self.send(told)
             exported=packed=None
             if job:
                 try:
@@ -3002,6 +3013,7 @@ def initialize_service():
     import desktop_match_log
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
+    desktop_unkept.HIDDEN.clear()
     queued=POOL.saved();listed=sorted(folders,reverse=True);named={*queued['waiting'],*queued['paused']}
     from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
 
@@ -3024,7 +3036,10 @@ def initialize_service():
             job['_dir']=folder
             job['output_dir']=str(folder)
             with LOCK:
-                if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
+                unended=job.get('status')in ('queued','running')
+                if unended:POOL.interrupted(job,queued)
+                if not desktop_unkept.listed(sys.modules[__name__],job,unended):return True
+                if desktop_unkept.told(job['id']) or job.get('unkept'):return True
                 JOBS[job['id']]=job
                 if unpublished: persist(job)
         except (ValueError,OSError,KeyError):pass

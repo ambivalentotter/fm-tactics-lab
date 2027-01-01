@@ -14,13 +14,15 @@ import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
 import desktop_locale
 import desktop_queue
+import desktop_unkept
 import fm27_tactic_pool
+from desktop_storage import write_text_atomic
 
 MOST = 8
 FINAL = {2500: 500, 5000: 1000, 10000: 2000}  # matches per tactic in the final round, by search depth
 CHOICES = ('kinds', 'phases', 'slots', 'positions', 'experimental')  # what each tactic sets for itself
 AGAIN = 1  # seconds
-REQUEST = 'series.json'  # in the first search's folder: what the final round needs
+REQUEST = 'series.json'  # in the folder of the first search that is kept: what the final round needs
 STOPPED = ('paused', 'cancelled', 'interrupted', 'error')
 
 
@@ -40,7 +42,20 @@ def created(app, request, series):
     value, status, _ = app.TacticsApi('/api/run-tactical-screen', series).post(request)
     if status != 202:
         raise ValueError(value['error'])
-    return app.JOBS[value['id']]
+    # One that failed at once may be gone already; the others go on.
+    return app.JOBS.get(value['id']) or desktop_unkept.RECORDS[value['id']]['_job']
+
+
+def hand_on(app, job):
+    """An experiment of a series is not kept: what the final round needs goes to the next one. Needs LOCK."""
+    if (job['_dir']/REQUEST).exists():
+        write_request(app, job['series']['id'], (job['_dir']/REQUEST).read_text(encoding='utf8'))
+
+
+def write_request(app, key, text):
+    first = next((job for job in members(app, key) if not job['series']['last']), None)
+    if first and not (first['_dir']/REQUEST).exists():
+        write_text_atomic(first['_dir']/REQUEST, [text])
 
 
 def start(app, data):
@@ -75,9 +90,8 @@ def start(app, data):
         for place, (name, request) in enumerate(requests):
             jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False,
                                                    **({'due': True} if final and not place else {}))))
-            if not place:
-                from desktop_storage import write_text_atomic
-                write_text_atomic(jobs[0]['_dir'] / REQUEST, [json.dumps({**shared, 'tactics': listed}, ensure_ascii=False)])
+            with app.LOCK:
+                write_request(app, key, json.dumps({**shared, 'tactics': listed}, ensure_ascii=False))
     except Exception:
         for job in reversed(jobs):
             stop(app, job)

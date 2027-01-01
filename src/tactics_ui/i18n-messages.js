@@ -1322,6 +1322,8 @@ window.FM27EnglishMessages = {
  "估计积分提升": "Gain in estimated points",
  "原战术净 xG {} · 新战术净 xG {} · 各 {} 场": "Your tactic's xG difference {} · New tactic's {} · {} matches each",
  "已提前停止。": "Stopped early.",
+ "实验“{}”已取消。没有完成的比赛，因此没有保留。": "Experiment \"{}\" cancelled. It had no finished match, so it was not kept.",
+ "没有完成的比赛，因此没有保留此实验。": "It had no finished match, so it was not kept.",
  "正在暂停…": "Pausing…",
  "已暂停。": "Paused.",
  "已暂停，还没有结果。": "Paused. No result yet.",
