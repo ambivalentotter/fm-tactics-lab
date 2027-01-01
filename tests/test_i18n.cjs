@@ -52,6 +52,20 @@ async function environment(system,browser){
  assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
+ // One of anything is singular, in a whole message and in text put together from words; 11, 21, 0.1 and a range are not one.
+ for(const [text,english] of [['战术：1 套测试，1 个对手','Tactics: 1 to test, 1 opponent'],['战术：主队，1 个对手','Tactics: home team, 1 opponent'],['战术：11 套测试，21 个对手','Tactics: 11 to test, 21 opponents'],
+  ['1 套战术 · 1 个对手 · 每套 1 场','1 tactic · 1 opponent · 1 match each'],['1 套战术 · 2 个对手 · 每套 1,001 场','1 tactic · 2 opponents · 1,001 matches each'],
+  ['1 / 1 场','1 of 1 match'],['已完成 0 / 1 场','0 of 1 match complete'],['已读取 1 套战术','1 tactic read'],['1 个实验','1 experiment'],['1 × 1 种实力 = 1 场','1 × 1 quality = 1 match'],
+  ['场数太少：1 个对手没有比赛','Too few matches: 1 opponent gets none'],['1 个文件正在使用，未清理','1 file is in use and was not removed'],['平均每赛季 0.1 分','0.1 points per season on average'],
+  ['请选择1–1个不重复的真实对手方案','Choose 1–1 different real opponent plans'],['已选 1 队','Selected 1 team'],['已选 11 队','Selected 11 teams'],
+  ['1项原生比赛或数据校验失败；现场与原种子保留','1 match failed simulation or data checks. Its files and seed were kept']])assert.equal(translate(text),english);
+ // No message says "1 matches" or "1 match are". Records of one match that differ are never one.
+ for(const key of Object.keys(en.context.window.FM27EnglishMessages).filter(key=>key.includes('{}')&&!key.startsWith('{} 份记录属于'))){
+  const said=translate(key.replaceAll('{}','1'));
+  for(const [all,between,word] of said.matchAll(/(?<![\d.,–-])\b1 ((?:[a-z-]+ ){0,3}?)([a-z-]+s)\b/g))
+   assert.ok(/^(is|was|has|does|this|those|his|its|contains|stays|needs|gets|plays|counts|brings|across|less|keys|ms|as)$/.test(word)||/\b(of|to|for|in|is|has|at|than|match|tactic|from|with|left|per|was|max|those)\b/.test(between),`${said} <${all}>`);
+  assert.doesNotMatch(said.replaceAll('1 must have',''),/(?<![\d.,–-])\b1 (?:[a-z-]+ ){1,4}?(?:are|were|have|their)\b/);
+ }
  // What is said about a game platform that is not ready, with the ending of each place.
  for(const reason of fs.readFileSync(path.join(ui,'../desktop_engine.py'),'utf8').match(/'[^'\n]*拥有 FM27 的账号。'/g))for(const end of ['已完成场次已保留，可继续未完成场次。','处理后请重试。'])
   assert.match(translate(reason.slice(1,-1)+end),/^The [^\u3400-\u9fff]* the account that owns FM27\. (Finished matches are kept\. You can resume the rest|Then try again)\.$/);

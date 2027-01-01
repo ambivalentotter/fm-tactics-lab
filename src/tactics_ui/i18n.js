@@ -16,6 +16,12 @@ window.FM27I18n = (() => {
  const cjk = /[\u3400-\u9fff]/;
  const joins = {'；':'; ','：':': ','。':'. '};
  const separators = ['\n','；',' · ','：','。'];
+ // English after a number that is exactly 1, neither part of a longer number nor the end of a range: "1 match",
+ // also with up to two words between ("1 more match"). A message whose verb changes too has an entry of its own for 1.
+ const plural = /^(\s+(?:(?!(?:of|to|for|in|is|has|are|were|and|or|at|than|per)\b)[a-z-]+ ){0,2}?)(match|qualit|opponent|tactic|team|club|league|player|goalkeeper|starter|substitute|option|candidate|setup|seed|change|experiment|file|error|pair|worker|processor|role|instruction|position|attribute|point|day|minute|second|goal|record|start|replay|season|round|venue|card|preset|plan|item|group|value|time|dut|task)(?:es|ies|s)\b/;
+ const counted = (before,after) => /(?:^|[^\d.,–-])1\s*$/.test(before) ? after.replace(plural,(_,between,noun)=>between+noun+(/^(qualit|dut)$/.test(noun)?'y':'')) : after;
+ // A message with its values.
+ const filled = (text,value) => text.split('{}').reduce((out,part,index)=>{const before=out+value(index-1);return before+counted(before,part);});
  // Match whole backend messages before falling back to word fragments, which
  // keep Chinese word order. Returns undefined if no complete message matches.
  function message(source, protectedNames) {
@@ -28,7 +34,7 @@ window.FM27I18n = (() => {
    for(const row of patterns){
     if(!text.includes(row.hint)) continue;
     const values=row.regex.exec(text)?.slice(1);
-    if(values&&!values.some(value=>cjk.test(value))) return row.text.split('{}').reduce((out,part,index)=>out+values[index-1]+part);
+    if(values&&!values.some(value=>cjk.test(value))) return filled(row.text,index=>values[index]);
    }
    for(const separator of ['；',' · ','。']){
     const pieces=text.split(separator);
@@ -56,7 +62,7 @@ window.FM27I18n = (() => {
   }
   if(best){
    const inner=value=>protectedNames.has(value)?value:translate(value,protectedNames);
-   const body=best.text.split('{}').reduce((out,part,index)=>out+inner(best.values[index-1]??'')+part);
+   const body=filled(best.text,index=>inner(best.values[index]??''));
    return best.prefix?inner(best.prefix[0]).trim()+(joins[best.prefix[1]]??best.prefix[1])+body:body;
   }
   for(const separator of separators){
@@ -119,7 +125,7 @@ window.FM27I18n = (() => {
     text = text.split(name).join(token); held.push(name);
    }
   }
-  text = text.replace(/[\u3400-\u9fff]+/g, word => dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `)
+  text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `))
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
    .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
