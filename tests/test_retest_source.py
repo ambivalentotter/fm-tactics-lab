@@ -47,7 +47,7 @@ class RetestSourceTests(unittest.TestCase):
                     enabled_pool=lambda _:False,worker_limits=lambda:{'recommended':1,'maximum':8},
                     desktop_engine=SimpleNamespace(require_available=lambda _:None,sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()),
                     native_host=lambda:native/'FM27Simulator.exe',match_seeds=lambda data:('fixed',data['seeds']),
-                    ENGINE_COMPATIBILITY={'resource_fingerprint':'fixture'},ENGINE_DLL_SHA256='fixture',TELEMETRY_DLLS={'fixture'},
+                    ENGINE_COMPATIBILITY={'resource_fingerprint':'fixture'},ENGINE_DLL_SHA256='fixture',FORK_VERSION=18,TELEMETRY_DLLS={'fixture'},
                     secrets=SimpleNamespace(token_hex=lambda _:str(len(jobs))),RUNS=root/'runs',NATIVE=native,
                     datetime=datetime,phase_inputs=SimpleNamespace(pack=lambda s,_:s),CATALOG={},time=time,copy=copy,
                     experiment_name=lambda n,f:n or f,experiment_context=desktop_experiment_context,
@@ -64,6 +64,7 @@ class RetestSourceTests(unittest.TestCase):
                     created['status']='complete'
                     summary=json.loads((created['_dir']/'summary.json').read_text('utf8'))
                     self.assertEqual(summary['retest_source'],{'id':'old','variant':variant})
+                    self.assertEqual(summary['fork_version'],18)
                     self.assertEqual(summary['schedule']['B']['tested_side'],int(variant[-1]=='A'))
                     self.assertEqual(summary['match_conditions'],{'B':{'importance':19,'manual_execution':False}})
                     provenance=json.loads((created['_dir']/'provenance.json').read_text('utf8'))

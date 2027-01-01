@@ -91,9 +91,7 @@ class learn:
         # The bound of every round holds, so the smallest one does.
         self.short = min(max([0.] + [mean[options] - mean[leader] + scale * sqrt(part[options] + part[leader])
                                      for options in everyone if options != leader]) for mean, part, scale in bounds)
-        own = 1.96 * self.noise * sqrt(part[leader] + part[()]) / contexts if leader else 0.
-        gain = self.mean[leader] - self.mean[()]
-        self.best = {'options': list(leader), 'gain': gain, 'low': gain - own, 'high': gain + own}
+        self.best = {'options': list(leader)}
         self.played = {options: sum(len(cells[options, context]) for context in range(contexts)) for options in everyone}
 
     def rows(self, number, size):

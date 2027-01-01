@@ -65,6 +65,15 @@ async function openWindow(home,away){
  Object.assign(w.c.state.teams[0],tactic(),{tactic_name:'Home 2'});w.press('from-board');
  assert.deepEqual([w.list().slice(0,2),w.said()],[['Home 2 T','Home '],'已加入主队战术']);
  // Both teams with one new tactic: it is added once and takes part as both.
+ // The stamp that a file of an earlier version may hold does not get into the list, and a listed one changes nothing.
+ {
+  const stamp={native_source_plan:{value:{},signature:'a'}},plain=tactic(),old=await openWindow({...plain,...stamp},tactic());
+  old.press('from-board');
+  assert.deepEqual(Array.from(old.c.rows(),row=>'native_source_plan' in row.tactic),[false,false]);
+  assert.equal(old.c.tacticSignature({...plain,...stamp}),old.c.tacticSignature(plain));
+  for(const name of fs.readdirSync(path.join(__dirname,'../src/tactics_ui')).filter(name=>name.endsWith('.js')))
+   assert.ok(!fs.readFileSync(path.join(__dirname,'../src/tactics_ui',name),'utf8').includes('native_source_plan'),name);
+ }
  const same=tactic(),twins=await openWindow(same,structuredClone(same));twins.press('from-board');
  assert.deepEqual(twins.list(),['Home TO']);
 }

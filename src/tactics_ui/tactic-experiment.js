@@ -11,7 +11,6 @@ const tacticEntry=row=>({name:row.name,weight:1,tactic:{...row.tactic,tactic_nam
 // A team on the board, the home team unless told otherwise, with the tactic of a row.
 function wearingTactic(scenario,row,to=0){
  const team={...scenario.teams[to],...clone(row.tactic),tactic_name:row.name};
- if(!row.tactic.native_source_plan)delete team.native_source_plan;
  return {...scenario,teams:scenario.teams.map((other,index)=>index===to?team:other)};
 }
 // Three or more tactics always play in fast mode: the bar shows it, and gives the own choice back afterwards.

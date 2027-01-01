@@ -192,6 +192,15 @@ class Flow(unittest.TestCase):
         s['own'], other['own'] = dict(mentality=3), dict(mentality=4)
         self.assertNotEqual(best.design_digest(s), best.design_digest(other))
 
+    def test_the_search_saves_what_it_found_and_no_gain(self):
+        for s, effects, found in ((make(), EFFECTS, {'options', 'changes'}), (rated(), [.9, .2, .1, .0], {'options'})):
+            with self.subTest(settings=s['plan']['rounds']):
+                _, tables = finish(s, effects)
+                steps = [row for table in tables for row in table['history']]
+                self.assertTrue(steps)
+                self.assertEqual({frozenset(table['best']) for table in tables if table['best']}, {frozenset(found)})
+                self.assertEqual({frozenset(row) for row in steps}, {frozenset({'round', 'matches', *found})})
+
     def test_labels_stay_short(self):
         # about the whole game: 22 cells, 110 player instructions, 25 team instructions
         sizes = (90,) * 22 + (2,) * 110 + (3,) * 25
@@ -210,7 +219,7 @@ class Flow(unittest.TestCase):
     def test_no_change_worth_trying_needs_no_proof(self):
         s, runs = make(), []
         finished = best._finished_round
-        nothing = {'options': [], 'gain': 0., 'low': 0., 'high': 0.}
+        nothing = {'options': []}
         best._KEPT.clear()
         with unittest.mock.patch.object(best, '_finished_round', lambda *a: dict(finished(*a), best=nothing)):
             runs, tables = finish(s, EFFECTS)
@@ -295,7 +304,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(finish(make(contexts=1), EFFECTS)[1][-1]['stage'], 'done')
 
 
-NOTHING = {'options': [], 'gain': 0., 'low': 0., 'high': 0.}
+NOTHING = {'options': [], 'gain': 0., 'low': 0., 'high': 0.}  # as versions up to 17 saved it
 
 
 class Additions(unittest.TestCase):

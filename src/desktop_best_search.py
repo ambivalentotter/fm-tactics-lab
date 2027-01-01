@@ -10,8 +10,7 @@ different search can change how good the tactic is but never whether the claim h
   learn(settings, matches, sizes, valid)   state after the finished rounds; ``matches`` is [(options, context, value), ...]
                                 in playing order, ``sizes`` the sizes of those rounds. The state has
       rows(number, size)        set-ups of round ``number`` (2, 3, ...)
-      best                      {'options': [...], 'gain', 'low', 'high'}: tactic to recommend, its
-                                predicted gain over the user's own and a 95% range;
+      best                      {'options': [...], 'changes': [...]}: tactic to recommend;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
                                 two players who swap places are one change of two options
       noise                     spread of xG difference between like matches
@@ -34,7 +33,7 @@ learned from the matches. The recommended tactic is the one with the best cautio
 CAUTION standard errors (and PRICE for each change when more than roles is searched), so a change without support of its own is left out, and a strong
 tactic may keep all its settings. Two players who swap places in one phase are one change throughout: proposed, judged,
 paid for, removed and listed as one, with an effect of their own that all role choices for the two share. A few options may have a large effect of their own: the matches say which.
-The predicted gain shown is a share of the search's own estimate, which is too high for the best of many candidates.
+The predicted gain of the best of many candidates is too high, so it is not reported.
 
 settings['start'] (optional) holds effects learned from earlier matches, {'role|0|Winger': [value, sd], ...}.
 They are a starting point only: the search weighs "true as given", "half true" and "worthless" by how well
@@ -56,8 +55,6 @@ CHANGED = {'cell': .35, 'player': .12, 'team': .35, None: .4}   # chance that ro
 MOVES = 3               # players moved per phase in one tactic
 CHAINS_TRIED = 8        # chains of two or three moves tried for a tactic
 ADDED = 6               # single moves tried beside those it has
-HONEST = .6             # share of a predicted gain that real runs confirmed
-DOUBT = .2              # and the spread around it
 CAUTION_WIDE = 1.       # when more than roles is searched: more options, more chances to be fooled
 PRICE = .01             # xG each change must add, unless only roles are searched
 WIDE_LEAST = 2000       # fewest search matches when more than roles is searched (a budget of 2,500)
@@ -582,10 +579,7 @@ class learn:
         self.noise = SD * math.sqrt(sum(w * part[3] for w, part in zip(self.weights, self.parts)))
         self._pieces, self._columns, self._products = {}, [{} for _ in self.parts], [{} for _ in self.parts]
         chosen = self._cautious(self._pick(self.effects))
-        gain, error = self._gain([chosen])[0]
-        if chosen:
-            gain, error = HONEST * gain, math.hypot(HONEST * error, DOUBT)
-        self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)], gain=gain, low=gain - 1.96 * error, high=gain + 1.96 * error)
+        self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])
 
     def _promising(self, gram, right, usual, spread):
         """Features to keep when many options would get a part of their own; None keeps all."""
