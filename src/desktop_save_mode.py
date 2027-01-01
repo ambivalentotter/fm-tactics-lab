@@ -1037,9 +1037,10 @@ class SaveLibrary:
         self.write(cached,parsed)
         return parsed
 
-    def apply_plan(self, team, plan, named=False):
+    def apply_plan(self, team, plan, named=False, theirs=False):
         """Put a tactic that the game's reader took apart on a team. Refused, with every reason at once, if it breaks
-        the game's rules. named: the team's players are those who play it, so the reasons may name them."""
+        the game's rules. named: the team's players are those who play it, so the reasons may name them.
+        theirs: the game made this tactic for a computer club, see desktop_legality.remember."""
         app=self.app;more=[]
         bits=int.from_bytes(bytes.fromhex(plan['team_bits']),'little')
         team.update(mentality=plan['mentality'],native_extra_team_bits=str(bits&~app.TEAM_KNOWN_MASK))
@@ -1070,7 +1071,8 @@ class SaveLibrary:
                     'instructions':{str(g['id']):next((o['id'] for o in g['options'] if o['id'] and pi>>o['id']&1),0) for g in app.PIS.values()},
                     'target_player':r['target_player'],'target_position':r['target_position']}
         tactic=team if named else {key:team[key]for key in ('mentality','instructions','phases')}
-        legality.refuse([(legality.name_of(tactic),legality.check(app,tactic,more=more))])
+        legality.refuse([(legality.name_of(tactic),legality.check(app,tactic,more=more))],forms_only=theirs)
+        if theirs:legality.remember(app,tactic if named else {**tactic,'native_extra_team_bits':team['native_extra_team_bits']})
 
     def player_values(self, p):
         positions=['gk','sw','dl','dc','dr','dm','ml','mc','mr','aml','amc','amr','stc','wbl','wbr']
@@ -1177,7 +1179,7 @@ class SaveLibrary:
         scenario['teams'][side] = team
         return self.app.validate_scenario(scenario)['teams'][side]
 
-    def load_team(self, key, club, index, selected, side, scenario, substitutes=None):
+    def load_team(self, key, club, index, selected, side, scenario, substitutes=None, theirs=False):
         if index=='board':return desktop_league_testing.load_board(self,key,int(club),scenario,side,selected,substitutes)
         folder=self.folder(key);data=dataset(folder/'dataset.json')
         app=self.app
@@ -1191,7 +1193,7 @@ class SaveLibrary:
         if selected is None:
             starts=sorted((s for s in data['selections'] if s.get('club_uid')==club and s.get('team_slot')==0 and not s['substitute']),key=lambda s:s['slot'])
             automatic=copy.deepcopy(scenario['teams'][side])
-            self.apply_plan(automatic,self.parsed_plan(key,index))
+            self.apply_plan(automatic,self.parsed_plan(key,index),theirs=theirs)
             by_slot = {s['slot']: s.get('source_uid') for s in starts}
             saved_reserves = [s.get('source_uid') for s in sorted(
                 (s for s in data['selections'] if s.get('club_uid') == club
@@ -1212,7 +1214,7 @@ class SaveLibrary:
         if len(selected)!=11 or len(set(selected))!=11 or any(u not in people for u in selected):
             raise ValueError('首发必须是该队11名不同的已解析球员')
         team=scenario['teams'][side]
-        self.apply_plan(team,self.parsed_plan(key,index))
+        self.apply_plan(team,self.parsed_plan(key,index),theirs=theirs)
         setpiece_count=0
         setpiece_warnings=[]
         for kind, rows in data.get('setpieces',{}).get(str(tactic['team_id']),{}).items():
@@ -1364,7 +1366,7 @@ class SaveLibrary:
                 raise ValueError('在线选秀对手方案不可用')
             tactic = data['tactics'][index]
             scenario = copy.deepcopy(self.app.DEFAULT)
-            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario)
+            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario, theirs=True)
             return result['scenario']['teams'][1]
         if str(candidate).startswith(('league-coach:','saved-club:')):
             return desktop_league_testing.opponent_team(self,key,candidate)
@@ -1397,7 +1399,7 @@ class SaveLibrary:
                 cells.append({'position':struct.unpack_from('<I',b)[0],'role_flags':str(struct.unpack_from('<Q',b,64)[0]),
                     'pi_flags':pi['flags'],'target_player':pi['target_player'],'target_position':pi['target_position']})
             plan['phases'].append(cells)
-        self.apply_plan(team,plan)
+        self.apply_plan(team,plan,theirs=True)
         native_club=struct.unpack_from('<I',bytes.fromhex(original['header_hex']),0x2c)[0]
         _,_,native_to_local=self.native_club_map(folder,data)
         club=native_to_local.get(native_club)

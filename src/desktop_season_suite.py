@@ -619,9 +619,10 @@ def prepare(app, job, boards, league):
             stage(f'正在比较对手实力 {number} / {len(opponents)}')
             team = teams.opponent(row, boards['A']['teams'][0])
             row['strength'] = round(team_strength(team), 3)
-            checked.append((row['name'], app.legality.check(app, team)))
-        # A season must not stop halfway because of a later opponent.
-        app.legality.refuse(checked)
+            checked.append((row['name'], team))
+        # A season must not stop halfway because of a later opponent. What the game itself gave a club is only a note.
+        app.legality.refuse([(name, app.legality.judge(app, team)) for name, team in checked])
+        notes = app.legality.game_notes(app, checked)
         for rank, row in enumerate(sorted(opponents, key=lambda row: (-row['strength'], row['club_uid'])), 1):
             row['rank'] = rank
         settings['opponents'] = opponents
@@ -649,7 +650,7 @@ def prepare(app, job, boards, league):
                 raise CancelledError
             (job['_dir']/INPUTS).write_bytes(content)
             (job['_dir']/'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False), encoding='utf8')
-            job.update(season=settings, preparing=False, stage=None, _planned=Seasons(app, settings, json.loads(content)))
+            job.update(season=settings, rule_notes=notes, preparing=False, stage=None, _planned=Seasons(app, settings, json.loads(content)))
             app.persist(job)
         app.execute(job, [], [])
     except CancelledError:

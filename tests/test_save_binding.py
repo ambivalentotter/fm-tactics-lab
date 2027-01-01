@@ -52,7 +52,7 @@ class SaveBindingTests(unittest.TestCase):
         app = SimpleNamespace(validate_scenario=copy.deepcopy, integer=lambda v,*_:int(v), TAKER_KEYS=[])
         self.lib = SimpleNamespace(app=app, folder=lambda _:self.folder, ensure_rosters=lambda *_:None,
                                    player_values=lambda p:([50],{}), parsed_plan=lambda *_:{},
-                                   apply_plan=lambda *_:None, select_squad=lambda s,*a,**kw:s)
+                                   apply_plan=lambda *_,**kw:None, select_squad=lambda s,*a,**kw:s)
         tree = ast.parse((ROOT / 'src/fm27_tactics_server.py').read_text('utf8'))
         node = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='match_opposition')
         ns = {'unpack_oi':lambda _:neutral()}

@@ -42,7 +42,7 @@ class RetestSourceTests(unittest.TestCase):
                  'schedule':{v:{'group':v[0],'opponent':'Opponent','opponent_key':'opponent','venue':v[-1],'tested_side':int(v[-1]=='A')} for v in variants}}
             jobs={'old':old}
             ns=dict(json=json,urlparse=urlparse,LOCK=threading.RLock(),JOBS=jobs,hashlib=hashlib,
-                    encode_scenario=encode,sys=sys,legality=SimpleNamespace(RULES=1,require=lambda *_:None,same_input=lambda a,b:a==b),integer=lambda v,*_:int(v),
+                    encode_scenario=encode,sys=sys,legality=SimpleNamespace(RULES=1,require=lambda *_,tested:None,game_notes=lambda *_:[],same_input=lambda a,b:a==b),integer=lambda v,*_:int(v),
                     SAVE_LIBRARY=SimpleNamespace(real_active=False,active=False),validate_scenario=copy.deepcopy,
                     enabled_pool=lambda _:False,worker_limits=lambda:{'recommended':1,'maximum':8},
                     desktop_engine=SimpleNamespace(require_available=lambda _:None,sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()),

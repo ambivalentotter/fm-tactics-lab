@@ -1,0 +1,83 @@
+// Stored tactics and plan files that the rules make the app correct: every change is named, and nothing happens unseen.
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const ui=path.join(__dirname,'../src/tactics_ui'),read=file=>fs.readFileSync(path.join(ui,file),'utf8').replaceAll('\r\n','\n');
+const part=(file,start,end)=>{const text=read(file),at=text.indexOf(start);assert.ok(at>=0,start);return text.slice(at,text.indexOf(end,at));};
+const plan=(name,bad=true)=>({bad,teams:[{tactic_name:name,phases:[[{duty:'1'}],[]]}]});
+const change=name=>[`主队的战术“${name}”`,'有球阶段，右中卫：角色“A”改为“B”'];
+function page(stored={},answer='yes'){
+ const store=new Map(Object.entries(stored).map(([key,value])=>[key,JSON.stringify(value)])),nodes={},calls=[],dialogs=[];
+ const node=()=>({hidden:true,scrollIntoView(){}});
+ function dialog(){
+  const text={},buttons=['no','yes'].map(value=>({value}));
+  return {text,querySelector:()=>text,querySelectorAll:()=>buttons,close(){},remove(){},showModal(){dialogs.push(this.innerHTML+text.textContent);buttons.find(b=>b.value===answer).onclick()}};
+ }
+ const c=vm.createContext({clone:structuredClone,localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)},
+  $:id=>nodes[id]??=node(),document:{createElement:dialog,body:{append(){}}},save(){calls.push('save')},
+  editorRequest:async(url,data)=>{
+   calls.push(url);
+   if(data.broken)throw Error('格式无效');
+   if(url==='/api/validate'&&data.bad)throw Error('战术不符合游戏规则');
+   return {scenario:{...data,bad:false},...(url==='/api/repair'?{changes:data.bad?change(data.teams[0].tactic_name):[]}:{}),mix_findings:data.mix||[]};
+  }});
+ vm.runInContext('let state=null,reference=null,saveMode="free",saveLoaded=null;'+part('app.js','async function api(','function save()')
+  +part('app.js','function clearActionError','async function run(')+part('save-mode.js','function referenceIsImported','function updateRunContext'),c);
+ return {store,nodes,calls,dialogs,run:code=>vm.runInContext(code,c)};
+}
+const text=p=>p.nodes['#correction-notice-text'].textContent;
+test('the board and reference A are corrected at start-up, each with its own changes',async()=>{
+ const p=page({'fm27-lab-state-v1':plan('Mine'),'fm27-mode-reference-free':plan('Other')});
+ await p.run("storedScenario('fm27-lab-state-v1').then(restoreScenario).then(value=>{state=value})");
+ await p.run('restoreComparisonReference().then(value=>{reference=value})');
+ assert.deepEqual(text(p).split('\n'),['已修正当前战术板，使其符合游戏规则',...change('Mine'),'已修正对照战术，使其符合游戏规则',...change('Other')]);
+ assert.equal(p.nodes['#correction-notice'].hidden,false);
+ // Nothing that clears an error takes the list away, and it is still there after another start.
+ p.run('clearActionError()');assert.equal(p.nodes['#correction-notice'].hidden,false);
+ assert.deepEqual(Object.keys(JSON.parse(p.store.get('fm27-corrections'))),['board','reference']);
+ p.nodes['#dismiss-correction-notice'].onclick();
+ assert.equal(p.nodes['#correction-notice'].hidden,true);assert.equal(p.store.get('fm27-corrections'),'{}');
+ assert.ok(p.calls.includes('save'));assert.equal(JSON.parse(p.store.get('fm27-mode-reference-free')).bad,false);
+});
+test('a run asks once about corrections nobody has confirmed',async()=>{
+ let p=page();assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,0);
+ p=page({},'no');await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))})`);
+ assert.equal(await p.run('correctionsSeen()'),false);assert.match(p.dialogs[0],/角色“A”改为“B”/);
+ assert.equal(p.nodes['#correction-notice'].hidden,false);
+ assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,1);
+ p=page();await p.run(`restoreScenario(${JSON.stringify(plan('Mine'))})`);
+ assert.equal(await p.run('correctionsSeen()'),true);assert.equal(p.dialogs.length,1);assert.equal(p.nodes['#correction-notice'].hidden,true);
+ const source=part('app.js','async function run(','const result=await api(');
+ assert.ok(source.indexOf('correctionsSeen()')>0&&source.indexOf('correctionsSeen()')<source.indexOf('const data='));
+ assert.match(part('app.js','async function boot()','storedScenario('),/showCorrections\(JSON\.parse\(localStorage\.getItem\('fm27-corrections'\)\)/);
+});
+test('a plan file is opened with corrections only after they were seen',async()=>{
+ let p=page();assert.equal((await p.run(`openPlan(${JSON.stringify(plan('Good',false))})`)).bad,false);assert.equal(p.dialogs.length,0);
+ assert.equal((await p.run(`openPlan(${JSON.stringify(plan('File'))})`)).bad,false);
+ for(const line of change('File'))assert.ok(p.dialogs[0].includes(line));
+ assert.notEqual(p.nodes['#correction-notice']?.hidden,false);
+ p=page({},'no');assert.equal(await p.run(`openPlan(${JSON.stringify(plan('File'))})`),null);
+ await assert.rejects(p.run('openPlan({broken:true})'),/格式无效/);assert.equal(p.dialogs.length,1);
+ assert.match(part('app.js',"$('#import-file').onchange",'};'),/const opened=await openPlan\(.*if\(!opened\)return;state=opened;/);
+});
+test('tactics of the opponent mix that break the rules are marked',async()=>{
+ const p=page(),entries=['One','Two'].map(name=>({name,weight:1,tactic:{tactic_name:name}})),value={...plan('Mine',false),away_tactic_pool:{entries}};
+ await p.run(`api('/api/validate',${JSON.stringify({...value,mix:[{entry:1,findings:['有球阶段，中锋：未知']}]})})`);
+ assert.equal(p.run(`entryFindings(${JSON.stringify(entries[0])}).length`),0);
+ assert.deepEqual([...p.run(`entryFindings(${JSON.stringify({...entries[1],weight:5})})`)],['有球阶段，中锋：未知']);
+ const source=part('tactic-pool.js','function poolTable','function randomOptionsView');
+ const html=vm.runInNewContext(`${source};poolTable({entries:${JSON.stringify(entries)}},2)`,{esc:String,pct:String,catalog:{lab_matchups:[{tested_ca:1}]},entryFindings:entry=>entry.name==='Two'?['有球阶段，中锋：未知']:[]});
+ assert.equal(html.match(/不符合游戏规则/g).length,1);assert.match(html.split('<tr>')[3],/中锋：未知/);
+ // A tactic that fits again loses its mark.
+ await p.run(`api('/api/validate',${JSON.stringify(value)})`);assert.equal(p.run(`entryFindings(${JSON.stringify(entries[1])}).length`),0);
+});
+test('every new text has an English one',async()=>{
+ const c=vm.createContext({window:{},navigator:{language:'en'},document:{documentElement:{nodeType:1,childNodes:[],matches:()=>false,hasAttribute:()=>false}},
+  fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}}});
+ for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),c);
+ await c.window.FM27I18n.ready;
+ const english=[...Object.values({a:'已修正当前战术板，使其符合游戏规则',b:'启动时修正了已保存的战术',c:'此方案不符合游戏规则，可修正后打开',d:'知道了',e:'确认并运行',f:'修正并打开',
+  g:'对手战术组合中有战术不符合游戏规则，运行前请删除',h:'游戏只在其他位置提供此选项',i:'主队的战术“Plan”',j:'有球阶段，右中卫（Smith）：角色“X”改为“Y”',k:'有球阶段，右中卫（Smith）：职责值改为角色“X”的职责值',
+  l:'有球阶段，右中卫（Smith）：个人指令“X”的“Y”恢复为角色预设',m:'球队指令“X”由“Y”改为“Z”',n:'有球阶段，右中卫（Smith）：游戏只在其他位置提供个人指令“X”的“Y”',
+  o:'有球阶段，右中卫（Smith）：职责值“8388608”不属于角色“X”',p:'对手“Rovers”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容'})].map(line=>c.window.FM27I18n.translate(line));
+ for(const line of english){assert.doesNotMatch(line,/[\u3400-\u9fff]|\{\}/,line);}
+ assert.equal(english[9],'In-possession phase, Right centre-back (Smith): role “X” changed to “Y”');
+});

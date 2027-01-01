@@ -6,9 +6,11 @@ An unknown build is asked once (see use_tables).
 
 Status of an instruction: 0 can be set, 1 not available, 2 fixed off by the role, 3 fixed on by the role.
 """
+import hashlib
 import json
 import os
 import subprocess
+import threading
 
 import desktop_role_duty as role_duty
 
@@ -39,6 +41,19 @@ def status(app, phase, position, role, duty, value):
     return row[value] if row and value < len(row) else '1'
 
 
+def own_duty(phase, role, duty):
+    """Whether the duty may stand beside the role. With the ball the game writes only the role's own, and the statuses
+    depend on it. Older versions of this app wrote 0. Without the ball the statuses are the same for every duty."""
+    return phase == 1 or duty in (role_duty.UNKNOWN, role_duty.of(role)) or role not in role_duty.DUTIES
+
+
+def kept(app, phase, position, role, duty, value):
+    """'legal' if the game offers the instruction here or the role fixes it on, 'note' if the game offers it only at
+    other places, or None. An instruction that the role fixes off here is None."""
+    here = status(app, phase, position, role, duty, value)
+    return 'legal' if here in '03' else 'note' if here == '1' and elsewhere(app, phase, role, duty, value) else None
+
+
 def elsewhere(app, phase, role, duty, value):
     """Whether the role has this instruction at any place, set by the user or fixed by the role."""
     return any(status(app, phase, position, role, duty, value) in '03' for position in app.POSITIONS)
@@ -63,6 +78,17 @@ def _shown(value):
     return str(value)[:40]
 
 
+def where(tactic, phase, slot):
+    """The phase, place and player of a cell, in words. Nothing about the tactic is taken for granted."""
+    place = tactic['phases'][phase][slot].get('position')
+    text = f'{PHASES[phase]}，{PLACES[place] if _one_of(place, PLACES) else f"第 {slot + 1} 名球员"}'
+    try:
+        name = tactic['players'][tactic['lineup'][slot]]['name']
+    except (IndexError, KeyError, TypeError):
+        name = None
+    return f'{text}（{_shown(name)}）' if name else text
+
+
 def check(app, tactic, base=None, more=()):
     """Every rule a tactic breaks, and every note about it, in the order of the pitch.
 
@@ -72,19 +98,10 @@ def check(app, tactic, base=None, more=()):
     ``more``: (phase, slot, text) for what a reader found and the lab's form of a tactic cannot hold.
     """
     found = []
-    players, line_up = tactic.get('players'), tactic.get('lineup')
 
-    def add(text, phase=None, slot=None, kind='rule', level='illegal', place=None):
-        where = PHASES[phase] if phase is not None else ''
-        if slot is not None:
-            where += f'，{PLACES[place] if _one_of(place, PLACES) else f"第 {slot + 1} 名球员"}'
-            try:
-                name = players[line_up[slot]]['name']
-            except (IndexError, KeyError, TypeError):
-                name = None
-            if name:
-                where += f'（{_shown(name)}）'
-        found.append({'level': level, 'kind': kind, 'phase': phase, 'slot': slot, 'text': f'{where}：{text}' if where else text})
+    def add(text, phase=None, slot=None, kind='rule', level='illegal'):
+        at = where(tactic, phase, slot) if slot is not None else PHASES[phase] if phase is not None else ''
+        found.append({'level': level, 'kind': kind, 'phase': phase, 'slot': slot, 'text': f'{at}：{text}' if at else text})
 
     if type(tactic.get('mentality')) is not int or not 1 <= tactic['mentality'] <= 7:
         add(f'未知比赛心态“{_shown(tactic.get("mentality"))}”', kind='form')
@@ -124,7 +141,7 @@ def check(app, tactic, base=None, more=()):
             _check_cell(app, phase, slot, cell, cells, line, places,
                         base['phases'][phase][slot] if base is not None else None, add)
     for phase, slot, text in more:
-        add(text, phase, slot, 'form', place=phases[phase][slot]['position'] if slot is not None else None)
+        add(text, phase, slot, 'form')
     return found
 
 
@@ -132,7 +149,7 @@ def _check_cell(app, phase, slot, cell, cells, line, places, original, add):
     place, role = cell.get('position'), cell.get('role')
 
     def report(text, kind='rule', level='illegal'):
-        add(text, phase, slot, kind, level, place)
+        add(text, phase, slot, kind, level)
 
     known_place = _one_of(place, app.POSITIONS)
     if not known_place:
@@ -154,6 +171,9 @@ def _check_cell(app, phase, slot, cell, cells, line, places, original, add):
     duty = str(cell.get('duty', duty_of(role, original) if known_role else role_duty.UNKNOWN))
     if duty not in DUTIES:
         report(f'未知角色职责“{_shown(duty)}”', 'form')
+    elif known_role and not own_duty(phase, role, duty):
+        report(f'职责值“{duty}”不属于角色“{app.ROLES[role]["label"]}”')
+        duty = role_duty.of(role)
     values = cell.get('instructions')
     for group in app.PIS.values():
         value = values.get(str(group['id'])) if isinstance(values, dict) else None
@@ -165,10 +185,11 @@ def _check_cell(app, phase, slot, cell, cells, line, places, original, add):
         label = next(option['label'] for option in group['options'] if option['id'] == value)
         if group['phase'] != phase:
             report(f'个人指令“{group["label"]}”属于另一阶段')
-        elif known_place and known_role and duty in DUTIES and status(app, phase, place, role, duty, value) in '12':
-            if elsewhere(app, phase, role, duty, value):
-                report(f'游戏会保留个人指令“{group["label"]}”的“{label}”，但在此不提供', level='note')
-            else:
+        elif known_place and known_role and duty in DUTIES:
+            answer = kept(app, phase, place, role, duty, value)
+            if answer == 'note':
+                report(f'游戏只在其他位置提供个人指令“{group["label"]}”的“{label}”', level='note')
+            elif answer is None:
                 report(f'个人指令“{group["label"]}”的“{label}”不能用于角色“{app.ROLES[role]["label"]}”')
         if value == MARK_PLACE and not cell.get('target_position'):
             report('盯防指定位置时必须选择位置', 'form')
@@ -206,15 +227,83 @@ def name_of(tactic):
     return str(tactic.get('tactic_name') or tactic.get('name') or '')[:120]
 
 
-def require(app, *scenarios):
-    """Check every tactic that would play: both teams and an opponent mix that is switched on."""
+def require(app, *scenarios, tested=0):
+    """Check every tactic that would play: both teams and an opponent mix that is switched on.
+
+    tested: the side of the user's own team, which judge() gives no exception."""
     named = []
     for scenario in scenarios:
         pool = scenario.get('away_tactic_pool') or {}
-        named += [(name_of(team), check(app, team)) for team in scenario['teams']]
+        named += [(name_of(team), (check if side == tested else judge)(app, team)) for side, team in enumerate(scenario['teams'])]
         if pool.get('enabled'):
-            named += [(entry['name'], check(app, entry['tactic'])) for entry in pool['entries']]
+            named += [(entry['name'], judge(app, entry['tactic'])) for entry in pool['entries']]
     refuse(named)
+
+
+# ---- Opponents whose tactic the game made ----
+#
+# A computer club's tactic is read from the save or from the game's own presets. Whatever it holds, the game itself
+# put it there and plays against it, so a finding says that our tables do not know something the game does, not that
+# somebody broke a rule. Refusing it would only stop a season or a save run because of a club the user cannot change.
+# It is a note that names the club and the finding. What is not a tactic the lab can hold at all ('form') is still
+# refused, because another tactic would play in its place.
+#
+# The exception belongs to the exact tactic, by its hash. Only the readers of the save write the list (remember), so
+# nothing in a request can claim it, and a tactic changed by a single value in the lab is judged like any other.
+
+GAME_TACTICS = 'game_tactics.json'
+GAME_TACTICS_LOCK = threading.Lock()
+
+
+def fingerprint(tactic):
+    """Everything the rules look at but the players to mark, which are put in again for every match."""
+    cells = [[(cell['position'], cell['role'], str(cell.get('duty')), sorted((int(key), value) for key, value in cell['instructions'].items()))
+              for cell in phase] for phase in tactic['phases']]
+    return hashlib.sha256(json.dumps([tactic['mentality'], str(tactic.get('native_extra_team_bits')), cells,
+                                      sorted((int(key), value) for key, value in tactic['instructions'].items())]).encode('utf8')).hexdigest()
+
+
+def _game_tactics(app):
+    path = app.RUNS.parent/'game_rules'/GAME_TACTICS
+    try:
+        return path, set(json.loads(path.read_text(encoding='utf8')))
+    except (OSError, ValueError, TypeError):
+        return path, set()
+
+
+def remember(app, tactic):
+    """Note that the game made this tactic. For the readers of the save and the presets only. The list is kept, so
+    that a run can be resumed or repeated later; it holds only tactics with a finding."""
+    if not any(row['level'] == 'illegal' for row in check(app, tactic)):
+        return
+    with GAME_TACTICS_LOCK:
+        path, known = _game_tactics(app)
+        mark = fingerprint(tactic)
+        if mark not in known:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pending = path.with_suffix('.pending')
+            pending.write_text(json.dumps(sorted(known | {mark})), encoding='utf8')
+            pending.replace(path)
+
+
+def judge(app, tactic, base=None):
+    """check(), but what an unchanged tactic of the game breaks is a note, marked ``theirs``."""
+    found = check(app, tactic, base)
+    bad = [row for row in found if row['level'] == 'illegal']
+    if bad and not any(row['kind'] == 'form' for row in bad) and fingerprint(tactic) in _game_tactics(app)[1]:
+        for row in bad:
+            row.update(level='note', theirs=True)
+    return found
+
+
+def game_notes(app, named):
+    """What a run says about its opponents: [{'name': club, 'notes': [...]}]. ``named``: (club, tactic)."""
+    found = {}
+    for name, tactic in named:
+        for row in judge(app, tactic):
+            if row.get('theirs') and row['text'] not in found.setdefault(name, []):
+                found[name].append(row['text'])
+    return [{'name': name, 'notes': texts} for name, texts in found.items() if texts]
 
 
 def notes(app, tactic):

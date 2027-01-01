@@ -113,7 +113,7 @@ def apply_engine_policy(status):
         raise ValueError('缺少当前引擎的个人指令规则，请更新桌面工具的数据包。')
     CATALOG['pi_policy_version']=version
     source=legality.use_tables(sys.modules[__name__],status,SHIPPED_RULES,RUNS.parent/'game_rules')
-    if source=='unconfirmed':status['message']+=' 未能读取此版本的战术规则，战术按本工具自带的规则检查。'
+    if source=='unconfirmed':status['message']+='\n未能读取此版本的战术规则，战术按本工具自带的规则检查。'
 
 
 SHIPPED_RULES={key:CATALOG[key]for key in ('pi_policies','role_eligibility_context')}
@@ -250,7 +250,7 @@ def validate_scenario(data,began=False):
     # Normalize to a bounded, typed document. No address, path, native offset or code input.
     normalized=tactical_analysis.copied(DEFAULT)
     normalized['rules']=data['rules']
-    legality.refuse([(legality.name_of(t),legality.check(sys.modules[__name__],t,DEFAULT['teams'][side]))for side,t in enumerate(teams)],
+    legality.refuse([(legality.name_of(t),legality.judge(sys.modules[__name__],t,DEFAULT['teams'][side]))for side,t in enumerate(teams)],
                     forms_only=data['rules']!='game',began=began)
     for side,t in enumerate(teams):
         n=normalized['teams'][side];base=DEFAULT['teams'][side]
@@ -392,7 +392,7 @@ def encode_scenario(data,absolute=False,began=False):
     """The engine's input. Nothing reaches the engine any other way, so every tactic is checked here in full."""
     data=validate_scenario(data,began);records=[]
     if data['rules']!='game':
-        legality.refuse([(legality.name_of(t),legality.check(sys.modules[__name__],t))for t in data['teams']],began=began)
+        legality.refuse([(legality.name_of(t),legality.judge(sys.modules[__name__],t))for t in data['teams']],began=began)
     if 'save_player_state' in data:
         records.append((65,0,0,0,1))
     if 'match_importance' in data:
@@ -457,24 +457,39 @@ def encode_scenario(data,absolute=False,began=False):
     return desktop_generation_protocol.encode(config,data['native_generation'])if 'native_generation'in data else config
 
 def repair_saved_scenario(data):
-    source=copy.deepcopy(data);source['rules']='lab'
+    """The scenario with every change that makes both teams' tactics legal, and each change in words. Nothing is
+    changed that the rules allow. An opponent mix stays as it is: its tactics are marked instead (mix_findings)."""
+    app=sys.modules[__name__];source=copy.deepcopy(data);source['rules']='lab'
     n=validate_scenario(source);n['rules']='game';changes=[]
+    label=lambda group,value:next(o['label']for o in group['options']if o['id']==value)
     for side,t in enumerate(n['teams']):
+        found=[]
         if team_conflicts(t['instructions']):
-            t['instructions']['31']=next(o['id']for o in GROUPS[31]['options']if o['native_bit']==0)
-            changes.append('同侧内套／外套冲突已恢复其中一项为标准')
+            group=GROUPS[31];old=t['instructions']['31']
+            t['instructions']['31']=next(o['id']for o in group['options']if o['native_bit']==0)
+            found.append(f'球队指令“{group["label"]}”由“{label(group,old)}”改为“{label(group,t["instructions"]["31"])}”')
         for phase,cells in enumerate(t['phases']):
             for i,c in enumerate(cells):
                 allowed=role_options(cells,phase,c['position']);base=DEFAULT['teams'][side]['phases'][phase][i]
-                given=c['role']not in allowed and not legality.may_stay(sys.modules[__name__],phase,c)
+                given=c['role']not in allowed and not legality.may_stay(app,phase,c);at=legality.where(t,phase,i)
                 if given:
-                    role_duty.give(c,base['role']if base['role']in allowed else allowed[0]);changes.append('已调整不适用于位置／阵型的角色')
+                    old=ROLES[c['role']]['label'];role_duty.give(c,base['role']if base['role']in allowed else allowed[0])
+                    found.append(f'{at}：角色“{old}”改为“{ROLES[c["role"]]["label"]}”')
+                elif not legality.own_duty(phase,c['role'],c['duty']):
+                    c['duty']=role_duty.of(c['role']);found.append(f'{at}：职责值改为角色“{ROLES[c["role"]]["label"]}”的职责值')
                 for g in PIS.values():
                     v=c['instructions'][str(g['id'])]
-                    if v and (g['phase']!=phase or not(legality.status(sys.modules[__name__],phase,c['position'],c['role'],c['duty'],v)=='0'
-                            or not given and legality.elsewhere(sys.modules[__name__],phase,c['role'],c['duty'],v))):
-                        c['instructions'][str(g['id'])]=0;changes.append('已恢复角色固定／不适用的个人指令')
-    return {'scenario':validate_scenario(n),'changes':sorted(set(changes))}
+                    if v and (g['phase']!=phase or not(legality.status(app,phase,c['position'],c['role'],c['duty'],v)=='0'
+                            or not given and legality.kept(app,phase,c['position'],c['role'],c['duty'],v))):
+                        c['instructions'][str(g['id'])]=0;found.append(f'{at}：个人指令“{g["label"]}”的“{label(g,v)}”恢复为角色预设')
+        if found:changes+=[f'{("主队","客队")[side]}的战术“{legality.name_of(t)}”',*found]
+    return {'scenario':validate_scenario(n),'changes':changes}
+
+def mix_findings(scenario):
+    """What the rules refuse in an opponent mix, by entry. Such a tactic may be opened and kept, but it cannot play."""
+    pool=scenario.get('away_tactic_pool')or{}
+    rows=[(index,[row['text']for row in legality.judge(sys.modules[__name__],entry['tactic'])if row['level']=='illegal'])for index,entry in enumerate(pool.get('entries',()))]
+    return [{'entry':index,'findings':found}for index,found in rows if found]
 
 def win_interval(p,n):
     z=1.959963984540054;den=1+z*z/n;center=(p+z*z/(2*n))/den;half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
@@ -630,12 +645,13 @@ def create_save_job(data):
             if len(chosen_clubs)!=len(selected):raise ValueError('所选对手不属于当前可用对手列表')
             stage('正在批量读取所选 '+str(len(chosen_clubs))+' 队球员属性，整份存档只读取一次')
             SAVE_LIBRARY.ensure_rosters(SAVE_LIBRARY.folder(data['save_id']),chosen_clubs,cancelled=lambda:job.get('_cancel',False))
-            variants=[];schedule={}
+            variants=[];schedule={};met=[]
             for index,choice in enumerate(selected):
                 stage('正在准备对手 '+str(index+1)+' / '+str(len(selected)))
                 opponent=valid.get(choice['key'])
                 if not opponent or not opponent.get('available'): raise ValueError('对手方案未核实')
                 team=SAVE_LIBRARY.opponent_team(data['save_id'],opponent.get('fixture_key',opponent['key']),opponent['side'],scenario['teams'][0])
+                met.append((opponent['name'],team))
                 opponent={**opponent,'match_roster_count':team.get('roster_size',len(team['players'])),'cache_roster_count':team.get('roster_size',len(team['players']))}
                 for venue in ['H','A']:
                     for group,source in ([('A',reference),('B',scenario)] if reference else [('B',scenario)]):
@@ -686,7 +702,7 @@ def create_save_job(data):
                         scenario, ENGINE_COMPATIBILITY, seeds, save=source['source_sha256'],
                         opponents=[choice['key'] for choice in selected],
                         rounds=rounds, fixture=provenance['fixture_sha256'])}
-                prepared['created']=job['created'];job.update(prepared);job['preparing']=False;job['stage']=None;persist(job)
+                prepared.update(created=job['created'],rule_notes=legality.game_notes(sys.modules[__name__],met));job.update(prepared);job['preparing']=False;job['stage']=None;persist(job)
             execute(job,variants,seeds)
         except CancelledError:
             with LOCK:job.update(status='cancelled',preparing=False,stage='已取消比赛准备',finished=time.time());released(job);persist(job)
@@ -903,6 +919,7 @@ def experiment_opponents(data,scenario,side,home_away):
             opponents.append((row['name'],fixed))
     else:
         opponents=chosen_tactics(data,scenario,side)
+    data['_rule_notes']=legality.game_notes(sys.modules[__name__],[(name,fixed['teams'][1-side])for name,fixed in opponents])
     return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,execution_available(),
                                                                VENUE_SQUAD if home_away else None)))
             for name,fixed in opponents for matchup in experiment_matchups(data)]
@@ -2210,9 +2227,12 @@ class TacticsApi:
             if path=='/api/pool/import-fmf':return self.send(import_pool_fmf(data))
             if path=='/api/export-fmf':return self.send(export_fmf(data))
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
-            if path=='/api/validate':return self.send({'scenario':validate_scenario(data),'records':(len(encode_scenario(data))-12)//20})
+            if path=='/api/validate':
+                scenario=validate_scenario(data)
+                return self.send({'scenario':scenario,'records':(len(encode_scenario(data))-12)//20,'mix_findings':mix_findings(scenario)})
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
-            if path=='/api/repair':return self.send(repair_saved_scenario(data))
+            if path=='/api/repair':
+                repaired=repair_saved_scenario(data);return self.send({**repaired,'mix_findings':mix_findings(repaired['scenario'])})
             if path == '/api/tactical-screen/estimate':
                 return self.send(tactical_screen_plan(data, validate_scenario(data['scenario']))[2])
             if path in('/api/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen'):
@@ -2223,7 +2243,8 @@ class TacticsApi:
                 event_telemetry=event_telemetry_requested(data,event_details,path=='/api/run')
                 if path=='/api/run-episodes'and not event_details:raise ValueError('定位球片段需要事件明细；快速模式仅适用于整场比赛')
                 scenario=validate_scenario(data['scenario']);reference=validate_scenario(data['reference']) if data.get('reference')else None
-                legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None))
+                tested=retest_fixture['tested_side']if retest_fixture else 0 if path=='/api/run'else data.get('side',0)
+                legality.require(sys.modules[__name__],*(item for item in (scenario,reference) if item is not None),tested=tested)
                 if path=='/api/run-episodes'and(enabled_pool(scenario)or enabled_pool(reference)):
                     raise ValueError('对手战术组合不支持定位球片段')
                 episode=None
@@ -2354,6 +2375,11 @@ class TacticsApi:
                                                     **({'matchup':qualities[int(label.split('_')[1])]['id']}if qualities else {})} for label,_ in variants}
                     job['mode']='comparison'if reference else'single';job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
                     job['team_names']={label:[t['name']for t in item['teams']]for label,item in variants}
+                    if tactical_details is not None or screen_details is not None:met=data.get('_rule_notes',[])
+                    else:
+                        met=legality.game_notes(sys.modules[__name__],[(team['name'],team)for item in (scenario,reference)if item is not None for team in item['teams']]
+                            +[(entry['name'],entry['tactic'])for entry in(pool or {}).get('entries',())])
+                    job['rule_notes']=met
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
                         job.update(experiment_type='tactical_screen', tactical_screen=tactical_details,total=total)

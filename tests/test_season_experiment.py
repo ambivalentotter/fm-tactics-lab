@@ -300,14 +300,27 @@ class Seasons(SeasonCase):
             self.assertIn('不符合游戏规则', self.begin(400, scenario={**bad(self.library.board()), 'rules': rules}))
             self.assertIn('不符合游戏规则', self.begin(400, switch=dict(mode='away_only'), tactic_b=bad(self.library.board())['teams'][0],
                                                        scenario={**self.library.board(), 'rules': rules}))
-        # A later opponent counts as well: his tactic is checked when the season starts.
+        # A later opponent counts as well: his tactic is checked when the season starts. The game gave him this one.
         plain = self.library.opponent_team
         def opponent(key, candidate, side, own_team):
             team = plain(key, candidate, side, own_team)
             if candidate.endswith(str(RIVALS[-1])):
                 team['tactic_name'] = 'Theirs'
-                team['phases'][0][2]['role'] = 'Poacher'
+                team['phases'][0][2].update(role='Poacher', duty=app.role_duty.DUTIES['Poacher'])
+                if given:
+                    app.legality.remember(app, team)
             return team
+        given = True
+        with patch.object(self.library, 'opponent_team', opponent):
+            job = self.begin()
+            self.work()
+        self.assertEqual((job['status'], job['completed']), ('complete', job['total']))
+        row, = job['rule_notes']
+        self.assertEqual(row['name'], f'Club {RIVALS[-1]}')
+        self.assertIn(app.ROLES['Poacher']['label'], row['notes'][0])
+        # Without that it stops the season before its first match.
+        (self.runs.parent/'game_rules'/app.legality.GAME_TACTICS).unlink()
+        given, self.inputs = False, {}
         with patch.object(self.library, 'opponent_team', opponent):
             job = self.begin()
             self.work()

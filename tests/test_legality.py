@@ -14,6 +14,7 @@ from server_inputs import ENGINE, ROOT, app, scenario
 import desktop_best_mode as mode
 import desktop_legality as legality
 import desktop_role_duty as role_duty
+import desktop_save_mode as saves
 import fm27_tactic_pool as pools
 from test_history import HistoryCase
 
@@ -153,14 +154,72 @@ class Rules(unittest.TestCase):
         self.assertEqual(app.validate_scenario(board(team))['teams'][0]['phases'], team['phases'])
 
     def test_an_instruction_offered_only_elsewhere_is_a_note(self):
-        phase, place, role, group, value = find(lambda status, elsewhere: status in '12' and elsewhere)
+        phase, place, role, group, value = find(lambda status, elsewhere: status == '1' and elsewhere)
         team = shaped()
         put(team, phase, place, role, **{f'_{group["id"]}': value})
         self.assertEqual(texts(team), [])
         self.assertEqual(len(texts(team, 'note')), 1)
+        self.assertIn('游戏只在其他位置提供个人指令', texts(team, 'note')[0])
         self.assertEqual(legality.notes(app, team), texts(team, 'note'))
         kept = app.repair_saved_scenario(board(team))
         self.assertEqual((kept['changes'], kept['scenario']['teams'][0]['phases']), ([], team['phases']))
+
+    def test_an_instruction_the_role_fixes_off_here_is_illegal(self):
+        """Also where the game offers it to the role at another place."""
+        phase, place, role, group, value = find(lambda status, elsewhere: status == '2' and elsewhere)
+        team = shaped()
+        put(team, phase, place, role, **{f'_{group["id"]}': value})
+        self.assertEqual((len(texts(team)), texts(team, 'note')), (1, []))
+        self.assertIn('不能用于角色', texts(team)[0])
+        fixed = app.repair_saved_scenario(board(team))
+        self.assertEqual(legality.check(app, fixed['scenario']['teams'][0]), [])
+        self.assertEqual(len(fixed['changes']), 2)
+
+    def test_with_the_ball_only_the_role_s_own_duty(self):
+        team = shaped(['GK', 'DR', 'DCR', 'DCL', 'DL', 'DMC', 'MCR', 'MCL', 'MR', 'ML', 'ST'])
+        cell = put(team, 0, 'MR', 'PlaymakingWinger')
+        for duty in legality.DUTIES:
+            cell['duty'] = duty
+            self.assertEqual(texts(team) == [], duty in ('0', role_duty.DUTIES['PlaymakingWinger']), duty)
+        # A foreign duty opens an instruction that the role does not have.
+        cell['instructions']['3'] = 22
+        cell['duty'] = '8388608'
+        self.assertEqual(legality.status(app, 0, 'MR', 'PlaymakingWinger', '8388608', 22), '0')
+        found = texts(team)
+        self.assertIn('职责值“8388608”不属于角色', found[0])
+        self.assertIn('不能用于角色', found[1])
+        self.assertGreaterEqual(app.TacticsApi('/api/run').post({'scenario': board(team), 'workers': 1, 'count': 2})[1], 400)
+        fixed = app.repair_saved_scenario(board(team))
+        self.assertEqual(legality.check(app, fixed['scenario']['teams'][0]), [])
+        self.assertEqual(len(fixed['changes']), 3)
+        self.assertIn('职责值改为', fixed['changes'][1])
+
+    def test_a_duty_without_the_ball_changes_nothing(self):
+        team = shaped()
+        for duty in legality.DUTIES:
+            team['phases'][1][5]['duty'] = duty
+            self.assertEqual(legality.check(app, team), [])
+        version, rows = app.CATALOG['pi_policy_version'], {}
+        for key, row in app.CATALOG['pi_policies'].items():
+            phase, place, role, _ = key.split(':')
+            if phase == '1':
+                rows.setdefault((place, role), set()).add(row[version])
+        self.assertEqual({len(found) for found in rows.values()}, {1})
+
+    def test_a_correction_names_every_change(self):
+        team = shaped()
+        put(team, 0, 'DCR', 'Poacher')
+        team['instructions'].update(conflict())
+        name = team['players'][team['lineup'][2]]['name']
+        fixed = app.repair_saved_scenario(board(team))
+        now = fixed['scenario']['teams'][0]['phases'][0][2]['role']
+        self.assertEqual(fixed['changes'][0], '主队的战术“Plan”')
+        self.assertRegex(fixed['changes'][1], '^球队指令“.+”由“.+”改为“.+”$')
+        self.assertEqual(fixed['changes'][2:], [f'有球阶段，右中卫（{name}）：角色“{app.ROLES["Poacher"]["label"]}”改为“{app.ROLES[now]["label"]}”'])
+        self.assertEqual(legality.check(app, fixed['scenario']['teams'][0]), [])
+        value = board(shaped())
+        value['teams'][1]['phases'] = copy.deepcopy(team['phases'])
+        self.assertIn('客队的战术', app.repair_saved_scenario(value)['changes'][0])
 
     def test_an_instruction_the_role_never_has(self):
         phase, place, role, group, value = find(lambda status, elsewhere: status in '12' and not elsewhere)
@@ -224,7 +283,7 @@ class SameAnswer(unittest.TestCase):
     def test_two_data_folders_give_the_same_answer_and_no_key(self):
         team = shaped()
         put(team, 0, 'DCR', 'Poacher')
-        phase, place, role, group, value = find(lambda status, elsewhere: status in '12' and elsewhere, 'AMR')
+        phase, place, role, group, value = find(lambda status, elsewhere: status == '1' and elsewhere, 'AMR')
         put(team, phase, place, role, **{f'_{group["id"]}': value})
         code = ('import json,sys,os;sys.path.insert(0,sys.argv[1]);import fm27_tactics_server as app;'
                 'print(json.dumps(app.legality.check(app,json.load(sys.stdin))))')
@@ -243,7 +302,9 @@ class SameAnswer(unittest.TestCase):
         self.assertEqual(len(set(answers)), 1)
 
     def test_nothing_in_the_program_knows_the_key(self):
-        for path in (*(ROOT/'src').glob('*.py'), *(ROOT/'src/tactics_ui').glob('*.js')):
+        program = [*(ROOT/'src').glob('*.py'), *(ROOT/'src/tactics_ui').glob('*.js'), *(ROOT/'tauri/src').rglob('*.rs')]
+        self.assertIn('data_directory.rs', [path.name for path in program])
+        for path in program:
             self.assertNotIn('native-source-plan', path.read_text(encoding='utf8'), path.name)
 
     def test_an_old_stamp_changes_nothing(self):
@@ -302,6 +363,97 @@ class Routes(HistoryCase):
         # Switched off, it takes no part.
         value['away_tactic_pool']['enabled'] = False
         self.run_job(value)
+
+    def test_a_mix_is_marked_when_it_is_opened(self):
+        for enabled in (True, False):
+            value = self.pooled()
+            value['away_tactic_pool']['enabled'] = enabled
+            self.assertEqual(self.post('/api/validate', value)['mix_findings'], [])
+            value['away_tactic_pool']['entries'][1]['tactic']['phases'] = copy.deepcopy(self.bad['phases'])
+            for path in ('/api/validate', '/api/repair'):
+                reply = self.post(path, value)
+                self.assertEqual([row['entry'] for row in reply['mix_findings']], [1])
+                self.assertIn(app.ROLES['Poacher']['label'], reply['mix_findings'][0]['findings'][0])
+                self.assertEqual(reply['scenario']['away_tactic_pool'], value['away_tactic_pool'])
+
+    def plan(self, team):
+        """A tactic as the game's reader takes it apart."""
+        bits = sum(1 << option['native_bit'] for group in app.GROUPS.values() for option in group['options']
+                   if option['native_bit'] and team['instructions'][str(group['id'])] == option['id'])
+        return {'team_bits': bits.to_bytes(16, 'little').hex(), 'mentality': team['mentality'], 'mapping': list(range(11)), 'phases': [[
+            {'position': app.POSITIONS[cell['position']]['mask'], 'role_flags': str(int(app.ROLES[cell['role']]['flags']) | int(cell['duty'])),
+             'pi_flags': str(sum(1 << value for value in cell['instructions'].values() if value)), 'target_player': 255, 'target_position': 0}
+            for cell in cells] for cells in team['phases']]}
+
+    def read(self, team, **how):
+        result = copy.deepcopy(app.DEFAULT['teams'][1])
+        result['name'] = 'Rovers'
+        saves.SaveLibrary.apply_plan(type('Library', (), {'app': app})(), result, self.plan(team), **how)
+        return result
+
+    def test_an_opponent_s_own_tactic_plays_and_is_named(self):
+        with self.assertRaisesRegex(ValueError, '不符合游戏规则'):
+            self.read(self.bad)  # the user's own, from the same save
+        value = scenario()
+        value['teams'][1] = self.read(self.bad, theirs=True)
+        job = self.run_job(value)
+        row, = job['rule_notes']
+        self.assertEqual((row['name'], len(row['notes'])), ('Rovers', 1))
+        self.assertIn(app.ROLES['Poacher']['label'], row['notes'][0])
+        job['status'] = 'cancelled'
+        app.resume_job(job, 1)  # the list is kept with the data
+        # One value changed in the lab: judged like any other tactic.
+        edited = copy.deepcopy(value)
+        edited['teams'][1]['mentality'] = edited['teams'][1]['mentality'] % 7 + 1
+        self.refused('不符合游戏规则', value=edited)
+        # Nor may the user's own team have it.
+        edited = copy.deepcopy(value)
+        for key in ('mentality', 'instructions', 'phases', 'native_extra_team_bits'):
+            edited['teams'][0][key] = copy.deepcopy(value['teams'][1][key])
+        self.refused('不符合游戏规则', value=edited)
+        # A legal one is not kept, and a mark in a request counts for nothing.
+        kept = json.loads((self.runs.parent/'game_rules'/legality.GAME_TACTICS).read_text(encoding='utf8'))
+        self.read(shaped(), theirs=True)
+        self.assertEqual(json.loads((self.runs.parent/'game_rules'/legality.GAME_TACTICS).read_text(encoding='utf8')), kept)
+        edited = scenario()
+        edited['teams'][1].update(copy.deepcopy(self.bad), theirs=True, players=edited['teams'][1]['players'], lineup=edited['teams'][1]['lineup'])
+        edited['teams'][1]['mentality'] = 7
+        self.refused('不符合游戏规则', value=edited)
+
+    def test_what_is_no_tactic_is_refused_from_the_game_too(self):
+        team = shaped()
+        plan = self.plan(team)
+        plan['phases'][0][6]['position'] = 3
+        with self.assertRaisesRegex(ValueError, '未知位置'):
+            saves.SaveLibrary.apply_plan(type('Library', (), {'app': app})(), copy.deepcopy(app.DEFAULT['teams'][1]), plan, theirs=True)
+
+    def test_a_save_run_with_such_an_opponent(self):
+        from unittest.mock import MagicMock
+        team, library, source = self.read(self.bad, theirs=True), MagicMock(active=False, real_active=False), {'id': 'a' * 16, 'club_uid': 5}
+        row = dict(key='k', club_uid=6, name='Rovers', side=1, available=True, source='s', member='m', excluded_substitute_uids=[])
+        library.inspect_opponents.return_value = {'opponents': [row]}
+        library.opponent_team.side_effect = lambda *_: copy.deepcopy(team)
+        library.status.return_value = dict(id='a' * 16, source='made up', source_sha256='0' * 64, date='2027-01-01', build=1)
+        value = scenario()
+        value['teams'][0].update(roster_source=source, roster_size=20)
+        team['roster_size'] = 20
+        with patch.object(app, 'SAVE_LIBRARY', library), patch.object(app, 'execute') as execute:
+            reply = self.post('/api/save/run', dict(scenario=value, save_id='a' * 16, club_uid=5, opponents=[{'key': 'k'}], count=2, first_seed=3, workers=1), 202)
+            self.submitted[-1][0](*self.submitted[-1][1:])
+            job = app.JOBS[reply['id']]
+            self.assertEqual((job.get('error'), execute.call_count), (None, 1))
+            self.assertEqual([(note['name'], len(note['notes'])) for note in job['rule_notes']], [('Rovers', 1)])
+            # Another match of this fixture, with the opponent at home.
+            job['status'] = 'complete'
+            for label in job['schedule']:
+                reply = self.post('/api/jobs/retest', dict(id=job['id'], variant=label, count=2), 202)
+                self.assertEqual(app.JOBS[reply['id']]['rule_notes'], job['rule_notes'])
+                app.JOBS.pop(reply['id'])
+            # An opponent's tactic that was changed stops it as before.
+            team['phases'][0][3]['role'] = 'Poacher'
+            reply = self.post('/api/save/run', dict(scenario=value, save_id='a' * 16, club_uid=5, opponents=[{'key': 'k'}], count=2, first_seed=3, workers=1), 202)
+            self.submitted[-1][0](*self.submitted[-1][1:])
+            self.assertIn('不符合游戏规则', app.JOBS[reply['id']]['error'])
 
     def test_other_routes(self):
         for path, data in (('/api/run-episodes', dict(workers=1, count=1)), ('/api/run-tactical-screen', {}), ('/api/run-attribute-screen', {}), ('/api/tactical-screen/estimate', {}),
@@ -467,6 +619,16 @@ class UnknownBuild(unittest.TestCase):
         for key, places in app.SHIPPED_RULES['role_eligibility_context'].items():
             for place, phases in places.items():
                 self.assertEqual([set(row) for row in app.CATALOG['role_eligibility_context'][key][place]], [set(row) for row in phases])
+
+    def test_the_message_about_unread_rules_is_a_line_of_its_own(self):
+        status = {'message': 'First.', 'tactic_version': app.CATALOG['pi_policy_version']}
+        with patch.object(legality, 'use_tables', lambda *_: 'unconfirmed'):
+            app.apply_engine_policy(status)
+        first, second = status['message'].split('\n')
+        self.assertEqual(first, 'First.')
+        with patch.object(app.desktop_locale, 'system_language', lambda: {'language': 'en'}):
+            self.assertTrue(app.desktop_locale.localize(status['message']).endswith('\n' + app.desktop_locale.localize(second)))
+            self.assertNotRegex(app.desktop_locale.localize(second), '[\u3400-\u9fff]')
 
     def test_an_answer_that_is_not_complete_is_not_used(self):
         def fails(app, folder):

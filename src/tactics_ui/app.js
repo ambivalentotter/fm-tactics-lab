@@ -7,7 +7,13 @@ const team=()=>state.teams[side], current=()=>team().phases[phase][slot];
 const positions=()=>Object.fromEntries(catalog.positions.map(p=>[p.id,p]));
 const roles=()=>Object.fromEntries(catalog.roles.map(r=>[r.id,r]));
 function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('visible'),4400)}
-async function api(url,data){const result=await editorRequest(url,data);if(result?.duty_correction)showDutyCorrection(result.duty_correction);return result}
+async function api(url,data){const result=await editorRequest(url,data);if(result?.duty_correction)showDutyCorrection(result.duty_correction);if(result?.mix_findings)rememberMixFindings(result);return result}
+// What the rules refuse in the tactics of an opponent mix, as the server found it when the plan was opened or saved.
+const mixFindings=new Map();
+function rememberMixFindings({scenario,mix_findings}){
+ (scenario.away_tactic_pool?.entries||[]).forEach((entry,index)=>mixFindings.set(JSON.stringify(entry.tactic),mix_findings.find(row=>row.entry===index)?.findings||[]));
+}
+const entryFindings=entry=>mixFindings.get(JSON.stringify(entry.tactic))||[];
 // Older versions wrote duty 0 on every changed role; the backend corrects it wherever a tactic is loaded.
 // The same tactic can be stored more than once, so places are counted, not corrections.
 const correctedDuties={roles:new Set(),instructions:new Set()};
@@ -18,25 +24,71 @@ function showDutyCorrection(change){
  $('#duty-notice').hidden=false;
 }
 $('#dismiss-duty-notice').onclick=()=>{$('#duty-notice').hidden=true;correctedDuties.roles.clear();correctedDuties.instructions.clear()};
-// What the game keeps in an imported tactic but would not offer there. Nothing is blocked.
+// What the game offers only at other places than in the tactic just imported. Nothing is blocked.
 function showRuleNotes(name,notes=[]){
  $('#rule-notes-text').textContent=[`战术“${name}”已载入，并保留以下内容`,...notes].join('\n');
  $('#rule-notes').hidden=!notes.length;
 }
 $('#dismiss-rule-notes').onclick=()=>{$('#rule-notes').hidden=true};
+// Stored tactics that the rules made the app correct: every change by what holds the tactic, until the user has confirmed it.
+const correctionTitles={board:'已修正当前战术板，使其符合游戏规则',reference:'已修正对照战术，使其符合游戏规则',imported:'已修正存档导入时的战术，使其符合游戏规则'};
+let corrections={},correctionsAsked=false;
+function showCorrections(found={}){
+ Object.assign(corrections,found);correctionsAsked&&=!Object.keys(found).length;
+ localStorage.setItem('fm27-corrections',JSON.stringify(corrections));
+ $('#correction-notice-text').textContent=correctionText();
+ $('#correction-notice').hidden=!Object.keys(corrections).length;
+}
+const correctionText=()=>Object.entries(corrections).flatMap(([what,changes])=>[correctionTitles[what],...changes]).join('\n');
+// Writes the corrected tactics back, so that the next start finds nothing to correct.
+function confirmCorrections(){
+ corrections={};showCorrections();
+ save();if(reference)storeComparisonReference();
+}
+$('#dismiss-correction-notice').onclick=confirmCorrections;
+function askChanges(title,text,yes){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.className='save-dialog';
+  dialog.innerHTML=`<h2>${title}</h2><p class="change-list"></p><div class="dialog-actions"><button type="button" class="button" value="no">取消</button><button type="button" class="button primary" value="yes">${yes}</button></div>`;
+  dialog.querySelector('.change-list').textContent=text;
+  const finish=value=>{dialog.close();dialog.remove();resolve(value==='yes');};
+  dialog.querySelectorAll('button').forEach(button=>button.onclick=()=>finish(button.value));
+  dialog.oncancel=event=>{event.preventDefault();finish('no');};
+  document.body.append(dialog);dialog.showModal();
+ });
+}
+// Before a run: corrections nobody has confirmed are shown once more.
+async function correctionsSeen(){
+ if(correctionsAsked||!Object.keys(corrections).length)return true;
+ correctionsAsked=true;
+ if(!await askChanges('启动时修正了已保存的战术',correctionText(),'确认并运行'))return false;
+ confirmCorrections();return true;
+}
+// A plan from a file. One that breaks the rules opens only with corrections the user has seen; null if he declines.
+async function openPlan(data){
+ try{return(await api('/api/validate',data)).scenario}
+ catch(error){
+  const repaired=await api('/api/repair',data).catch(()=>{throw error});
+  if(!repaired.changes.length)throw error;
+  return await askChanges('此方案不符合游戏规则，可修正后打开',repaired.changes.join('\n'),'修正并打开')?repaired.scenario:null;
+ }
+}
 function hasOldDuties(scenario){
  const tactics=[...scenario?.teams||[],...(scenario?.away_tactic_pool?.entries||[]).map(entry=>entry.tactic)];
  return tactics.some(tactic=>tactic?.phases?.some(cells=>cells.some(cell=>String(cell.duty)==='0')));
 }
 // A stored scenario; corrected duties are written back, so they are reported once.
-async function storedScenario(key){
+async function storedScenario(key,what){
  const saved=JSON.parse(localStorage.getItem(key));
  if(!hasOldDuties(saved))return saved;
- const corrected=await restoreScenario(saved);
+ const corrected=await restoreScenario(saved,what);
  localStorage.setItem(key,JSON.stringify(corrected));
  return corrected;
 }
-async function restoreScenario(data){try{return(await api('/api/validate',data)).scenario}catch(e){const repaired=await api('/api/repair',data);showActionError('已保留旧方案数据，并修正不适用的角色／指令',e.message);return repaired.scenario}}
+async function restoreScenario(data,what='board'){
+ try{return(await api('/api/validate',data)).scenario}
+ catch(e){const repaired=await api('/api/repair',data);showCorrections({[what]:repaired.changes.length?repaired.changes:[e.message]});return repaired.scenario}
+}
 function save(){localStorage.setItem('fm27-lab-state-v1',JSON.stringify(state));$('#save-status').textContent='已保存 · '+new Date().toLocaleTimeString(window.FM27I18n.language,{hour:'2-digit',minute:'2-digit'});}
 function select(options,value,attrs=''){return `<select ${attrs}>${options.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(value)?'selected':''}>${esc(o.label||o.id)}</option>`).join('')}</select>`}
 function field(label,control){return `<label class="field"><span>${esc(label)}</span>${control}</label>`}
@@ -122,7 +174,7 @@ function poolCard(pool){
 
 function resultsView(){const j=selectedJob;if(!j&&loadingJob)return '<div class="loading" role="status">正在加载实验…</div>';if(!j)return `<div class="empty"><div class="symbol">↗</div><h2>第一场实验，从这里开始</h2><p>编辑属性与战术，选择种子和场数，然后运行比赛。</p><p>保存对照战术并勾选底部对比选项后，才会运行两套战术。</p><button class="button" data-goto="tactics">打开战术板</button></div>`;const m=j.metrics?.B,pool=j.tactic_pool?.enabled?j.tactic_pool:null;return `<div class="result-head"><div><h2>${j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':j.preparing?'正在准备同联赛对手':'正在运行原生比赛'}</h2><p class="tiny muted">${jobProgress(j)} 场 · 实验 ${esc(j.id)}${j.current?' · 当前种子 '+j.current.seed+' / '+esc(bestMatch(j,j.current.variant)||labMatch(j,j.current.variant)?scenarioLabel(j.current.variant,j):variantLabel(j.current.variant,j)):''}</p></div><button id="export-results" class="button">导出实验结果 ↗</button></div>${j.error?`<div class="results-error">${esc(j.error)}</div>`:''}${m||j.status==='complete'?'':`<div class="notice">${esc(j.stage||'比赛准备与整场模拟正在独立宿主中进行。只有自然结束并通过配置回读的比赛才计入结果。')}</div>`}${pool&&!isComparison(j)?poolCard(pool):''}<div class="result-layout"><div class="card"><div class="card-head"><h3>每场比赛</h3><span class="tiny muted">每页 50 场 · ${Math.min((j.page??0)+1,Math.max(1,Math.ceil(j.runs.length/50)))} / ${Math.max(1,Math.ceil(j.runs.length/50))} 页</span><button class="button small" data-results-page="${Math.max(0,(j.page??0)-1)}" ${(j.page??0)===0?'disabled':''}>上一页</button><button class="button small" data-results-page="${(j.page??0)+1}" ${((j.page??0)+1)*50>=j.runs.length?'disabled':''}>下一页</button></div><div class="table-scroll"><table><thead><tr><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th><th>比分</th><th>输入</th><th>原始记录</th></tr></thead><tbody>${j.runs.slice((j.page??0)*50,((j.page??0)+1)*50).map((r,local)=>{const i=(j.page??0)*50+local;return `<tr><td><button data-run-detail="${i}">${r.seed} <span class="tag">${esc(scenarioLabel(r.variant,j))}</span></button></td>${matchTactics(j,r.variant,r.tactic_pool_entry).map(cell=>`<td class="tiny">${cell}</td>`).join('')}<td class="score">${r.result.score.join(' : ')}</td><td class="tiny">✓ 已校验</td><td>${j.experiment_type==='save_opponents'?'<button type="button" class="button small" data-retest="'+i+'">换种子复测</button> ':''}<a href="/api/jobs/${j.id}/logs/${r.log}" target="_blank" rel="noopener">比赛日志 ↗</a>${telemetryLink(j.id,r)}</td></tr>`}).join('')}</tbody></table></div></div><div class="card"><div class="card-head"><h3>比分变化</h3><span class="tiny muted">点击场次查看</span></div><div class="card-body" id="score-events">${eventsView(j.runs[j.detailIndex??Math.max(0,j.runs.length-1)])}</div></div></div><p class="small-note">配置、种子、哈希与原始日志已保存至：${esc(j.output_dir)}。比分变化包含可能的改判；时间以引擎计时步数显示。</p>`}
 function eventsView(r){if(!r)return '<p class="muted tiny">等待第一场比赛完成…</p>';return `<div class="tiny muted" style="margin-bottom:15px">种子 ${r.seed} · ${esc(variantLabel(r.variant))}</div>${r.score_changes.length?r.score_changes.map(e=>`<div class="event-row"><span class="muted">引擎计时 ${e.tick}</span><strong>${e.score.join(' : ')}</strong></div>`).join(''):'<p class="tiny muted">本场没有比分变化</p>'}<div class="event-row"><span>自然结束</span><strong>${r.result.score.join(' : ')}</strong></div><p class="tiny muted">总计时步数 ${r.result.tick} · 原生时钟 ${r.result.clock}</p>`}
-function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队卡片导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。需要对阵多套战术时，勾选底部的“对手战术组合”，再导入 FMF 或从存档战术页加入战术。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。</li><li>需要对比时，点击“保存当前为对照 A”，修改战术，再勾选“运行 A/B 对照”。</li><li>结果页显示胜率、xG 及球员和位置分布。点击场次查看射手、助攻和红黄牌。</li></ol></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>每套战术都按游戏自己的规则检查。不符合规则时会列出全部问题；游戏会保留但在该位置不提供的指令只作提示。</p><p>定位球页可导入、导出套路 FMF，也可单独测试。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或加入对手战术组合。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
+function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队卡片导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。需要对阵多套战术时，勾选底部的“对手战术组合”，再导入 FMF 或从存档战术页加入战术。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。</li><li>需要对比时，点击“保存当前为对照 A”，修改战术，再勾选“运行 A/B 对照”。</li><li>结果页显示胜率、xG 及球员和位置分布。点击场次查看射手、助攻和红黄牌。</li></ol></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>每套战术都按游戏自己的规则检查。不符合规则时会列出全部问题；游戏只在其他位置提供的指令只作提示。</p><p>定位球页可导入、导出套路 FMF，也可单独测试。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或加入对手战术组合。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
 const PRESETS={
  '4-3-3 后腰':['GK','DR','DCR','DCL','DL','DMC','MCR','MCL','AMR','AML','ST'],
  '4-2-3-1':['GK','DR','DCR','DCL','DL','DMR','DML','AMR','AMC','AML','ST'],
@@ -252,6 +304,7 @@ async function run(options={}){
   if(!workers.value||!workers.checkValidity())throw Error('请输入有效的并行数');
   if($('#compare').checked&&!reference)throw Error('请先保存对照战术');
   const conditions=career?{}:runConditions();
+  if(!await correctionsSeen())return;
   if(!conditions.matchups&&!await confirmKeeperFamiliarity())return;
   const data={workers:Number(workers.value),scenario:clone(state),...request,...conditions};
   if(options.leagueRun)data.leagueRun=options.leagueRun;
@@ -305,7 +358,7 @@ async function resumeExperiment(id,button){
 }
 async function poll(){clearTimeout(pollTimer);if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id||loadingDuring!==j.id)loadingJob=null;
  const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':'全部比赛已自然结束，实验结果已保存')}}catch(e){$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
-async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
+async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{showCorrections(JSON.parse(localStorage.getItem('fm27-corrections'))||{})}catch(e){}try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});
 $('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{const id=activeJob||barJob?.id;if(!id)return;const button=$('#cancel');button.disabled=true;try{await api('/api/cancel',{id});if(activeJob)toast('已请求停止当前任务');else{activeJob=id;await poll();toast('实验已取消')}}catch(e){toast(e.message)}finally{button.disabled=false}};
 $('#pause').onclick=async()=>{
@@ -314,7 +367,9 @@ $('#pause').onclick=async()=>{
  try{if((await api('/api/pause',{id:activeJob})).accepted)toast('正在暂停…')}catch(e){pausing=null;button.disabled=false;toast(e.message)}
 };
 $('#export').onclick=async()=>{try{download('fm27-tactics.json',(await api('/api/phase-plan',state)).scenario)}catch(e){toast(e.message)}};$('#import').onclick=()=>$('#import-file').click();$('#import-file').onchange=async e=>{
- const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在主队／客队卡片导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');state=(await api('/api/validate',JSON.parse(await file.text()))).scenario;save();render();toast('已打开完整方案，包含主客队配置');
+ const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在主队／客队卡片导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');const opened=await openPlan(JSON.parse(await file.text()));if(!opened)return;state=opened;save();render();toast('已打开完整方案，包含主客队配置');
+  const marked=(state.away_tactic_pool?.entries||[]).filter(entry=>entryFindings(entry).length);
+  if(marked.length)showActionError('对手战术组合中有战术不符合游戏规则，运行前请删除',marked.flatMap(entry=>[`战术“${entry.name}”`,...entryFindings(entry)]).join('\n'));
  }catch(err){showActionError('完整方案打开失败',err.message)}finally{e.target.value='';button.disabled=false;button.textContent='打开推演配置 (.json)';}
 };
 $('#reset-no').onclick=()=>$('#confirm-reset').close();$('#reset-yes').onclick=()=>{state=clone(defaults);side=phase=slot=player=0;save();$('#confirm-reset').close();render();toast('已恢复原生样本输入')};

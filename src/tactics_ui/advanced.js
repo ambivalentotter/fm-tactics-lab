@@ -3,9 +3,10 @@ const baseRender=render,baseBind=bind;
 const PI_GROUPS=()=>Object.fromEntries(catalog.player_instructions.map(g=>[g.id,g]));
 function policyFor(c,p=phase,i=slot,s=side){const duty=c.duty??defaults.teams[s].phases[p][i].duty;return catalog.pi_policies[`${p}:${c.position}:${c.role}:${duty}`]?.[catalog.pi_policy_version]||'1'.repeat(43)}
 function allowedRoles(c,p=phase,s=side,cells=state.teams[s].phases[p]){const count=cells.filter(x=>positions()[x.position].mask&16).length,dm=cells.filter(x=>positions()[x.position].mask&128).length;return catalog.role_eligibility_context[`${count>=3?3:0}:${dm===1?1:0}`][c.position][p]}
-// The rules of desktop_legality.py: the game keeps an instruction the role fixes anyway, and one it offers only at another place.
+// The rules of desktop_legality.py: an instruction the role fixes on may stay, and one the game offers only at other places. One the role fixes off here may not.
 function keptInstruction(c,p,value){
- return Object.keys(positions()).some(position=>['0','3'].includes(policyFor({...c,position},p)[value]));
+ const here=policyFor(c,p)[value];
+ return here==='3'||here==='1'&&Object.keys(positions()).some(position=>['0','3'].includes(policyFor({...c,position},p)[value]));
 }
 // changed: the user gives this player another place or role. Then only what the game offers there stays.
 function harmonizeCell(c,p,i,s,cells=state.teams[s].phases[p],changed=false){
@@ -26,12 +27,12 @@ function policyControls(){
  $$('[data-pi]').forEach(e=>{
   const g=PI_GROUPS()[e.dataset.pi],label=e.closest('label');label.hidden=strict&&g.phase!==phase;
   const forced=g.options.find(o=>o.id&&policy[o.id]==='3'),editable=g.options.some(o=>o.id&&policy[o.id]==='0');
-  const own=c.instructions[g.id],noted=strict&&own&&g.phase===phase&&'12'.includes(policy[own]);
+  const own=c.instructions[g.id],noted=strict&&own&&g.phase===phase&&policy[own]==='1';
   e.disabled=strict&&(!!forced||!editable)&&!noted;
   [...e.options].forEach(o=>{o.disabled=strict&&+o.value!==0&&policy[+o.value]!=='0'});
   if(strict&&forced&&!noted)e.value=String(forced.id);
   const note=document.createElement('small');note.className='constraint-note';
-  if(noted)note.textContent='游戏在此不提供，但会保留';
+  if(noted)note.textContent='游戏只在其他位置提供此选项';
   else if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
   if(note.textContent)label.append(note);
  });

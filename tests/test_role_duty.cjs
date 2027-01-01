@@ -73,8 +73,8 @@ function put({cell,group,value}){
  made.c.state.teams[0].phases[0]=cells;made.c.current=()=>own;
  return {...made,own,cells};
 }
-test('an imported tactic keeps what the role fixes and what the game offers only at another place',()=>{
- for(const [wanted,kept] of [[s=>s==='3',true],[(s,k)=>'12'.includes(s)&&k,true],[(s,k)=>'12'.includes(s)&&!k,false]]){
+test('an imported tactic keeps what the role fixes on and what the game offers only at other places',()=>{
+ for(const [wanted,kept] of [[s=>s==='3',true],[(s,k)=>s==='1'&&k,true],[(s,k)=>s==='1'&&!k,false],[s=>s==='2',false]]){
   const found=instruction(wanted);assert.ok(found);
   const {c,own,cells}=put(found);
   c.harmonizeCell(own,0,cells.indexOf(own),0);
@@ -86,12 +86,12 @@ test('an imported tactic keeps what the role fixes and what the game offers only
  }
 });
 test('an instruction that is only kept is marked, and can be taken away',()=>{
- const found=instruction((s,k)=>'12'.includes(s)&&k),{c}=put(found),notes=[];
+ const found=instruction((s,k)=>s==='1'&&k),{c}=put(found),notes=[];
  const group=catalog.player_instructions.find(g=>g.id===found.group);
  const control={dataset:{pi:String(group.id)},options:group.options.map(o=>({value:String(o.id)})),closest:()=>({append:note=>notes.push(note.textContent)})};
  c.$$=selector=>selector==='[data-pi]'?[control]:[];
  c.policyControls();
- assert.deepEqual([control.disabled,notes],[false,['游戏在此不提供，但会保留']]);
+ assert.deepEqual([control.disabled,notes],[false,['游戏只在其他位置提供此选项']]);
  assert.equal(control.options.find(o=>o.value==='0').disabled,false);
 });
 test('a role that the line-up rules out is replaced, unless the rules only note it',t=>{
@@ -101,11 +101,4 @@ test('a role that the line-up rules out is replaced, unless the rules only note 
  catalog.lost_role='note';t.after(()=>delete catalog.lost_role);
  ({c,own,cells}=put(back));
  c.harmonizeCell(own,0,2,0);assert.equal(own.role,'WideCentreBack');
-});
-test('a stored tactic that had to be corrected says why',async()=>{
- const shown=[],c=vm.createContext({showActionError:(...text)=>shown.push(text),
-  api:async url=>{if(url==='/api/validate')throw Error('reason one\nreason two');return {scenario:'corrected'};}});
- vm.runInContext(fragment('app.js','async function restoreScenario','function save('),c);
- assert.equal(await c.restoreScenario({}),'corrected');
- assert.deepEqual(shown,[['已保留旧方案数据，并修正不适用的角色／指令','reason one\nreason two']]);
 });
