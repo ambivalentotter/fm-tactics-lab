@@ -2418,6 +2418,7 @@ class TacticsApi:
                     elif not(unchanged or delta):response['runs']=[page_run(r) for r in job['runs']] if 'runs' in job else job['_page_runs']
                     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):response['earlier_version']=True
                     if job.get('tactical_screen') and role_duty.missing(job['tactical_screen']):response['duty_missing']=True
+                    if job['status'] in ('cancelled','error','interrupted') and (refusal:=resume_refusal(job)):response['resume_refusal']=refusal
                     if delta and not unchanged:response['runs_delta']=[page_run(r) for r in held_runs(job)if r['sequence']>int(progress[0])]
                     if 'tactic_snapshots' not in response and not (job.get('attribute_screen') or job.get('tactical_screen')):
                         if '_old_tactics' not in job:job['_old_tactics']=experiment_context.old_tactics(job)

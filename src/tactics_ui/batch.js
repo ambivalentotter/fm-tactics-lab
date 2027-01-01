@@ -2,13 +2,14 @@
 const formatDuration=s=>s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒`;
 const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':j.preparing?'正在准备同联赛对手':'正在比赛';
 // What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
-const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
+const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')
+ +(j.resume_refusal&&j.resume_refusal!==j.error&&!j.earlier_version&&j.completed<j.total?`<div class="notice">${esc(j.resume_refusal)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
 // What a run of one tactic, of several, or of changes to one was played for.
 const runPurpose=j=>isTacticComparison(j)?`${j.tactical_screen.tactics.length} 套战术对相同的对手`:j.tactical_screen?'测试对一套战术的改动':j.attribute_screen?'测试球员属性的改动':'一套战术的比赛';
 const batchResultsView=resultsView,batchBind=bind;
 resultsView=function(){
  const html=batchResultsView(),j=selectedJob;if(!j?.batch_schema)return html;
- const resumable=(j.status==='paused'||['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total)&&!j.earlier_version
+ const resumable=(j.status==='paused'||['cancelled','error','interrupted'].includes(j.status)&&j.completed<j.total)&&!j.earlier_version&&!j.resume_refusal
   // The bar offers the same for the experiment paused last.
   &&!(j.status==='paused'&&barJob?.id===j.id);
  const busy=['queued','running'].includes(j.status),active=[...(j.active||[])].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));

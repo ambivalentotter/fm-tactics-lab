@@ -90,6 +90,9 @@ test('a run that ended without figures is not said to be preparing',()=>{
  vm.runInContext(fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
  for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
  assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
+ // Why it cannot be continued, unless the error says so already.
+ assert.match(c.notice({status:'error',error:'broke',resume_refusal:'older rules',completed:1,total:2}),/broke<\/div><div class="notice">older rules/);
+ assert.doesNotMatch(c.notice({status:'error',error:'broke',resume_refusal:'broke',completed:1,total:2}),/notice/);
  assert.match(c.notice({status:'error',stage:'stopped early'}),/stopped early/);
  for(const status of ['queued','running'])assert.match(c.notice({status}),/正在准备/);
 });

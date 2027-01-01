@@ -678,6 +678,9 @@ def resume_refusal(job):
         return '由早期版本生成，此版本无法继续'
     if 'opponents' not in job['season']:
         return '比赛准备尚未完成，请新建实验'
+    # The match that ended it is not kept and would come out the same again.
+    if job.get('status') == 'error' and str(job.get('error') or '').endswith('赛季无法继续'):
+        return job['error']
 
 
 def resume(app, job, provenance, waited=True):
