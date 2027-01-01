@@ -48,5 +48,6 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   const names=ids.map(id=>({underdog:'Underdog',even:'Evenly matched',favourite:'Favourite'})[id]).join(' + ')||'as on the board';
   assert.ok(shown.toLowerCase().includes(`team quality: ${names} · ${venues?'home and away':'home'}`.toLowerCase()),shown);
  }
+ assert.match(t('比赛引擎未能启动：引擎两次都没有在 5 分钟内回应。已完成的比赛已保留，可继续此实验'),/^The match engine could not start: The engine did not answer within 5 minutes, twice\./);
  console.log('Team quality checklist verified');
 })().catch(error=>{console.error(error);process.exit(1);});
