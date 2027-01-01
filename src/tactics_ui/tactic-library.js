@@ -253,6 +253,14 @@ async function pollLibraryReal(token,id,league){
   return;
  }
 }
+// The list keeps equal tactics once, so it can gain fewer rows than were read.
+function libraryImportText(result,entries,known){
+ const count=result.imported?.length||0,skipped=result.skipped?.length||0,seen=new Set(known);
+ for(const entry of count?entries.slice(-count):[])seen.add(tacticSignature(entry.tactic));
+ const same=count-(seen.size-known.size);
+ return [`已导入 ${count} 套${result.source==='real_ai'?'真实AI战术':result.source==='mixed'?'真实AI战术与预设':'战术'}`,
+  same?`相同的战术只列一次，少列 ${same} 套`:'',skipped?`${skipped} 套未能导入`:''].filter(Boolean).map(text=>window.FM27I18n.translate(text)).join(window.FM27I18n.language==='en'?'. ':'。');
+}
 async function importLibraryPool(){
  const button=$('#library-pool');if(!button||!librarySave?.id||!libraryLeague)return;
  button.disabled=true;button.textContent='正在导入…';
@@ -260,8 +268,7 @@ async function importLibraryPool(){
   const result=await libraryRequest('/api/save/league-pool',{id:librarySave.id,league:libraryLeague,scenario:clone(state)},stage=>{if(button)button.textContent=stage||'正在导入…'});
   if(result.status==='error')throw Error(result.stage||'加入战术列表失败');
   state=result.scenario;poolData().enabled=poolData().entries.length>0;save();
-  const skipped=result.skipped?.length||0;
-  toast(`已导入 ${result.imported?.length||0} 套${result.source==='real_ai'?'真实AI战术':result.source==='mixed'?'真实AI战术与预设':'战术'}${skipped?'，遗漏 '+skipped+' 套':''}`);
+  toast(libraryImportText(result,poolData().entries,new Set(tacticRows.filter(row=>row.tactic).map(row=>tacticSignature(row.tactic)))));
   runChoice.plays='list';view='tactics';chooseRun({});render();openTacticList();
  }catch(e){toast('加入战术列表失败：'+e.message);if($('#library-pool')){$('#library-pool').disabled=false;$('#library-pool').textContent='作为对手加入战术列表'}}
 }

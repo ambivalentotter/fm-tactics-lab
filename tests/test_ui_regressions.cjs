@@ -85,6 +85,24 @@ test('the experiment history gives the same progress as the page of the experime
  c.openExperimentPicker(false);
  assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
 });
+test('a run that ended without figures is not said to be preparing',()=>{
+ const c=context({esc:String});
+ vm.runInContext(fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
+ for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
+ assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
+ assert.match(c.notice({status:'error',stage:'stopped early'}),/stopped early/);
+ for(const status of ['queued','running'])assert.match(c.notice({status}),/正在准备/);
+});
+test('the import of a league says how many tactics were equal and how many were left out',()=>{
+ const c=context({tacticSignature:tactic=>tactic,window:{FM27I18n:{language:'zh-CN',translate:text=>text}}});
+ vm.runInContext(fragment('tactic-library.js','function libraryImportText','async function importLibraryPool'),c);
+ const entries=['old','a','b','b','c'].map(tactic=>({tactic}));
+ const text=(count,known,more={})=>c.libraryImportText({imported:Array(count).fill({}),...more},entries,new Set(known));
+ assert.equal(text(4,[]),'已导入 4 套战术。相同的战术只列一次，少列 1 套');
+ assert.equal(text(4,['old','a'],{source:'real_ai',skipped:[1]}),'已导入 4 套真实AI战术。相同的战术只列一次，少列 2 套。1 套未能导入');
+ assert.equal(text(2,['old'],{source:'mixed'}),'已导入 2 套真实AI战术与预设');
+ assert.equal(text(0,['old']),'已导入 0 套战术');
+});
 test('win rate comments use the completed current tactic and strict band boundaries',()=>{
  const c=context({});
  vm.runInContext(fragment('experiment-results.js','function completedMatchResult','function historyBaseline'),c);

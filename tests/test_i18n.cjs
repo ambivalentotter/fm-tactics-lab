@@ -50,6 +50,7 @@ async function environment(system,browser){
  assert.equal(translate('为每个对手生成主场和客场两套战术。首次运行较慢。'),
   'Creates a home and an away tactic for each opponent. The first run is slower.');
  assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
+ for(const [text,english] of [['已导入 4 套真实AI战术','Imported 4 real AI tactics'],['已导入 1 套战术','Imported 1 tactic'],['相同的战术只列一次，少列 1 套','Equal tactics are listed once: 1 fewer in the list'],['1 套未能导入','1 could not be imported']])assert.equal(translate(text),english);
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
  // One of anything is singular, in a whole message and in text put together from words; 11, 21, 0.1 and a range are not one.
