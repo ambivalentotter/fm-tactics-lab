@@ -147,7 +147,7 @@ With a team loaded from a save, "Season" in the save area plays its whole league
 The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-17.exe --season
+.\FM27-Tactics-Lab-v1216-fork-19.exe --season
 ```
 
 It recognises the Premier League and La Liga, writes an HTML report to `seasons` in the data folder, and can be calibrated with saves of an ongoing career. Its labels are in Chinese.

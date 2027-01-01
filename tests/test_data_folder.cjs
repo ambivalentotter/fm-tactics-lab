@@ -12,7 +12,7 @@ const html=fs.readFileSync(path.join(ui,'index.html'),'utf8');
   vm.runInContext(source,context);
   await start();
   // The File menu and the window name both versions, as the app itself gives them.
-  assert.deepEqual([elements['#desktop-version']?.textContent,context.document.title],['v1216 · fork 18','FM27 · v1216 · fork 18']);
+  assert.deepEqual([elements['#desktop-version']?.textContent,context.document.title],['v1216 · fork 19','FM27 · v1216 · fork 19']);
   assert.match(html,/id="desktop-version"><\/span>/);
   const click=async id=>{await elements[id].onclick();return elements['#data-status'].textContent;};
   // Both folders are opened and closed from the File menu.
