@@ -192,16 +192,17 @@ class Cells:
             into[cell] = into.get(cell, 0.) + (-scale if turned else scale) / len(contexts)
         return into
 
-    def judged(self, tactics, contexts):
+    def judged(self, tactics, contexts, by_points=True):
         """What these tactics are judged by: ({tactic: value}, spread(a, b) of the difference, whether it is points).
 
-        Estimated points when every tactic has enough matches in these contexts, otherwise net xG. All tactics get the
-        weights of the two with the most matches, so that the differences add up whichever two are compared.
+        Estimated points when every tactic has enough matches in these contexts, otherwise net xG, as always without
+        ``by_points``. All tactics get the weights of the two with the most matches, so that the differences add up
+        whichever two are compared.
         """
         counts = [[len(self.matches[self.net[tactic][context][0]]) for context in contexts] for tactic in tactics]
         enough = min(map(min, counts)) > 1
         sizes = [math.fsum(1 / count for count in row) / len(contexts) ** 2 for row in counts] if enough else []
-        if not enough or max(sizes) * points.LEAST > 1 + 1e-9:
+        if not by_points or not enough or max(sizes) * points.LEAST > 1 + 1e-9:
             return ({tactic: self.value(tactic, contexts) for tactic in tactics},
                     lambda a, b: self.spread(self.weights(b, contexts, -1., self.weights(a, contexts))), False)
         weight = tuple(points.weights(sum(sorted(sizes)[:2])))
@@ -434,8 +435,9 @@ def split(settings, runs, table, quality=None):
     """What ``table`` shows, from its matches at one team quality only; None is all of them.
 
     The leader stays that of all matches; the ranges to it have the strictest limit of its verdict. Points are
-    estimated from these matches alone, and only if there are enough of them. ``runs`` gives the matches; it is only
-    called when the figures of the table are not at hand, as after a restart.
+    estimated from these matches alone, and only if there are enough of them and ``table`` is judged by points: tables
+    from before version 19 are not. ``runs`` gives the matches; it is only called when the figures of the table are not
+    at hand, as after a restart.
     """
     shown = [index for index, row in enumerate(settings['contexts']) if quality in (None, row.get('matchup'))]
     if not shown:
@@ -449,7 +451,7 @@ def split(settings, runs, table, quality=None):
     part = dict(matches=table['matches'], columns=list(COLUMNS), leader=leader,
                 tactics=[dict(figures=cells.figures(tactic, shown)) for tactic in tactics])
     if leader is not None:
-        judged = cells.judged(tactics, shown)
+        judged = cells.judged(tactics, shown, by_points=all('estimate' in row for row in table['tactics']))
         _estimates(part, judged, leader)
         part.update(_differences(judged, leader, [_strictest(_sure(settings['plan']['rounds'], table['round']), plan.tactics)] * plan.tactics))
     part['groups'] = _groups(settings, cells, set(shown))

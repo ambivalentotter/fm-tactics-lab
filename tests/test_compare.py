@@ -176,6 +176,16 @@ class Plan(unittest.TestCase):
         self.assertNotIn(None, estimates(table))
         self.assertEqual(estimates(compare.split(made, lambda: runs, table, 'underdog')), [None] * 3)
 
+    def test_a_part_of_a_table_judged_by_net_xg_is_judged_by_it_too(self):
+        made = settings(3, 4, each=25)
+        runs, table = play(made, lambda *_: 0)
+        for row in table['tactics']:
+            del row['estimate']    # as finished before version 19
+        part = compare.split(made, lambda: runs, table, None, 'H')
+        self.assertEqual(estimates(part), [None] * 3)
+        # The range of a difference is that of net xG: with separate matches the variances add up.
+        self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
+
     def test_a_match_without_shots_is_left_out_of_the_estimated_points(self):
         made = settings(3, 4, each=25)
         runs, table = play(made, lambda *_: 0)

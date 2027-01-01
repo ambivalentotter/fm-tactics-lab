@@ -168,6 +168,7 @@
 .ab-verdict{margin-inline-start:auto;font-size:13px}
 .ab-verdict.up,.ab-delta.up{color:#7ee2a8}
 .ab-verdict.down,.ab-delta.down{color:#ff9d9d}
+.ab-playing .ab-delta{color:inherit}
 .ab-table{font-variant-numeric:tabular-nums}
 .ab-table th,.ab-table td{padding:8px 7px;text-align:right;white-space:nowrap}
 .ab-table th:first-child,.ab-table tr>th[rowspan]{text-align:left;padding-inline-start:16px}

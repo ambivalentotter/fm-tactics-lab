@@ -58,6 +58,20 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
   assert.match(html,/data-lab-limits-on hidden/);
  }
  assert.deepEqual(names(off.report(automatic)),['Real','Many','Few','Weak','Out']);
+ // Manual match counts: retested options first, the most estimated points at the top. The win rate is a heading to sort by,
+ // and the order of experiments judged by the xG difference.
+ const counted=structuredClone(manual);
+ [[.6,.02],[.5,.2],[.3,.1],[.9,.3]].forEach(([win_rate,estimated_delta],index)=>{
+  const row=counted.tactical_report[index],part=index<2?'validation':'exploration';
+  row[part]={...row.exploration,...row[part],pairs:16,win_rate,estimated_delta,estimated_p:.2,xg_delta:.1,points:1,win_delta:0};
+ });
+ assert.deepEqual(names(off.report(counted)),['Real','Many','Out','Few']);
+ counted.tactical_screen={...counted.tactical_screen,measure:'points'};
+ assert.deepEqual(names(off.report(counted)),['Many','Real','Out','Few']);
+ off.call('tacticalSort={key:"validation.win_rate",direction:-1}');
+ assert.deepEqual(names(off.report(counted)).slice(0,2),['Real','Many']);
+ assert.match(off.report(counted),/aria-sort="descending"><button[^>]*data-tactical-sort="validation\.win_rate"/);
+ off.call('tacticalSort=null');
 
  // Limits: three states, and only the one that is certain is faded and goes to the end. No order by score appears with them.
  const limited=await page({limits:{yellow:1.7,conceded:1.3}});
@@ -112,6 +126,23 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
  assert.deepEqual(names(weighted.report(manual)),['Many','Real','Few','Out']);
  weighted.call('tacticalSort={key:"score",direction:-1}');
  assert.match(only(weighted.report(automatic),'Out'),/<td class="lab-score">—<small>没有复测数据<\/small><\/td>/);
+ // Estimated points already contain the xG: the presets leave it out there, and the score is the same whatever the xG.
+ for(const [preset,conceded,yellow] of [['balanced',.25,.25],['defensive',.6,.2]]){
+  const view=await page({preset}),older=structuredClone(automatic),points=structuredClone(automatic);points.tactical_screen.measure='points';
+  for(const option of points.tactical_report.options)if(option.retest)Object.assign(option.retest,{xg:9,delta:.3});
+  const score=job=>/<td class="lab-score">([^<]*)</.exec(only(view.report(job),'Many'))[1],weight=job=>/value="([^"]*)" data-weight="xg"/.exec(view.report(job))[1];
+  const rest=-yellow*1.1-conceded*(1.1-1.2),xg=preset==='balanced'?.35:.25,signed=value=>(value>0?'+':'')+value.toFixed(2);
+  assert.deepEqual([score(points),weight(points)],[signed(.3+rest),'0']);
+  assert.deepEqual([score(older),weight(older)],[signed(.5+xg*.3+rest),String(xg)]);
+  assert.match(english(view.report(points)),/Estimated points already contain the effect of the xG difference, draws and goals conceded\./);
+  // The user's own weights count as they are.
+  const own=await page({preset:'custom',weights:{points:1,xg:1}});
+  assert.match(only(own.report(points),'Many'),/<td class="lab-score">\+9\.30</);
+  // Chosen on the page, and kept by name.
+  const box=panel(view);view.context.selectedJob=points;
+  box.preset.value=preset;box.change(box.preset);
+  assert.equal(Number(box.weight('xg').value),0);assert.equal(JSON.parse(view.stored.get('fm27-lab-limits')).preset,preset);
+ }
  // Weights on xG alone: options that were only screened have a score too, but after the retested ones.
  const xg=await page({preset:'custom',weights:{xg:1}});
  assert.deepEqual(names(xg.report(automatic)),['Real','Many','Few','Out','Weak']);
@@ -190,6 +221,13 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
   let replaced;shown={replaceWith:other=>replaced=other};table={scrollLeft:0};
   view.call('bind()');
   assert.equal(replaced,first);assert.equal(field.focused,1);assert.equal(table.scrollLeft,120);
+  // An experiment judged by points has a panel of its own.
+  {
+   const points={...automatic,tactical_screen:{...automatic.tactical_screen,measure:'points'}};
+   replaced=null;shown={replaceWith:kept=>replaced=kept};view.context.selectedJob=points;view.call('bind()');assert.equal(replaced,null);
+   shown={replaceWith:kept=>replaced=kept};view.call('bind()');assert.notEqual(replaced,null);assert.notEqual(replaced,first);
+   view.context.selectedJob=automatic;shown=first;view.call('bind()');shown={replaceWith(){}};
+  }
   // Another experiment's table starts at its left edge.
   view.context.selectedJob=manual;view.call('resultsView()');table={scrollLeft:0};view.call('bind()');assert.equal(table.scrollLeft,0);
   // The keyboard is not taken from elsewhere.

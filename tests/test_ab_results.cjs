@@ -55,7 +55,7 @@ assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]
 near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,1.984,1.962]);
 // The verdict: the estimated points gap of the server, or net xG where there is none.
 {
- const verdict=(points_gap,range,n=100,venues='HA',status='complete')=>{const [tone,html]=c.abVerdict({points_gap,status},{range,n},[...venues].map(venue=>({venue})));return [tone,html.replace(/<[^>]*>/g,'')].join('|');};
+ const verdict=(points_gap,range,n=100,venues='HA',status='complete')=>{const [tone,html]=c.abVerdict({points_gap,status},{range,n,xgd:range&&(range[0]+range[1])/2},[...venues].map(venue=>({venue})));return [tone,html.replace(/<[^>]*>/g,'')].join('|');};
  assert.equal(verdict([.12,.03,.21],[-.3,-.1]),'up|估计积分：B 更好 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
  assert.equal(verdict([-.12,-.21,-.03],null,200,'HH'),'down|估计积分：B 更差 每个主场约 -0.12（95% 区间 -0.21 ～ -0.03）');
  assert.equal(verdict([.12,-.03,.27],[.1,.3]),'|估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
@@ -66,7 +66,13 @@ near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,
  assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
  assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差 按净 xG 判断：此实验早于版本 19');
  assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间 按净 xG 判断：此实验早于版本 19');
- assert.equal(verdict(undefined,[-.3,-.1],60,'HA','running'),'down|净 xG：B 更差');
+ // The same by net xG, below 100 matches as well.
+ for(const status of ['queued','running','paused'])assert.equal(verdict(null,[.1,.3],60,'HA',status),'|目前净 xG，B − A： 每场约 +0.20（95% 区间 +0.10 ～ +0.30） 估计积分需要每套至少 100 场');
+ assert.equal(verdict(undefined,[-.3,-.1],60,'HA','running'),'|目前净 xG，B − A： 每场约 -0.20（95% 区间 -0.30 ～ -0.10）');
+ assert.equal(verdict(null,null,1,'HA','running'),'|比赛太少，还不能给出 95% 区间 估计积分需要每套至少 100 场');
+ // Nor are the figures of the tables coloured by then.
+ assert.match(c.abReport({...job,status:'running'}),/<section class="card ab-report ab-playing">/);assert.doesNotMatch(c.abReport({...job,status:'complete'}),/ab-playing/);
+ assert.match(read('save-mode.css'),/\.ab-delta\.down\{[^}]*\}\s*\.ab-playing \.ab-delta\{color:inherit\}/);
  const shown=c.abReport({...job,points_gap:[.12,.03,.21]});
  assert.match(shown,/ab-verdict up" role="status"><span>估计积分：B 更好/);assert.match(shown,/场均实得积分/);assert.doesNotMatch(shown,/>积分</);
 }
