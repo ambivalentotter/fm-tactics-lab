@@ -120,5 +120,30 @@ b.plays=false;assert.equal(says(4,11),'button');assert.match(b.boardNote(),/note
 // The Lab page has its own ways to the list.
 Object.assign(b,{view:'lab',labKind:'role'});says(4,11);assert.equal(button.hidden,true);
 b.saveMode='save';b.view='tactics';assert.equal(says(4,11),'button');assert.equal(button.hidden,false);assert.match(b.boardNote(),/note/);
+// Dragging from a selected row moves the selection, from another row it selects, and a plain click picks the one row.
+{
+ const on={},classes=()=>({add(){},remove(){}}),rows=[...'ABCD'].map((id,i)=>({id,below:i>1}));
+ const element=(id,i)=>({dataset:{tacticRow:id},classList:classes(),focus(){},closest:selector=>selector==='[data-tactic-row]'?elements[i]:null,
+  getBoundingClientRect:()=>({top:i*10+(i>1?10:0),bottom:i*10+10+(i>1?10:0)})});
+ const elements=rows.map((row,i)=>element(row.id,i));
+ const list={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:100}),querySelectorAll:selector=>selector.includes('above')?elements.slice(0,2):selector.includes('below')?elements.slice(2):elements};
+ const line={classList:classes(),getBoundingClientRect:()=>({top:20,bottom:30})};
+ const dialog={classList:classes(),append(){},setPointerCapture(){},querySelectorAll:()=>[],addEventListener:(name,run)=>{on[name]=run;},getBoundingClientRect:()=>({left:0,top:0}),
+  querySelector:selector=>selector==='[data-tactic-rows]'?list:selector==='.tactic-line'?line:selector==='.tactic-columns'?{offsetHeight:0}:null};
+ const d={tacticRows:rows,tacticListView:{selected:new Set(['A','B']),anchor:'A',focus:'A'},moves:[],cancelAnimationFrame(){},requestAnimationFrame:()=>1,drawTacticList(){},focusTactic(){},
+  document:{createElement:()=>({style:{},remove(){}})},tacticsShown:()=>rows,moveChosen:(below,before)=>d.moves.push([d.chosen(),below,before?.id??null])};
+ vm.createContext(d);
+ vm.runInContext(source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'))
+  +source.slice(source.indexOf('function tacticListDrag'),source.indexOf('// The list stands above the bar'))+';this.start=tacticListDrag;this.chosen=()=>chosenTactics().map(row=>row.id).join("");',d);
+ d.start(dialog);
+ const pull=(from,y,keys={})=>{
+  const event={button:0,pointerId:1,clientX:5,target:elements[from],timeStamp:from*1000,preventDefault(){},...keys};
+  on.pointerdown({...event,clientY:99});if(y!==null)on.pointermove({...event,clientY:y});on.pointerup(event);
+ };
+ pull(0,42);assert.deepEqual(d.moves,[['AB',true,'D']]);
+ pull(0,null);assert.equal(d.chosen(),'A');assert.equal(d.moves.length,1);
+ pull(2,45);assert.equal(d.chosen(),'CD');assert.equal(d.moves.length,1,'a row that was not selected starts a selection');
+ pull(2,1);assert.deepEqual(d.moves[1],['CD',false,'A']);
+}
 console.log('Tactic list verified');
 })().catch(error=>{console.error(error);process.exit(1);});

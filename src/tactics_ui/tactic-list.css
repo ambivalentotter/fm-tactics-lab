@@ -14,7 +14,7 @@
 .save-dialog .tactic-box{align-self:stretch}
 .tactic-rows input[type=checkbox]{margin:0;accent-color:var(--accent)}
 .tactic-row{min-height:28px;border-block:2px solid transparent;font-size:13px;cursor:default;user-select:none;touch-action:none}
-.tactic-row:hover{background:#ffffff0a}.tactic-row[aria-selected=true]{background:#8e39f547}.tactic-row:focus-visible{outline:2px solid #b57cff;outline-offset:-2px}
+.tactic-row:hover{background:#ffffff0a}.tactic-row[aria-selected=true]{background:#8e39f547;cursor:grab}.tactic-row:focus-visible{outline:2px solid #b57cff;outline-offset:-2px}
 .tactic-row{scroll-margin:42px 0 12px}
 .tactic-row.resting :is(.tactic-title,.tactic-shape,.tactic-mentality){opacity:.5}
 .tactic-grip{color:var(--muted);font-style:normal;cursor:grab}.tactic-title{display:flex;align-items:baseline;gap:8px;min-width:0}
