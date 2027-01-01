@@ -351,8 +351,9 @@ def size(settings, matches):
 
 
 def _rounds(settings, found):
-    """Replays the finished rounds. Returns (matches each tactic needs per cell, state)."""
-    plan, count = settings['plan'], len(settings['tactics'])
+    """Replays the finished rounds. Returns (matches each tactic needs per cell, state, {tactic that left early: the
+    one-sided chance it was tested with})."""
+    plan, count, limits = settings['plan'], len(settings['tactics']), {}
     each, out, number, waiting = [plan['each']] * count, {}, 1, False
 
     def full(need):
@@ -371,8 +372,9 @@ def _rounds(settings, found):
                 waiting = True
                 break
             cells, still = Cells(settings, found, layout(settings).targets(each)), [tactic for tactic in range(count) if tactic not in out]
-            _, behind, _ = _behind(cells.judged(still, range(len(settings['contexts']))), still, _sure(plan['rounds'], number))
+            _, behind, chances = _behind(cells.judged(still, range(len(settings['contexts']))), still, _sure(plan['rounds'], number))
             out.update({tactic: (number, each[tactic]) for tactic in behind})
+            limits.update({tactic: chances[tactic] for tactic in behind})
             if len(out) == count - 1:
                 break
         else:
@@ -388,13 +390,13 @@ def _rounds(settings, found):
         each = [value + more['each'] if tactic in more['tactics'] else value for tactic, value in enumerate(each)]
         number = plan['rounds'] + part
     return each, dict(round=number, rounds=plan['rounds'] + len(settings.get('more', [])),
-                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)])
+                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)]), limits
 
 
 def evaluate(settings, runs):
     """The results so far and the matches still to play, as [(label, seed)]."""
     found = split_runs(settings, runs)
-    each, state = _rounds(settings, found)
+    each, state, limits = _rounds(settings, found)
     targets, plan = layout(settings).targets(each), layout(settings)
     # Match by match through all cells, so that a stop at any time leaves them equally filled.
     needs = [(label(settings, cell), seed(settings, cell, number))
@@ -417,11 +419,10 @@ def evaluate(settings, runs):
         sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere)
         leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure)
         # The ranges of the differences to the leader use the limits of the verdict, so the two agree. A tactic
-        # that left early is not tested again; its range gets the strictest limit.
-        strictest = _strictest(sure, plan.tactics)
+        # that left early is not tested again; its range keeps the limit it was tested with.
         _estimates(table, judged, leader)
         table.update(leader=leader, behind=sorted(behind | left),
-                     **_differences(judged, leader, {tactic: chances.get(tactic, strictest) for tactic in tactics}))
+                     **_differences(judged, leader, {**limits, **chances}))
     table['groups'] = _groups(settings, cells, everywhere)
     return table
 

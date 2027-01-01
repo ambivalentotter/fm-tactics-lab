@@ -263,6 +263,15 @@ class Plan(unittest.TestCase):
         _, table = play(made, lambda tactic, context: -3. * (tactic > 0))
         self.assertEqual((table['stage'], table['matches']), ('done', 5 * 6 * 20))
 
+    def test_the_range_of_a_tactic_that_left_early_agrees_with_it_being_behind(self):
+        # All others leave after the first round, some of them only just: nothing is played after that.
+        _, table = play(settings(8, 3, False, 80, True), lambda tactic, context: -.75 * (tactic > 0))
+        self.assertEqual(table['dropped'], [None] + [1] * 7)
+        ahead = [-estimates(table)[tactic] / table['pairs'][tactic][0][0] ** .5 for tactic in range(1, 8)]
+        self.assertLess(min(ahead), max(table['critical'][1:]))
+        for one, critical in zip(ahead, table['critical'][1:]):
+            self.assertGreater(one, critical)
+
     def test_dropping_waits_for_100_matches_per_tactic(self):
         # Six contexts: 17 matches in each are the first with 100 per tactic.
         for each, looks in ((80, [20, 40]), (40, [17, 20]), (34, [17]), (33, [])):
