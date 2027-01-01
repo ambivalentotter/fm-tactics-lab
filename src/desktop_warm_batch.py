@@ -20,6 +20,7 @@ from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_event_telemetry
 import fm27_player_state
+import desktop_match_files as match_files
 from desktop_storage import require_space, write_json_atomic as save
 from desktop_execution import verify_execution_player, execution_receipts
 
@@ -28,8 +29,11 @@ def sha(path):
     with Path(path).open('rb')as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def read_rows(path,live=False):
-    lines=path.read_text(encoding='utf8').splitlines(keepends=True)
+def read_rows(path,live=False):return parse_rows(path.read_text(encoding='utf8'),live)
+
+
+def parse_rows(text,live=False):
+    lines=text.splitlines(keepends=True)
     rows=[]
     i=0
     n=len(lines)
@@ -112,13 +116,13 @@ def match_importance_receipt(rows, scenario):
 
 
 def inspect_saved_run(directory,run,scenario=None):
-    log=directory/run['log']
-    if not run.get('startup_receipt'):return inspect_log(log)
+    log=directory/run['log'];text=match_files.read_text(directory,run['log'])
+    if not run.get('startup_receipt'):return inspect_log(log,rows=[json.loads(line)for line in text.splitlines()if line])
     path=(directory/run['startup_receipt']).resolve()
     if directory.resolve()not in path.parents or sha(path)!=run['startup_receipt_sha256']:
         raise ValueError('复用宿主启动回执已改变，无法接续此实验')
     receipt=json.loads(path.read_text(encoding='utf8'))
-    rows=merged_rows(receipt,read_rows(log))
+    rows=merged_rows(receipt,parse_rows(text))
     if scenario is not None:
         execution_receipts(rows,scenario)
         match_importance_receipt(rows, scenario)
@@ -270,12 +274,12 @@ class EngineSessions:
 
     def manifest_fields(self,task):
         path=Path(task['path'])
-        if path.exists():
+        if match_files.exists(path.parent,path.name):
             # Only an explicitly resumed batch can reach an existing
             # path. Keep cancelled/failed attempts and their seeds.
             for attempt in range(1,10000):
                 other=path.with_name(path.stem+f'.resume{attempt}'+path.suffix)
-                if not other.exists()and not Path(str(other)+'.worker_done').exists():break
+                if not match_files.exists(path.parent,other.name)and not match_files.exists(path.parent,other.name+'.worker_done'):break
             else:raise ValueError('过多已有尝试记录，须检查现场')
             task['path']=other
         path=Path(task['path']);path.parent.mkdir(parents=True,exist_ok=True)
@@ -592,14 +596,15 @@ class DesktopWarmRunner(BatchRunner):
         finished={}
         for task in tasks:
             path=Path(task['path'])
-            if Path(str(path)+'.worker_done').is_file()and path.is_file():finished[str(path.resolve())]=task
+            if match_files.exists(path.parent,path.name+'.worker_done')and match_files.exists(path.parent,path.name):finished[str(path.resolve())]=task
         if not finished:return tasks
         for task in finished.values():prepare(task)
         adopted=set()
-        for manifest in sorted((Path(tasks[0]['path']).parent/'worker_sessions').glob('*/manifest.txt')):
-            startup=manifest.with_name('startup_receipt.json')
+        root=Path(tasks[0]['path']).parent
+        for manifest in match_files.manifests(root):
+            startup=(root/manifest).with_name('startup_receipt.json')
             try:
-                fields=manifest.read_text(encoding='utf8').splitlines()
+                fields=match_files.read_text(root,manifest).splitlines()
                 if fields[0]!='FM27DW2'or not startup.is_file():continue
                 receipt=json.loads(startup.read_text(encoding='utf8'))
                 if receipt['host_sha256']!=self.host_sha256 or receipt['dll_sha256']!=os.environ.get('FM27_EXPECTED_DLL_SHA256',receipt['dll_sha256']):continue
@@ -614,9 +619,10 @@ class DesktopWarmRunner(BatchRunner):
                 if fixture!=str(Path(task.get('fixture')or self.root/'fm27_native/fixtures/match.pkm').resolve())and not self.same_fixture(fixture,task):continue
                 path=Path(output);now=time.perf_counter()
                 try:
-                    ack=read_marker(Path(output+'.worker_done'))
+                    marker=Path(output+'.worker_done')
+                    ack=read_marker(marker)if marker.is_file()else json.loads(match_files.read_text(root,marker.name))
                     if not(ack['released']and ack['exit_code']==0 and ack['index']==index+1 and ack['pid']==receipt['worker_pid']):continue
-                    run=self.postprocess(task,read_rows(path),receipt,path,ack,now,now)
+                    run=self.postprocess(task,parse_rows(match_files.read_text(root,path.name)),receipt,path,ack,now,now)
                 except (OSError,ValueError,KeyError,StopIteration,TypeError):continue
                 run.update(elapsed_scope='recovered_from_disk',recovered_from_disk=True)
                 on_result(run);adopted.add(output);on_progress([])

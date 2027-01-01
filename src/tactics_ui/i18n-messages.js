@@ -1176,5 +1176,17 @@ window.FM27EnglishMessages = {
  "结果页显示胜率、xG 及球员和位置分布。点击场次查看射手、助攻和红黄牌。": "The results page shows win rate, xG and the figures by player and position. Click a match for its scorers, assists and cards.",
  "导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。": "Importing an FMF changes the tactic and keeps your players, set pieces and takers. Exporting one saves the team's formations in both phases, roles, instructions and mentality, without set pieces or player attributes. JSON saves the full setup.",
  "定位球页可导入、导出套路 FMF，也可单独测试。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或加入对手战术组合。": "The set pieces page imports and exports routines as FMF files and can test them on their own. The Save tactics page reads a save and exports the preferred and second-choice presets of opponents in any loaded league, or adds them to the opponent mix.",
- "使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。": "Uses the original FM27 engine installed on this PC and runs it in the background. The app closes when all its pages are closed, or from the system tray. Results are saved on this PC."
+ "使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。": "Uses the original FM27 engine installed on this PC and runs it in the background. The app closes when all its pages are closed, or from the system tray. Results are saved on this PC.",
+ "压缩已完成实验的比赛日志": "Compress the match logs of finished experiments",
+ "停止": "Stop",
+ "日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。": "The logs keep every byte and can still be downloaded and checked. New experiments are compressed automatically. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them.",
+ "{} 个文件或实验未能压缩，已保持原样，原因见启动日志": "{} files or experiments could not be compressed and were left as they are. The startup log says why",
+ "等待比赛结束后继续压缩": "Compression continues when the matches have finished",
+ "正在压缩：已处理 {} / {} 个实验，节省 {} MB": "Compressing: {} of {} experiments done, {} MB saved",
+ "已压缩 {} 个文件，节省 {} MB": "{} files compressed, {} MB saved",
+ "没有压缩任何文件": "No files were compressed",
+ "保存的比赛输入已损坏，此实验不能继续；已保存的结果仍可查看": "The saved match input is damaged, so this experiment cannot be continued. The saved results can still be viewed",
+ "没有需要压缩的日志": "There are no logs to compress",
+ "无法读取比赛日志。{}": "The match log could not be read. {}",
+ "{}场已完成比赛的日志已损坏，无法核对：{}。已保存的结果保持不变，仍可查看；此实验不能继续。": "The logs of {} finished matches are damaged and cannot be checked: {}. The saved results are unchanged and can still be viewed, but this experiment cannot be continued."
 };

@@ -30,6 +30,17 @@ os.environ.setdefault('FM27_UI_LANGUAGE', 'en')
 import fm27_tactics_server as app
 
 
+def stop_packing():
+    """Ends the thread that packs match logs, before a test deletes its folder."""
+    with app.PACKING.turn:
+        app.PACKING.playing = None
+        app.PACKING.folders.clear()
+        thread = app.PACKING.thread
+        app.PACKING.turn.notify_all()
+    if thread:
+        thread.join()
+
+
 def scenario(name='Mine', mentality=None, **changes):
     value = copy.deepcopy(app.DEFAULT)
     value['teams'][0]['tactic_name'] = name
