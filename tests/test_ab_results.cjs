@@ -6,7 +6,7 @@ const select=(options,value,attributes)=>`<select ${attributes}>${options.map(o=
 const c=vm.createContext({select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
- +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality',c);
+ +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality;globalThis.abFilters=abFilters',c);
 const near=(got,want)=>{assert.equal(got.length,want.length);got.forEach((value,index)=>assert.ok(Math.abs(value-want[index])<.0006,`${got} v ${want}`));};
 // Opponent 0: B minus A in net xG is .2 .4 .6 .0; opponent 1: -.5 -.5 -.3 -.3.
 const deltas=[[.2,.4,.6,0],[-.5,-.5,-.3,-.3]],runs=[];
@@ -120,12 +120,13 @@ const report=c.abReport(three);
 for(const text of ['劣势','势均力敌','优势','合计','+0.35','+1.20','-0.05','+0.50'])assert.ok(report.includes(text),text);
 assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,2);
 assert.doesNotMatch(report,/NaN|undefined|null/);
-// More statistics stays one narrow table: a team quality is chosen, not listed beside the others.
+// More statistics stays one narrow table: a team quality is chosen, not listed beside the others. Two tactics have one filter for all tables.
 const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
 assert.deepEqual(xg(),['2.00','2.50','+0.50','1.00','1.00','0.00']);
-c.statQuality.set('q','even');assert.deepEqual(xg(),['2.00','3.20','+1.20','1.00','1.00','0.00']);
-assert.match(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics(job),/data-stat-quality/);
+c.abFilters.set('q',{quality:'even',venue:''});assert.deepEqual(xg(),['2.00','3.20','+1.20','1.00','1.00','0.00']);
+assert.doesNotMatch(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics({...job,mode:'single'}),/data-stat-quality/);
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
+assert.match(c.matchStatistics(one),/data-stat-quality/);
 assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
 assert.equal(c.qualityReport(one).match(/<tr>/g).length,5);assert.doesNotMatch(c.qualityReport(one),/NaN|undefined|null/);
 assert.match(c.qualityReport(one),/场均积分/);

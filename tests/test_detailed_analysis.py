@@ -273,6 +273,19 @@ class SavedExperimentTests(HistoryCase or unittest.TestCase):
             self.analysis()
         self.assertEqual(len(calls), 2)
 
+    def test_only_the_matches_at_one_team_quality_or_venue(self):
+        folder, job = self.save()
+        runs, schedule = self.matches(folder), {}
+        for number, run in enumerate(runs):
+            run['variant'] = f'B_{number}'
+            schedule[run['variant']] = {'group': 'B', 'tested_side': 0, 'venue': 'HAH'[number], 'matchup': ('even', 'even', 'underdog')[number]}
+            (folder / f'B_{number}.json').write_bytes((folder / 'B.json').read_bytes())
+        app.JOBS['one'] = {**job, 'runs': runs, 'schedule': schedule, '_dir': folder}
+        for query, count in (('', 3), ('?venue=H', 2), ('?quality=even', 2), ('?quality=even&venue=A', 1)):
+            group = self.get('/api/jobs/one/analytics' + query)['groups']['B']
+            self.assertEqual((group['matches'], group['bands']['matches'], group['players'][0]['matches']), (count,) * 3, query)
+        self.assertEqual(self.get('/api/jobs/one/analytics?quality=underdog&venue=A')['groups'], {})
+
     def test_opening_an_experiment_does_not_analyse_it(self):
         self.save()
         self.start()

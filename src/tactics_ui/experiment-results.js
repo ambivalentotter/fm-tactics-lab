@@ -172,9 +172,28 @@ function abOpponents(matches){
  }
  return [...groups].map(([key,part])=>({key,name:part[0].opponent,share:part[0].share,part,...abRow(part)}));
 }
+// What the filter above the tables of two tactics leaves, per experiment; everything until something is chosen.
+const abFilters=new Map();
+const abFilter=job=>isComparison(job)&&abFilters.get(job.id)||splitAll();
+function abFiltered(job,matches){
+ const {quality,venue}=abFilter(job);
+ if(!quality&&!venue)return matches;
+ const part=matches.filter(match=>(!quality||match.quality===quality)&&(!venue||match.venue===venue));
+ return quality?part.map(match=>({...match,qualities:1})):part;
+}
+// The venues of the experiment, home first, also before the first match at one of them has ended.
+const abVenues=job=>{const planned=Object.values(job.schedule||{}).map(game=>game.venue);return ['H','A'].filter(venue=>planned.includes(venue));};
+function abVenueRows(job,matches){
+ const venues=abVenues(job),only=abFilter(job).venue;
+ return venues.length<2?[]:venues.filter(venue=>!only||venue===only).map(venue=>{
+  const part=matches.filter(match=>match.venue===venue);
+  return {key:'venue-'+venue,venue,part,...abRow(part)};
+ });
+}
 // One row per team quality, when more than one was played.
 function abQualityRows(job,matches){
- return (job.run_conditions?.matchups||[]).map(quality=>{
+ const only=abFilter(job).quality;
+ return (job.run_conditions?.matchups||[]).filter(({id})=>!only||id===only).map(quality=>{
   const part=matches.filter(match=>match.quality===quality.id).map(match=>({...match,qualities:1}));
   return {key:'quality-'+quality.id,quality,part,...abRow(part)};
  });
@@ -188,6 +207,16 @@ const abSigned=value=>value==null?'—':(value>=.005?'+':'')+abNumber(value);
 const abWhole=value=>value==null?'—':(value>0?'+':'')+value;
 const abBounds=range=>range?`${abSigned(range[0])} ～ ${abSigned(range[1])}`:'—';
 const abTone=range=>!range?'':range[0]>0?'up':range[1]<0?'down':'';
+// The filter above the tables of a result: its team quality and venue, each only where the run played more than one.
+// ``chosen`` is {quality, venue}, '' for all of them. What the tables show under a filter is up to the result.
+const splitAll=()=>({quality:'',venue:''});
+const splitVenues={H:'在主场',A:'在客场'};
+// A filter as the server reads it; empty when it leaves everything.
+const splitQuery=filter=>Object.entries(filter).filter(([,value])=>value).map(([name,value])=>`${name}=${encodeURIComponent(value)}`).join('&');
+function splitFilter(qualities,venues,chosen){
+ const menu=(key,title,all,ids,name)=>ids.length<2?'':`<label>${title} ${select([{id:'',label:all},...ids.map(id=>({id,label:name(id)}))],chosen[key],`data-split="${key}"`)}</label>`;
+ return menu('quality','球队实力','全部',qualities,id=>labMatchupNames[id])+menu('venue','场地','主场和客场',venues,id=>splitVenues[id]);
+}
 function abVerdict({range}){
  if(!range)return '比赛太少，还不能给出 95% 区间';
  if(range[0]>0)return '净 xG：B 更好';
@@ -216,7 +245,7 @@ function abBreakdown(matches,rows,title,name,sortable,unfold){
   return `<tr><th scope="row">${lines?`<button type="button" class="ab-toggle" data-ab-open="${esc(row.key)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i>${label}</button>`:label}</th>${cells(row)}</tr>`
    +(open?lines(row).map(([label,part])=>`<tr class="ab-sub"><th scope="row">${label}</th>${cells(part)}</tr>`).join(''):'');
  };
- const total={key:sortable?'total':'quality-total',part:matches,...abRow(matches)};
+ const total={key:'total',part:matches,...abRow(matches)};
  return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="4" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">A</th><th colspan="${abColumns.length}" class="ab-first">B</th></tr>
   <tr>${header('d.points','积分',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${header('d.xgd','净 xG',`title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
   <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row),row.part.length?unfold:null)).join('')}</tbody>${rows.length>1?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
@@ -224,7 +253,7 @@ function abBreakdown(matches,rows,title,name,sortable,unfold){
 const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('当前对手'))}</span>${row.share==null?'':` <small>${pct(row.share)}</small>`}`;
 // An opponent unfolds to its result at each team quality, when more than one was played.
 function abOpponentTable(job,matches){
- const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
+ const lines=job.run_conditions?.matchups?.length>1&&!abFilter(job).quality?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
  return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
 }
 // One tactic per line: points and xG difference with their ranges first, then what they are made of.
@@ -239,19 +268,22 @@ function qualityReport(job){
   +(opponents.length>1?table('各对手战术的结果','对手战术',opponents,abOpponentName):'');
 }
 function abReport(job){
- const {matches,stage}=abMatches(job);
- if(!matches.length)return '';
- const total=abRow(matches),d=total.d,qualities=abQualityRows(job,matches);
+ const {matches:all,stage}=abMatches(job);
+ if(!all.length)return '';
+ // The verdict rests on all matches, the tables on those the filter leaves.
+ const verdict=abDifference(all),matches=abFiltered(job,all),total=abRow(matches),d=total.d;
+ const qualities=abQualityRows(job,matches),venues=abVenueRows(job,matches),opponents=new Set(all.map(match=>match.key)).size>1;
+ const filter=splitFilter((job.run_conditions?.matchups||[]).map(({id})=>id),abVenues(job),abFilter(job));
  // A team quality unfolds to its result against each opponent, sorted like the opponent table.
- const against=new Set(matches.map(match=>match.key)).size>1
-  ?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
- const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
+ const against=opponents?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
+ const tables=(qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'')
+  +(venues.length?abBreakdown(matches,venues,'主客场',row=>splitVenues[row.venue],false,null):'');
  const name=group=>job.tactic_snapshots?.[group]?.name;
  const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
- return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
-  <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead(job.setups?'所用方案':'战术')}<tbody>
+ return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(verdict.range)}" role="status">${abVerdict(verdict)}</strong></div>
+  ${filter?`<div class="combined-tools ab-filter">${filter}</div>`:''}  <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead(job.setups?'所用方案':'战术')}<tbody>
   ${row('a',comparedName(job,'A'))}${row('b',comparedName(job,'B'))}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.pointsRange)}">${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>${job.setups?setupReport(job):''}
-  ${tables}${new Set(matches.map(match=>match.key)).size>1?abOpponentTable(job,matches):''}</section>`;
+  ${tables}${opponents?abOpponentTable(job,matches):''}</section>`;
 }
 // Every figure comes from what the engine reports for a team in every mode: score, xG, shots, shots on
 // target, passes, completed passes and possession. Ratios are ratios of totals. A figure is read for one
@@ -280,12 +312,13 @@ function statText(value,kind,signed=false){
  const change=text.replace('%',' pp');
  return Number.parseFloat(text)===0?change.replace('-',''):(value>0?'+':'')+change;
 }
-// The team quality whose figures are shown, per experiment; all of them together until one is chosen.
+// The team quality whose figures are shown, per experiment of one tactic; all of them together until one is chosen.
+// Two tactics have one filter for all their tables (abFilter).
 const statQuality=new Map();
 function matchStatistics(job){
- const played=abMatches(job).matches.filter(match=>match.own&&match.other),compare=isComparison(job);
+ const compare=isComparison(job),played=abFiltered(job,abMatches(job).matches).filter(match=>match.own&&match.other);
  if(!played.length)return '<p class="tiny muted ab-note">没有球队统计</p>';
- const qualities=(job.run_conditions?.matchups||[]).filter(({id})=>played.some(match=>match.quality===id)),chosen=statQuality.get(job.id)||'';
+ const qualities=compare?[]:(job.run_conditions?.matchups||[]).filter(({id})=>played.some(match=>match.quality===id)),chosen=qualities.length&&statQuality.get(job.id)||'';
  const matches=chosen?played.filter(match=>match.quality===chosen):played;
  const teams=[matches,matches.map(statOther)],groups=compare?['A','B']:['B'];
  const first=index=>index?'':' class="ab-first"';
@@ -354,7 +387,7 @@ function experimentOverview(job){
   </div>${snapshots}${controls}`;
  if(!compare)return overview+qualityReport(job)+(job.runs?.length?abDetails('statistics','更多统计',matchStatistics(job)):'');
  const more=job.runs?.length?abDetails('more','更多统计',matchStatistics(job)+(job.tactic_pool?.enabled?poolCard(job.tactic_pool):'')
-  +(job.experiment_type==='save_opponents'?careerVenueSummary(job)+careerOpponentTable(job):'')):'';
+  +(job.experiment_type==='save_opponents'?careerVenueSummary(job)+careerOpponentTable(job,careerOpponentMetrics(job)):'')):'';
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
@@ -424,6 +457,15 @@ document.addEventListener('click',event=>{
  section.outerHTML=abReport(selectedJob);
  scroll().forEach((box,index)=>box.scrollLeft=left[index]);
  $(focus).focus({preventScroll:true});
+});
+document.addEventListener('change',event=>{
+ const menu=event.target;
+ if(!menu.dataset?.split||!menu.closest('.ab-filter'))return;
+ const left=$$('.ab-report .table-scroll').map(box=>box.scrollLeft);
+ abFilters.set(selectedJob.id,{...abFilter(selectedJob),[menu.dataset.split]:menu.value});
+ render(); // also the tables further down
+ $$('.ab-report .table-scroll').forEach((box,index)=>{box.scrollLeft=left[index]??0;});
+ $(`.ab-filter [data-split="${menu.dataset.split}"]`).focus({preventScroll:true});
 });
 document.addEventListener('change',event=>{
  if(!event.target.matches?.('[data-stat-quality]'))return;
