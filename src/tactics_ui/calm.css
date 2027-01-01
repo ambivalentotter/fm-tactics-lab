@@ -124,10 +124,10 @@ footer.runbar { display: block; padding: 9px 16px 11px; }
 .distribution-menus label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 
 /* More statistics: one row per figure, both teams side by side. */
-.stat-compact { max-width: 700px; margin-bottom: 12px; padding: 0 16px; }
+.stat-compact { max-width: 520px; margin-bottom: 12px; padding: 0 16px; }
 .stat-compact .ab-table { width: 100%; }
 .stat-compact .ab-table :is(th, td):not(:first-child) { text-align: right; }
-.stat-compact .ab-table thead th[colspan] { text-align: center; }
+.stat-compact .ab-table .stat-group th { padding-top: 16px; font-weight: 600; color: var(--muted); }
 .stat-quality { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .guide :is(p, li) { color: #cfcad6; }
 #lab-pane .empty h2 { color: var(--text); }
