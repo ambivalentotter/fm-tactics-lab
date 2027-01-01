@@ -179,6 +179,17 @@ class Plan(unittest.TestCase):
         self.assertNotIn(None, estimates(table))
         self.assertEqual(estimates(compare.split(made, lambda: runs, table, None, 'H')), [None] * 3)
 
+    def test_a_match_without_shots_is_left_out_of_the_estimated_points(self):
+        made = settings(3, 4, each=25)
+        runs, table = play(made, lambda *_: 0)
+        broken = copy.deepcopy(runs)
+        for team in broken[0]['statistics']['teams']:
+            del team['shots']
+        found = compare.evaluate(made, broken)
+        self.assertNotIn(None, estimates(found))
+        self.assertNotEqual(estimates(found), estimates(table))
+        self.assertEqual([row['figures'] for row in found['tactics']], [row['figures'] for row in table['tactics']])
+
     def test_a_part_uses_the_matches_of_the_table_it_belongs_to(self):
         """More matches may have ended since the table was made; after a restart they are read again."""
         made = settings(3, 4)

@@ -80,7 +80,7 @@ The results page stays on the experiment you opened while others start, play and
 
 Tick two or more tactics to test in the tactic list and run. Tactics are compared by **estimated points**: how many points per match one tactic brings more than another against the same opponents, with its 95% range. The estimate uses points, goals, xG and shots of the matches played, because points alone are mostly luck. It needs 100 matches per tactic; with fewer, the xG difference decides and the page says so. In a run with home matches only it stands for home matches. **Points won** are the points the matches really brought.
 
-For two tactics the verdict is at the top. Below it are points won and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality, at home and away, and per opponent. Everything else is under **More statistics**, grouped into attack, defence and ball. Three or more tactics are ranked by estimated points, with the 95% range of each difference; more matches can be added for the ones you tick. **Drop weak tactics early** needs at least 200 matches per tactic. A table below gives the xG difference by opponent, by team quality, or at home and away: one column per tested tactic. Click a heading to sort the rows by that tactic's value or by name, click again to reverse the order, and a third time for the original order. **Team quality** and **Venue** above the tables limit them, and the estimated points beside them, to those matches; the verdict above, and which tactics are first or behind, always rest on all matches.
+For two tactics the verdict is at the top. Below it are points won and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality, at home and away, and per opponent. Everything else is under **More statistics**, grouped into attack, defence and ball. Three or more tactics are ranked by estimated points, with the 95% range of each difference; more matches can be added for the ones you tick. **Drop weak tactics early** needs at least 200 matches per tactic. Below the ranking, one table gives every tactic's matches, points won, xG difference, xG and xG against at each team quality, and another the same at home and away; the best value of a column is marked. The last table gives the xG difference by opponent, one column per tested tactic. Click a heading to sort by it, click again to reverse the order, and a third time for the original order. **Team quality** and **Venue** above the tables limit them, and the estimated points beside them, to those matches; the verdict above, and which tactics are first or behind, always rest on all matches.
 
 ### Comparing with a saved setup (A/B)
 
@@ -147,7 +147,7 @@ With a team loaded from a save, "Season" in the save area plays its whole league
 The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-17.exe --season
+.\FM27-Tactics-Lab-v1216-fork-19.exe --season
 ```
 
 It recognises the Premier League and La Liga, writes an HTML report to `seasons` in the data folder, and can be calibrated with saves of an ongoing career. Its labels are in Chinese.
