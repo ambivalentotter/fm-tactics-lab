@@ -61,6 +61,7 @@ class Layout:
                 home = twins.get((tactic, context), (tactic, context))
                 self.played.setdefault(home[0] * self.contexts + home[1], []).append((tactic, context, home != (tactic, context)))
         self.cells = self.tactics * self.contexts
+        self.latest = None, None    # number of matches in the last table and its Cells, for ``split``
         self.cell = {(tactic, context): cell for cell, credits in self.played.items() for tactic, context, _ in credits}
 
     def targets(self, each):
@@ -251,7 +252,7 @@ class Cells:
 
     def figures(self, tactic, contexts):
         """One row of the results, in the order of COLUMNS, or None until every context has a match."""
-        if not self.complete(tactic, contexts):
+        if not contexts or not self.complete(tactic, contexts):
             return None
         total, sums = 0, [0.] * 5
         for context in contexts:
@@ -298,12 +299,24 @@ def _behind(judged, tactics, sure):
     for place, (chance, tactic) in enumerate(sorted(found)):
         if passed:
             left = len(tactics) - place
-            limit = sure / (left * (left - 1))
+            limit = _strictest(sure, left)
             passed = chance < limit
         if passed:
             behind.add(tactic)
         chances[tactic] = limit
     return leader, behind, chances
+
+
+def _strictest(sure, tactics):
+    """The one-sided chance the clearest difference among ``tactics`` is tested with."""
+    return sure / (tactics * (tactics - 1))
+
+
+def _estimates(table, judged, leader):
+    """Adds the estimated points per match of every tactic, against the leader, if they are judged by points."""
+    values, _, by_points = judged
+    for tactic, row in enumerate(table['tactics']) if by_points else ():
+        row['estimate'] = _short(values[tactic] - values[leader])
 
 
 def _differences(judged, leader, chances):
@@ -392,6 +405,7 @@ def evaluate(settings, runs):
     table = dict(stage='done' if last else 'play', matches=played, needs=needs, **state, columns=list(COLUMNS))
     later = 0 if last else max(0, settings['plan']['total'] - played - len(needs)) if state['round'] < settings['plan']['rounds'] else 0
     table['at_most'] = table['projected'] = played + len(needs) + later
+    plan.latest = played, cells
     everywhere, tactics = range(plan.contexts), range(plan.tactics)
     table['tactics'] = [dict(figures=cells.figures(tactic, everywhere), each=each[tactic]) for tactic in tactics]
     ready = [tactic for tactic in tactics if table['tactics'][tactic]['figures']]
@@ -403,15 +417,44 @@ def evaluate(settings, runs):
         leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure)
         # The ranges of the differences to the leader use the limits of the verdict, so the two agree. A tactic
         # that left early is not tested again; its range gets the strictest limit.
-        strictest = sure / (plan.tactics * (plan.tactics - 1))
-        values, _, by_points = judged
-        for tactic in tactics if by_points else ():
-            table['tactics'][tactic]['estimate'] = _short(values[tactic] - values[leader])    # points per match, against the leader
+        strictest = _strictest(sure, plan.tactics)
+        _estimates(table, judged, leader)
         table.update(leader=leader, behind=sorted(behind | left),
                      **_differences(judged, leader, {tactic: chances.get(tactic, strictest) for tactic in tactics}))
-    table['groups'] = {name: [[cells.figures(tactic, members) for members in rows] for tactic in tactics]
-                       for name, rows in groups(settings).items()}
+    table['groups'] = _groups(settings, cells, everywhere)
     return table
+
+
+def _groups(settings, cells, contexts):
+    return {name: [[cells.figures(tactic, [context for context in members if context in contexts]) for members in rows]
+                   for tactic in range(cells.layout.tactics)] for name, rows in groups(settings).items()}
+
+
+def split(settings, runs, table, quality=None, venue=None):
+    """What ``table`` shows, from its matches at one team quality and venue ('H' or 'A') only; None is all of them.
+
+    The leader stays that of all matches; the ranges to it have the strictest limit of its verdict. Points are
+    estimated from these matches alone, and only if there are enough of them. ``runs`` gives the matches; it is only
+    called when the figures of the table are not at hand, as after a restart.
+    """
+    shown = [index for index, row in enumerate(settings['contexts'])
+             if quality in (None, row.get('matchup')) and venue in (None, 'A' if row['reverse'] else 'H')]
+    if not shown:
+        raise ValueError('请选择有效的球队实力和场地')
+    plan = layout(settings)
+    played, cells = plan.latest
+    if played != table['matches']:
+        cells = Cells(settings, split_runs(settings, runs()))
+        plan.latest = table['matches'], cells
+    leader, tactics = table.get('leader'), range(plan.tactics)
+    part = dict(matches=table['matches'], columns=list(COLUMNS), leader=leader,
+                tactics=[dict(figures=cells.figures(tactic, shown)) for tactic in tactics])
+    if leader is not None:
+        judged = cells.judged(tactics, shown)
+        _estimates(part, judged, leader)
+        part.update(_differences(judged, leader, [_strictest(_sure(settings['plan']['rounds'], table['round']), plan.tactics)] * plan.tactics))
+    part['groups'] = _groups(settings, cells, set(shown))
+    return part
 
 
 def groups(settings):

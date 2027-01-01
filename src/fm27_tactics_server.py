@@ -1667,16 +1667,29 @@ def held_runs(job):
     """The matches in memory, for tables and look-ups that need no evidence."""
     return job['runs'] if 'runs' in job else job['_page_runs']
 
+def asked_split(path):
+    """(team quality, venue) a results page asks for; None for all."""
+    query=parse_qs(urlparse(path).query)
+    return [(query.get(name) or [None])[0] for name in ('quality','venue')]
+
+def comparison_split(job,quality,venue):
+    """The tables of a comparison from its matches at one team quality and venue. Not under LOCK."""
+    with LOCK:settings,table=job['tactical_screen'],job['tactical_report']
+    def runs():
+        load_page_runs(job)
+        with LOCK:return list(held_runs(job))
+    return compare_mode.split(settings,runs,table,quality,venue)
+
 ANALYTICS_LOCK=threading.Lock()
-def job_analytics(job):
+def job_analytics(job,quality=None,venue=None):
     """The detailed analysis, worked out when it is asked for and kept until the experiment changes. Not under LOCK."""
     with ANALYTICS_LOCK:
         load_page_runs(job)
         with LOCK:
-            key=(job['completed'],job['status']);kept=job.get('_analytics')
+            key=(job['completed'],job['status'],quality,venue);kept=job.get('_analytics')
             if kept and kept[0]==key:return kept[1]
             wanted={'schedule':dict(job.get('schedule') or {}),'test_rounds':job.get('test_rounds'),'runs':list(held_runs(job))}
-        value=enhanced_analytics.analyze_job(wanted,job['_dir'])
+        value=enhanced_analytics.analyze_job(wanted,job['_dir'],quality,venue)
         with LOCK:job['_analytics']=(key,value)
         return value
 
@@ -1725,17 +1738,27 @@ def episode_metrics(runs,side):
     valid=[r for r in runs if r.get('episode',{}).get('found')];n=len(valid)
     return {'generated':len(runs),'n':n,'unavailable':len(runs)-n,'goals_for':sum(r['result']['score'][side]for r in valid),'goals_against':sum(r['result']['score'][1-side]for r in valid),'goals_per_100':sum(r['result']['score'][side]for r in valid)*100/n if n else None,'conceded_per_100':sum(r['result']['score'][1-side]for r in valid)*100/n if n else None,'shots_per_100':sum(r['statistics']['teams'][side]['shots']for r in valid)*100/n if n else None,'xg_per_100':sum(r['statistics']['teams'][side]['xg']for r in valid)*100/n if n else None}
 
-def points_gap(job,runs):
-    """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None."""
+def points_gaps(job,runs):
+    """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None.
+
+    By the filter of the results page (splitQuery): '' for all matches, 'venue=H', 'quality=even&venue=H' and so on.
+    """
     pairs={}
     for run in runs:
         spec=job['schedule'][run['variant']];side=spec['tested_side'];goals=run['result']['score'];teams=run['statistics']['teams']
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
-        if any(value is None for team in both for value in team):return None
+        if any(value is None for team in both for value in team):return {'':None}
         pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if len(pair)==2]for key,found in pairs.items()}
-    return desktop_points.of_pairs(pairs)
+    qualities,venues=({key[index] for key in pairs}for index in(1,0))
+    gaps={}
+    for quality in {None,*qualities}:
+        for venue in (None,*venues):
+            part={key:found for key,found in pairs.items() if quality in(None,key[1]) and venue in(None,key[0])}
+            name='&'.join(f'{kind}={value}'for kind,value in(('quality',quality),('venue',venue))if value)
+            gaps[name]=desktop_points.of_pairs(part)
+    return gaps
 
 # How often a running tactical experiment refreshes its results table.
 TABLE_REFRESH_SECONDS=120
@@ -1769,7 +1792,7 @@ def update_metrics(job,scenarios):
                     possession=sum(a['possession']for a,b in stats)/len(stats),shots=sum(a['shots']for a,b in stats)/len(stats),
                     pass_completion=sum(a['completed_passes']for a,b in stats)/max(1,sum(a['passes']for a,b in stats)))
             return value
-        groups=['A','B'] if job['mode']=='comparison' else ['B'];gap=None
+        groups=['A','B'] if job['mode']=='comparison' else ['B'];gaps={'':None}
         job['metrics']={g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g]) for g in groups}
         if job.get('test_rounds'):
             by_round={}
@@ -1778,18 +1801,18 @@ def update_metrics(job,scenarios):
                 part=[r for r in job['runs'] if r['seed'] in seeds]
                 values={g:save_metrics([r for r in part if job['schedule'][r['variant']]['group']==g]) for g in groups}
                 expected=len(seeds)*len(job['schedule'])
-                gap=points_gap(job,part) if len(groups)==2 and part else gap
+                gaps=points_gaps(job,part) if len(groups)==2 and part else gaps
                 by_round[str(stage['number'])]={'name':stage['name'],'metrics':values,'completed':len(part),
                     'total':expected,'complete':len(part)==expected,
-                    'ranking':desktop_test_rounds.ranking(values,gap) if len(part)==expected else [],
+                    'ranking':desktop_test_rounds.ranking(values,gaps['']) if len(part)==expected else [],
                     'seed_first':stage['seeds'][0],'seed_last':stage['seeds'][-1]}
             job['round_results']=by_round
             # The primary summary is the independent second round once it starts.
             latest=by_round['2'] if by_round['2']['completed'] else by_round['1']
             job['metrics']=latest['metrics']
 
-        elif len(groups)==2:gap=points_gap(job,job['runs'])
-        job['points_gap']=gap
+        elif len(groups)==2:gaps=points_gaps(job,job['runs'])
+        job['points_gap'],job['points_gaps']=gaps[''],gaps
 
         if job.get('experiment_type')=='save_opponents':
             job['opponent_metrics']={key:{g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g and job['schedule'][r['variant']]['opponent_key']==key])for g in groups}for key in {v['opponent_key']for v in job['schedule'].values()}}
@@ -2323,8 +2346,14 @@ class TacticsApi:
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='analytics':
             with LOCK:job=JOBS.get(parts[2])
             if not job or not enhanced_analytics.offered(job):return self.send({'error':'任务不存在'},404)
-            try:return self.send(job_analytics(job))
+            try:return self.send(job_analytics(job,*asked_split(self.path)))
             except (OSError,ValueError) as error:return self.send({'error':f'无法读取实验记录。{error}'},500)
+        if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='split':
+            with LOCK:
+                job=JOBS.get(parts[2])
+                if not job or 'compare' not in job.get('tactical_screen',{}) or not job.get('tactical_report'):return self.send({'error':'任务不存在'},404)
+            try:return self.send(comparison_split(job,*asked_split(self.path)))
+            except (OSError,ValueError) as error:return self.send({'error':str(error)},400)
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='player-leaderboards':
             with LOCK:job=JOBS.get(parts[2])
             if job:load_page_runs(job)
