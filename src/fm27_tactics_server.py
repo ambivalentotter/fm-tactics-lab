@@ -536,6 +536,7 @@ IMPORT_LOCK=desktop_fmf_reader.ImportLock()
 KEPT_READS=desktop_fmf_reader.KeptReads(RUNS.parent/'imports'/'read')
 import desktop_save_mode
 import desktop_test_rounds
+import desktop_series
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
@@ -1792,6 +1793,7 @@ def execute(job,scenarios,seeds):
             job.pop('_pool_variants',None);job.pop('_pool_draws',None);job.pop('_planned',None)
             if job['status']=='complete':job['eta_seconds']=0
             persist(job);job.pop('_run_json',None)
+        desktop_series.settled(sys.modules[__name__],job)
 
 def resume_automatic_plan(job, provenance, scenarios):
     settings = job['tactical_screen']
@@ -1935,8 +1937,9 @@ class DesktopPresence:
 DESKTOP_PRESENCE=DesktopPresence()
 
 class TacticsApi:
-    def __init__(self, path):
+    def __init__(self, path, series=None):
         self.path = path
+        self.series = series  # the series of searches a new experiment belongs to; see desktop_series
 
     def send(self,value,status=200,kind='application/json; charset=utf-8'):
         return value, status, kind
@@ -1978,6 +1981,9 @@ class TacticsApi:
                 with IMPORT_LOCK:
                     return self.send(SAVE_LIBRARY.league_catalog(query.get('id',[None])[0]))
             except (ValueError,OSError) as error: return self.send({'error':str(error)},400)
+        if path=='/api/series':
+            try:return self.send(desktop_series.overview(sys.modules[__name__],(parse_qs(urlparse(self.path).query).get('id') or [None])[0]))
+            except ValueError as error:return self.send({'error':str(error)},404)
         if path=='/api/jobs':
             brief = parse_qs(urlparse(self.path).query).get('brief') == ['1']
             with LOCK:
@@ -2235,6 +2241,9 @@ class TacticsApi:
             if path == '/api/tactical-screen/estimate':
                 scenario = validate_scenario(data['scenario'])
                 return self.send(comparison_estimate(data, scenario) if data.get('plan') == 'compare' else tactical_screen_plan(data, scenario)[2])
+            if path=='/api/run-best-series':return self.send(desktop_series.start(sys.modules[__name__],data),202)
+            if path=='/api/series/resume':
+                return self.send({'id':desktop_series.resume(sys.modules[__name__],data.get('id'),experiment_workers(data))['id']},202)
             if path in('/api/run','/api/run-episodes','/api/run-attribute-screen','/api/run-tactical-screen'):
                 if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成后运行比赛')
                 if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成后运行比赛')
@@ -2308,7 +2317,7 @@ class TacticsApi:
                     scenario=next(item for label,item in variants if label[0]=='B')
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中，请等待或取消'},409)
+                    if not self.series and any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中，请等待或取消'},409)
                     key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir(parents=True)
                     for label,item in variants:
                         (directory/f'{label}.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8');(directory/f'{label}.bin').write_bytes(encode_scenario(item))
@@ -2353,6 +2362,7 @@ class TacticsApi:
                     name_base=scenario['teams'][tested_side].get('tactic_name')
                     if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
                     if screen_details is not None:name_base='属性实验室'
+                    if self.series:name_base+=' · '+self.series['tactic'];job['series']=self.series
                     job.update(new_experiment_name(data, name_base))
                     job['event_details']=event_details
                     job['event_telemetry']=event_telemetry
@@ -2450,6 +2460,7 @@ class TacticsApi:
             if path=='/api/cancel':
                 with LOCK:
                     j=JOBS.get(data['id']);runner=None
+                    if j and data.get('only') is not True and (j['status'] in ('running','paused') or j.get('_picked')):desktop_series.hold(sys.modules[__name__],j,False)
                     if j and j['status']=='paused':
                         j['status']='cancelled';persist(j)
                     elif j and j['status']in ('queued','running') and not cancel_waiting(j):
@@ -2461,7 +2472,7 @@ class TacticsApi:
                     j=JOBS.get(data['id']);runner=None
                     accepted=bool(j and j['status']in ('queued','running') and j.get('pausable'))
                     if accepted and not j.get('_cancel'):
-                        j['_cancel']='pause';runner=j.get('_runner')
+                        j['_cancel']='pause';runner=j.get('_runner');desktop_series.hold(sys.modules[__name__],j,True)
                 if runner:runner.cancel()
                 return self.send({'accepted':accepted})
             return self.send({'error':'不存在'},404)
@@ -2470,7 +2481,7 @@ class TacticsApi:
 
 def request_size_limit(target):
     return 8000000 if urlparse(target).path in (
-        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/tactic-list', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate') else 1500000
+        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/tactic-list', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/run-best-series', '/api/tactical-screen/estimate') else 1500000
 
 
 class Handler(BaseHTTPRequestHandler):

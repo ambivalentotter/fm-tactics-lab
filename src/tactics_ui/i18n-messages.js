@@ -1264,5 +1264,10 @@ window.FM27EnglishMessages = {
  "战术列表没有保存：{}": "The tactic list was not saved: {}",
  "无法读取战术列表：{}": "The tactic list could not be read: {}",
  "战术列表格式无效": "The tactic list is not valid",
- "保存的战术列表已损坏，已另存为 tactic-list.damaged.json": "The saved tactic list is damaged. It was kept as tactic-list.damaged.json"
+ "保存的战术列表已损坏，已另存为 tactic-list.damaged.json": "The saved tactic list is damaged. It was kept as tactic-list.damaged.json",
+ "正在准备最后一轮": "Preparing the final round",
+ "最后一轮": "Final round",
+ "新版": "new",
+ "最后一轮已经存在，或还有搜索没有结束": "There already is a final round, or a search has not finished",
+ "缺少第一套战术的实验，无法进行最后一轮": "The first tactic's experiment is missing, so the final round cannot be played"
 };

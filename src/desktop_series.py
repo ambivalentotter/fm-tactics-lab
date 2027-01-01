@@ -1,0 +1,223 @@
+"""Find best tactic for several tactics.
+
+Every tactic gets an ordinary search of its own, with its own proof. The searches wait for one
+another as queued experiments do, so each can be looked at, paused, resumed and exported like any
+other. When all of them are done, an optional final round plays the originals and the improved
+tactics against the same opponents, on matches of its own, as an ordinary comparison.
+"""
+import copy
+import json
+import secrets
+
+import desktop_best_mode as best_mode
+import desktop_compare_mode as compare_mode
+import desktop_locale
+import fm27_tactic_pool
+
+MOST = 8
+FINAL = {2500: 500, 5000: 1000, 10000: 2000}  # matches per tactic in the final round, by search depth
+CHOICES = ('kinds', 'phases', 'slots', 'positions', 'experimental')  # what each tactic sets for itself
+REQUEST = 'series.json'  # in the first search's folder: what the final round needs
+STOPPED = ('paused', 'cancelled', 'interrupted', 'error')
+
+
+def members(app, key):
+    return sorted((job for job in app.JOBS.values() if (job.get('series') or {}).get('id') == key), key=lambda job: job['series']['place'])
+
+
+def found(app, key):
+    jobs = members(app, key)
+    if not jobs:
+        raise ValueError('实验不存在')
+    return [job for job in jobs if not job['series']['last']], next((job for job in jobs if job['series']['last']), None)
+
+
+def busy(app):
+    return any(job['status'] in ('queued', 'running') for job in app.JOBS.values())
+
+
+def created(app, request, series):
+    """Start one experiment of the series as the page would. Returns its job."""
+    value, status, _ = app.TacticsApi('/api/run-tactical-screen', series).post(request)
+    if status != 202:
+        raise ValueError(value['error'])
+    return app.JOBS[value['id']]
+
+
+def start(app, data):
+    final = data.get('final')
+    listed, choices = data.get('tactics'), data.get('choices')
+    if (not isinstance(listed, list) or not 2 <= len(listed) <= MOST or not isinstance(choices, list) or len(choices) != len(listed)
+            or any(not isinstance(choice, dict) or set(choice) - set(CHOICES) for choice in choices) or type(final) is not bool
+            or data.get('budget') not in FINAL):
+        raise ValueError(f'请选择 2–{MOST} 套测试战术')
+    shared = {key: value for key, value in data.items() if key not in ('tactics', 'choices', 'final', 'name')}
+    scenario = app.validate_scenario(data['scenario'])
+    requests, total = [], 0
+    for entry, choice in zip(compare_mode.chosen(app, data, scenario), choices):
+        own = copy.deepcopy(scenario)
+        fm27_tactic_pool.apply(own['teams'][0], {**entry, 'weight': 1})
+        own['teams'][0]['tactic_name'] = entry['name']
+        request = {**shared, **choice, 'plan': 'best', 'side': 0, 'scenario': own}
+        # All of them are checked before the first one starts.
+        try:
+            estimate = app.tactical_screen_plan(request, app.validate_scenario(copy.deepcopy(own)))[2]
+        except ValueError as error:
+            raise ValueError(f'“{entry["name"]}”：{error}')
+        if 'problem' in estimate:
+            raise ValueError(f'“{entry["name"]}”：{estimate["problem"]}')
+        total += estimate['total']
+        requests.append((entry['name'], request))
+    if final:
+        total += 2 * len(requests) * FINAL[data['budget']]
+    app.require_space(app.RUNS, additional_bytes=total * 256 * 1024)
+    with app.LOCK:
+        if busy(app):
+            raise ValueError('已有比赛运行中，请等待或取消')
+    key, jobs = secrets.token_hex(6), []
+    try:
+        for place, (name, request) in enumerate(requests):
+            jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False)))
+            if not place:
+                from desktop_storage import write_text_atomic
+                write_text_atomic(jobs[0]['_dir'] / REQUEST, [json.dumps({**shared, 'tactics': listed}, ensure_ascii=False)])
+    except Exception:
+        for job in reversed(jobs):
+            stop(app, job)
+        raise
+    return {'id': jobs[0]['id'], 'series': key}
+
+
+def stop(app, job):
+    with app.LOCK:
+        runner = None
+        if job['status'] in ('queued', 'running') and not app.cancel_waiting(job):
+            job['_cancel'], runner = True, job.get('_runner')
+    if runner:
+        runner.cancel()
+
+
+def hold(app, job, pause):
+    """The user pauses or stops the search that is being played: the ones after it do not start either. Needs LOCK."""
+    if not job.get('series'):
+        return
+    for other in members(app, job['series']['id']):
+        if other is job:
+            continue
+        if other['status'] == 'paused' and not pause:
+            other['status'] = 'cancelled'
+        elif app.cancel_waiting(other):
+            if pause:
+                other['status'] = 'paused'
+        else:
+            continue
+        app.persist(other)
+
+
+def resume(app, key, workers):
+    """Continue everything in the series that is not finished, in its order. Returns the first job that plays."""
+    searches, last = found(app, key)
+    jobs = [job for job in searches + [last] if job and job['status'] in STOPPED]
+    for job in jobs:
+        app.load_runs(job)
+    with app.LOCK:
+        app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
+        if busy(app) or any('_runner' in job for job in app.JOBS.values()):
+            raise ValueError('已有比赛运行中')
+        for job in jobs:
+            app.resume_job(job, workers)
+    if jobs:
+        return jobs[0]
+    return play_final(app, key, workers)
+
+
+def improved(app, job):
+    """The tactic a search found, as an entry, or None when it found nothing that reached its proof."""
+    settings, table = job['tactical_screen'], job.get('tactical_report') or {}
+    chosen = (table.get('best') or {}).get('options')
+    if not chosen or table.get('stage') == 'search' or (table.get('result') or {}).get('verdict') == 'none':
+        return None
+    base = json.loads((job['_dir'] / 'base000.json').read_text(encoding='utf8'))
+    team = best_mode.found_scenario(app, settings, base, chosen)['teams'][settings['side']]
+    name = f'{job["series"]["tactic"][:60]} · {desktop_locale.localize("新版")}'
+    return fm27_tactic_pool.entry_from_team(team, name)
+
+
+def play_final(app, key, workers=None):
+    """The originals and what the searches found, against the same opponents. The seeds follow from these
+    tactics and opponents, so no match of a search is used again."""
+    with app.LOCK:
+        searches, last = found(app, key)
+        if last or any(job['status'] in ('queued', 'running') for job in searches):
+            raise ValueError('最后一轮已经存在，或还有搜索没有结束')
+        if searches[0].get('_final'):
+            raise ValueError('正在准备最后一轮')
+        searches[0]['_final'] = True
+        for job in searches:
+            job['series'].pop('problem', None)
+    try:
+        try:
+            request = json.loads((searches[0]['_dir'] / REQUEST).read_text(encoding='utf8'))
+        except FileNotFoundError:
+            raise ValueError('缺少第一套战术的实验，无法进行最后一轮')
+        tactics = request['tactics'] + [entry for job in searches if (entry := improved(app, job))]
+        known, distinct = set(), []
+        for entry in tactics:
+            mark = compare_mode.signature(entry['tactic'])
+            if mark not in known:
+                known.add(mark)
+                distinct.append(entry)
+        series = dict(searches[0]['series'], place=searches[0]['series']['count'], tactic=desktop_locale.localize('最后一轮'), last=True)
+        series.pop('problem', None)
+        return created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
+                             'workers': workers or request.get('workers')}, series)
+    finally:
+        searches[0].pop('_final', None)
+
+
+def settled(app, job):
+    """A job has ended. When it was the last search of its series, the final round follows by itself."""
+    series = job.get('series')
+    if not series or series['last'] or not series['final'] or job['status'] != 'complete':
+        return
+    with app.LOCK:
+        searches, last = found(app, series['id'])
+        if last or len(searches) < series['count'] or any(other['status'] != 'complete' for other in searches):
+            return
+    try:
+        play_final(app, series['id'])
+    except Exception as error:
+        with app.LOCK:
+            searches[0]['series']['problem'] = str(error)
+            app.persist(searches[0])
+
+
+def row(job):
+    """What the overview shows of one search: measured figures only."""
+    table = job.get('tactical_report') if isinstance(job.get('tactical_report'), dict) else {}
+    again = table.get('again') or {}
+    proof = again if again.get('gain') is not None else table.get('proof') or {}
+    best = table.get('best') or {}
+    result = None
+    if proof.get('gain') is not None:
+        result = {key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new')}
+        result['matches'] = proof['matches']['own']
+    nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
+    return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
+                step=table.get('stage', 'search'), nothing=nothing, result=result,
+                changes=0 if nothing or not result else len(best.get('changes') or best.get('options') or ()))
+
+
+def overview(app, key):
+    with app.LOCK:
+        searches, last = found(app, key)
+        value = dict(id=key, count=searches[0]['series']['count'] if searches else last['series']['count'], final=(searches or [last])[0]['series']['final'],
+                     searches=[row(job) for job in searches], preparing=any(job.get('_final') for job in searches),
+                     problem=next((job['series']['problem'] for job in searches if 'problem' in job['series']), None), last=None)
+        if last:
+            table = last.get('tactical_report')
+            value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
+                                 tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
+                                 table={name: table[name] for name in ('stage', 'columns', 'tactics', 'leader', 'behind', 'pairs')}
+                                 if isinstance(table, dict) and 'tactics' in table else None)
+        return copy.deepcopy(value)

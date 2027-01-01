@@ -1,0 +1,198 @@
+"""Find best tactic for several tactics: one search after another and a final round, with made-up matches."""
+import json
+import random
+import threading
+import unittest
+from unittest.mock import patch
+
+from server_inputs import app
+import desktop_best_tactic as best
+import desktop_compare as compare
+import desktop_resume
+import desktop_series as series
+from test_compare import entries, request
+from test_history import HistoryCase, match
+
+
+class Chain(HistoryCase):
+    def setUp(self):
+        super().setUp()
+        app.WORKER['job'] = None
+        self.stops, self.played, self.gain = {}, [], 1.5
+        test = self
+
+        class Runner:
+            counted_sessions = True
+
+            def __init__(self, *args, **kwargs):
+                self.stop = threading.Event()
+
+            def cancel(self):
+                self.stop.set()
+
+            def run(self, tasks, result, progress):
+                for task in tasks:
+                    if self.stop.is_set():
+                        return
+                    if 'prepare' in task:
+                        task['prepare'](task)
+                    job = next(job for job in app.JOBS.values() if job['status'] == 'running')
+                    made, label, seed = job['tactical_screen'], task['variant'], task['seed']
+                    test.played.append((job['id'], label, seed))
+                    if 'compare' in made:
+                        tactic, context = compare.parse_label(made, label)
+                        value = 1.5 * ('· ' in made['tactics'][tactic]['name'])
+                    else:
+                        options, context = best.parse_label(made, label)
+                        value = test.gain * (0 in options) - .02 * len(options)
+                    side = made['contexts'][context]['side']
+                    value += random.Random(f'{label}{seed}').gauss(0, 1.3)
+                    teams = [{'xg': 3 + value}, {'xg': 3}]
+                    task['path'].write_text(f'log {seed}', encoding='utf8')
+                    result({**match(seed, 0), 'variant': label, 'verified': True, 'log': task['path'].name, 'statistics': {'teams': teams[::-1] if side else teams}})
+                    if len(test.played) % 50 == 0 or len(test.played) in test.stops:
+                        progress([])
+                    for path, job_id in test.stops.pop(len(test.played), ()):
+                        test.post(path, {'id': job_id or job['id']})
+
+        # A small depth of its own keeps the test short.
+        for patcher in (patch.object(app, 'DesktopWarmRunner', Runner), patch.object(desktop_resume, 'validate_saved_run'),
+                        patch.object(best, 'BUDGETS', (1000,)), patch.dict(series.FINAL, {1000: 40})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def request(self, count=2, final=True, **more):
+        made = entries(count + 2)
+        asked = request(made[:count], made[count:], budget=1000, final=final)
+        del asked['plan'], asked['matches']
+        choice = dict(kinds=['role'], phases=[0], slots=[1, 2, 3, 4], positions={}, experimental=False)
+        return {**asked, 'choices': [choice] * count, **more}
+
+    def begin(self, **more):
+        self.key = self.post('/api/run-best-series', self.request(**more), 202)['series']
+        return self.jobs()
+
+    def jobs(self):
+        return series.members(app, self.key)
+
+    def work(self):
+        """What the worker thread does until nothing waits for it."""
+        while self.submitted:
+            function, *args = self.submitted.pop(0)
+            function(*args)
+
+    def view(self):
+        return self.get(f'/api/series?id={self.key}')
+
+    def resume(self, status=202):
+        return self.post('/api/series/resume', {'id': self.key, 'workers': 1}, status)
+
+    def check_final(self):
+        """The final round is there, complete, and played no match of a search again."""
+        view = self.view()
+        self.assertEqual([row['status'] for row in view['searches'] + [view['last']]], ['complete'] * 3)
+        self.assertEqual([name.startswith(f'Tactic {n}') for n, name in zip((0, 1, 0, 1), view['last']['tactics'])], [True] * 4)
+        self.assertIn(view['last']['table']['leader'], (2, 3))
+        for row in view['searches']:
+            self.assertEqual((row['result']['verdict'], row['result']['low'] > 0, row['changes'] > 0), ('better', True, True))
+        seeds = [{seed for job_id, _, seed in self.played if job_id == job['id']} for job in self.jobs()]
+        self.assertEqual(sum(map(len, seeds)), len(set.union(*seeds)))
+        self.assertEqual(len(self.played), len(set(self.played)))
+
+    def test_from_start_to_the_final_round(self):
+        jobs = self.begin()
+        self.assertEqual([job['status'] for job in jobs], ['queued'] * 2)
+        self.assertEqual([job['series']['tactic'] for job in jobs], ['Tactic 0', 'Tactic 1'])
+        self.assertIn('Tactic 1', jobs[1]['name'])
+        self.assertEqual([row['result'] for row in self.view()['searches']], [None, None])
+        self.assertIn('运行中', self.post('/api/run-best-series', self.request(), 400)['error'])
+        self.work()
+        self.check_final()
+        last = self.jobs()[2]
+        self.assertEqual((last['completed'], last['tactical_screen']['drop']), (4 * 40, False))
+        # The improved tactic is the one the search would save.
+        found = last['tactical_screen']['tactics'][2]['tactic']['phases']
+        self.assertNotEqual(found, last['tactical_screen']['tactics'][0]['tactic']['phases'])
+        # Nothing is left to continue, and there is only one final round.
+        self.assertIn('已经存在', self.resume(400)['error'])
+        # After a restart the overview is the same.
+        before = self.view()
+        self.start()
+        self.assertEqual(json.loads(json.dumps(self.view())), json.loads(json.dumps(before)))
+
+    def test_stops_and_restarts_at_every_stage(self):
+        self.begin()
+        # In the first search: the second one does not start in its place.
+        self.stops = {7: [('/api/pause', None)]}
+        self.work()
+        self.assertEqual([(job['status'], job['completed']) for job in self.jobs()], [('paused', 7), ('paused', 0)])
+        self.start()
+        self.stops = {1100: [('/api/cancel', None)]}
+        self.resume()
+        self.work()
+        self.assertEqual([(job['status'], job['completed']) for job in self.jobs()], [('complete', 1000), ('cancelled', 100)])
+        self.assertEqual(self.view()['searches'][0]['result']['verdict'], 'better')
+        # The program closes while the second search waits and while the final round plays.
+        self.resume()
+        self.submitted.clear()
+        app.WORKER['job'] = None
+        self.start()
+        self.assertEqual([job['status'] for job in self.jobs()], ['complete', 'interrupted'])
+        self.stops = {2050: [('/api/pause', None)]}
+        self.resume()
+        self.work()
+        self.assertEqual([job['status'] for job in self.jobs()], ['complete', 'complete', 'paused'])
+        self.assertEqual(self.jobs()[2]['completed'], 50)
+        self.start()
+        self.resume()
+        self.work()
+        self.check_final()
+
+    def test_without_a_final_round_it_can_still_be_asked_for(self):
+        self.begin(final=False)
+        self.work()
+        self.assertIsNone(self.view()['last'])
+        self.resume()
+        self.work()
+        self.check_final()
+
+    def test_a_search_that_finds_nothing_sends_only_its_original(self):
+        self.gain = -.5
+        self.begin()
+        self.work()
+        view = self.view()
+        nothing = [row['nothing'] for row in view['searches']]
+        self.assertEqual(len(view['last']['tactics']), 4 - sum(nothing))
+        self.assertTrue(any(nothing))
+        self.assertTrue(all(row['result'] is None and row['changes'] == 0 for row in view['searches'] if row['nothing']))
+
+    def test_a_final_round_that_cannot_start_says_why_and_can_be_tried_again(self):
+        first = self.begin()[0]
+        request_file = first['_dir'] / series.REQUEST
+        saved = request_file.read_bytes()
+        with patch.object(series, 'improved', side_effect=ValueError('disk full')):
+            self.work()
+        self.assertEqual((self.view()['problem'], self.view()['last']), ('disk full', None))
+        self.assertEqual(request_file.read_bytes(), saved)
+        self.resume()
+        self.work()
+        self.check_final()
+        self.assertIsNone(self.view()['problem'])
+
+    def test_what_cannot_be_started(self):
+        made = entries(3)
+        for more, words in ((dict(tactics=made[:1], choices=[{}]), '2–8'), (dict(final=None), '2–8'), (dict(budget=300), '2–8'),
+                            (dict(tactics=[made[0], {**made[0], 'name': 'Twin'}]), '战术相同'),
+                            (dict(choices=[dict(kinds=['role'], phases=[0], slots=[1], positions={})] + [dict(kinds=['role'], phases=[0], slots=[], positions={})]), 'Tactic 1')):
+            self.assertIn(words, self.post('/api/run-best-series', self.request(**more), 400)['error'])
+        self.assertEqual(app.JOBS, {})
+        # A failure on the way takes back what has started.
+        real = series.created
+        with patch.object(series, 'created', lambda app_, asked, row: real(app_, asked, row) if not row['place'] else (_ for _ in ()).throw(ValueError('no'))):
+            self.post('/api/run-best-series', self.request(), 400)
+        self.assertEqual([job['status'] for job in app.JOBS.values()], ['cancelled'])
+        self.assertEqual(app.TacticsApi('/api/series?id=x').get()[1], 404)
+
+
+if __name__ == '__main__':
+    unittest.main()

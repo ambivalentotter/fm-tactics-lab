@@ -289,15 +289,16 @@ function bestReport(job){
 
 const bestReportPrevious=tacticalReport;
 tacticalReport=function(job){return job.tactical_screen.best!=null?bestReport(job):bestReportPrevious(job);};
+async function bestSave(button){
+ const label=button.textContent;
+ try{button.disabled=true;button.textContent='写入并核验…';downloadBinary(await api('/api/jobs/best-tactic',{id:button.dataset.bestSave}));}
+ catch(error){toast(error.message);}
+ finally{button.disabled=false;button.textContent=label;}
+}
 const bestBindPrevious=bind;
 bind=function(){
  bestBindPrevious();
- $$('[data-best-save]').forEach(button=>button.onclick=async()=>{
-  const label=button.textContent;
-  try{button.disabled=true;button.textContent='写入并核验…';downloadBinary(await api('/api/jobs/best-tactic',{id:button.dataset.bestSave}));}
-  catch(error){toast(error.message);}
-  finally{button.disabled=false;button.textContent=label;}
- });
+ $$('[data-best-save]').forEach(button=>button.onclick=()=>bestSave(button));
  // Never automatic: the user is told what the added matches can and cannot show, and agrees first.
  $$('[data-best-more]').forEach(button=>button.onclick=async()=>{
   const data=button.dataset,count=value=>bestCount(Number(value));
@@ -308,7 +309,7 @@ bind=function(){
   catch(error){toast(error.message);button.disabled=false;}
  });
  $$('[data-best-stop]').forEach(button=>button.onclick=async()=>{
-  try{button.disabled=true;await api('/api/cancel',{id:button.dataset.bestStop});toast('已请求停止当前任务');}
+  try{button.disabled=true;await api('/api/cancel',{id:button.dataset.bestStop,only:true});toast('已请求停止当前任务');}
   catch(error){toast(error.message);button.disabled=false;}
  });
 };
