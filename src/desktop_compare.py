@@ -14,7 +14,9 @@ needs most of them. A pause, a crash and a restart continue the same list. Match
 different seeds, because equal seeds do not make them alike (correlation .02 to .03).
 
 With ``drop``, tactics clearly behind the best one leave after a quarter and after half of the matches. What
-they would have played goes to the others, so the number of matches stays the same.
+they would have played goes to the others, so the number of matches stays the same. This can also be switched
+on or off while matches are played (``switch``). The looks, the matches they judge and their limits are those of
+a comparison with ``drop`` from its start; looks that were passed meanwhile are left out, except the last one.
 """
 import hashlib
 import json
@@ -24,6 +26,7 @@ import threading
 import desktop_tactical_analysis as tactical_analysis
 
 VERSION = 1
+SWITCHED = 2        # ``drop`` was switched during play; earlier versions of the app must not continue it
 MOST = 48           # tactics in one comparison
 LEAST = 2           # matches per cell, so that each has a spread
 DROP_LEAST = 8      # matches per cell from which tactics can be dropped early
@@ -262,26 +265,49 @@ def size(settings, matches):
                 can_drop=each >= DROP_LEAST, least=LEAST * plan.contexts, drop_least=DROP_LEAST * plan.contexts)
 
 
-def _rounds(settings, found):
-    """Replays the finished rounds. Returns (matches each tactic needs per cell, state)."""
-    plan, count = settings['plan'], len(settings['tactics'])
-    each, out, number, waiting = [plan['each']] * count, {}, 1, False
+LOOKS = ((1, 4), (2, 2))  # the looks at which tactics can leave, and the part of the matches each one judges
 
-    def full(need):
-        return all(len(found.get(cell, ())) >= target and all(n in found[cell] for n in range(target))
-                   for cell, target in layout(settings).targets(need).items() if target)
+
+def _looks(settings):
+    """The looks that are judged; listed in the settings once ``drop`` was switched during play."""
+    return settings.get('looks', [1, 2] if settings['drop'] else [])
+
+
+def _count(settings):
+    """Looks in all, which set the limits. Once there were three they stay, also when early leaving is switched off."""
+    return 3 if settings['drop'] or 'looks' in settings else 1
+
+
+def _full(settings, found, need):
+    return all(len(found.get(cell, ())) >= target and all(n in found[cell] for n in range(target))
+               for cell, target in layout(settings).targets(need).items() if target)
+
+
+def _rounds(settings, found):
+    """Replays the finished rounds. Returns (matches each tactic needs per cell, state, looks judged)."""
+    plan, count = settings['plan'], len(settings['tactics'])
+    each, out, number, waiting, judged = [plan['each']] * count, {}, 1, False, []
+
     def needed(left):
         """Matches per cell of every tactic, when those still in need ``left``."""
         return [out[tactic][1] if tactic in out else left for tactic in range(count)]
+    def total(need):
+        if 'looks' not in settings:
+            return _matches(settings, need)
+        # Switched on during play, a tactic that left may have played more than was judged.
+        return sum(max(target, len(found.get(cell, ()))) for cell, target in layout(settings).targets(need).items())
 
-    if settings['drop']:
-        for number, share in ((1, 4), (2, 2)):
+    if _count(settings) > 1:
+        for number, share in LOOKS:
+            if number not in _looks(settings):
+                continue
             each = needed(plan['each'] // share)
-            if not full(each):
+            if not _full(settings, found, each):
                 waiting = True
                 break
             _, behind = _behind(Cells(settings, found, layout(settings).targets(each)),
-                                [tactic for tactic in range(count) if tactic not in out], _chance(count, plan['rounds'], number))
+                                [tactic for tactic in range(count) if tactic not in out], _chance(count, _count(settings), number))
+            judged.append(number)
             out.update({tactic: (number, each[tactic]) for tactic in behind})
             if len(out) == count - 1:
                 break
@@ -290,21 +316,44 @@ def _rounds(settings, found):
             number, low, high = 3, plan['each'] // 2, plan['total']
             while low < high:
                 middle = (low + high + 1) // 2
-                low, high = (middle, high) if _matches(settings, needed(middle)) <= plan['total'] else (low, middle - 1)
+                low, high = (middle, high) if total(needed(middle)) <= plan['total'] else (low, middle - 1)
             each = needed(low)
+    # Matches added since then count for no tactic's part of the plan.
+    each = settings.get('played', each)
     for part, more in enumerate(settings.get('more', []) if not waiting else [], 1):
-        if not full(each):
+        if not _full(settings, found, each):
             break
         each = [value + more['each'] if tactic in more['tactics'] else value for tactic, value in enumerate(each)]
-        number = plan['rounds'] + part
-    return each, dict(round=number, rounds=plan['rounds'] + len(settings.get('more', [])),
-                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)])
+        number = _count(settings) + part
+    return each, dict(round=number, rounds=_count(settings) + len(settings.get('more', [])),
+                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)]), judged
+
+
+def switch(settings, runs, on):
+    """Switch early leaving on or off while the comparison is played.
+
+    What was judged stays. Switched on, the last look whose matches are complete is judged now and the later ones
+    when their matches are; the looks before it are left out. Each keeps the limit it has with early leaving from
+    the start, so all of them together miss the best tactic no more often, whenever and for whatever reason it is
+    switched.
+    """
+    found = split_runs(settings, runs)
+    _, state, judged = _rounds(settings, found)
+    passed = [number for number, share in LOOKS
+              if _full(settings, found, [0 if left else settings['plan']['each'] // share for left in state['dropped']])]
+    later = [number for number, _ in LOOKS if number >= max(passed, default=1) and number not in judged] if on else []
+    changes = list(settings.get('drop_changes', []))
+    if changes and changes[-1]['matches'] == len(runs):
+        changes.pop()  # switched and switched back with no match between
+    else:
+        changes.append(dict(on=on, matches=len(runs)))
+    settings.update(drop=on, looks=judged + later, compare=SWITCHED, drop_changes=changes)
 
 
 def evaluate(settings, runs):
     """The results so far and the matches still to play, as [(label, seed)]."""
     found = split_runs(settings, runs)
-    each, state = _rounds(settings, found)
+    each, state, _ = _rounds(settings, found)
     targets, plan = layout(settings).targets(each), layout(settings)
     # Match by match through all cells, so that a stop at any time leaves them equally filled.
     needs = [(label(settings, cell), seed(settings, cell, number))
@@ -314,16 +363,19 @@ def evaluate(settings, runs):
     played = sum(row[0] for row in cells.rows.values())
     last = not needs
     table = dict(stage='done' if last else 'play', matches=played, needs=needs, **state, columns=list(COLUMNS))
-    later = 0 if last else max(0, settings['plan']['total'] - played - len(needs)) if state['round'] < settings['plan']['rounds'] else 0
+    later = 0 if last else max(0, settings['plan']['total'] - played - len(needs)) if state['round'] < _count(settings) else 0
     table['at_most'] = table['projected'] = played + len(needs) + later
     everywhere, tactics = range(plan.contexts), range(plan.tactics)
+    if 'looks' in settings and not settings.get('more'):
+        # What a tactic has played when it leaves can be more than the look judged.
+        each = [_played(plan, found, tactic) if state['dropped'][tactic] else value for tactic, value in enumerate(each)]
     table['tactics'] = [dict(figures=cells.figures(tactic, everywhere), each=each[tactic]) for tactic in tactics]
     ready = [tactic for tactic in tactics if table['tactics'][tactic]['figures']]
     if len(ready) == plan.tactics:
         # A tactic that left early was behind then, and stays so unless it was given more matches.
         again = {tactic for part in settings.get('more', []) for tactic in part['tactics']}
         left = {tactic for tactic in tactics if state['dropped'][tactic] and tactic not in again}
-        chance = _chance(plan.tactics, settings['plan']['rounds'], state['round'])
+        chance = _chance(plan.tactics, _count(settings), state['round'])
         leader, behind = _behind(cells, [tactic for tactic in tactics if tactic not in left], chance)
         table.update(leader=leader, behind=sorted(behind | left))
         # Variance and freedom of each difference; shared matches make them differ from the plain sum.
@@ -336,6 +388,13 @@ def evaluate(settings, runs):
     table['groups'] = {name: [[cells.figures(tactic, members) for members in rows] for tactic in tactics]
                        for name, rows in groups(settings).items()}
     return table
+
+
+def _played(plan, found, tactic):
+    """Matches a tactic has in all of its cells, counted without a gap."""
+    def without_gap(matches):
+        return next(number for number in range(len(matches) + 1) if number not in matches)
+    return min(without_gap(found.get(plan.cell[tactic, context], ())) for context in range(plan.contexts))
 
 
 def groups(settings):
@@ -361,6 +420,8 @@ def add(settings, table, tactics, matches):
         raise ValueError('请选择要继续比赛的战术和场数')
     before = [row['each'] for row in table['tactics']]
     each = max(1, round(matches / len(settings['contexts'])))
+    if 'looks' in settings:
+        settings.setdefault('played', before)
     after = [value + each if tactic in tactics else value for tactic, value in enumerate(before)]
     settings.setdefault('more', []).append(dict(tactics=sorted(tactics), each=each))
     return _matches(settings, after) - _matches(settings, before)

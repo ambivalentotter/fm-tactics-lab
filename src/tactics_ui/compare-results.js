@@ -74,11 +74,16 @@ function compareVerdict(job){
  ${level.length?`<span title="真正最好的战术被误判为落后的机会不超过 5%，已考虑战术数量。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
  <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的净 xG 多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}</p>`;
 }
+// Early leaving, and when it was switched during play. A match count of 0 is the start.
+function compareDrop(settings){
+ const changes=settings.drop_changes||[],started=changes.filter(change=>!change.matches).at(-1)?.on??(changes.length?!changes[0].on:settings.drop);
+ return [started?'提前淘汰':'',...changes.filter(change=>change.matches).map(change=>change.on?`第 ${compareCount(change.matches)} 场后开启提前淘汰`:`第 ${compareCount(change.matches)} 场后关闭提前淘汰`)].filter(Boolean);
+}
 function compareReport(job){
  const settings=job.tactical_screen,table=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:null,view=compareView(job);
  const progress=!table?'':table.stage==='done'?'分析完成':table.rounds>1?`第 ${table.round}/${table.rounds} 轮`:'';
  const head=`<section class="card match-statistics tactical-lab-results compare-results"><div class="card-head"><div><h3>战术比较</h3>${progress?`<div class="subtitle">${progress}</div>`:''}</div></div><div class="card-body">`;
- const plan=`<p>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareCount(settings.plan.each*settings.contexts.length)} 场${settings.drop?' · 提前淘汰':''}</p>`;
+ const plan=`<p><span>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareCount(settings.plan.each*settings.contexts.length)} 场</span>${compareDrop(settings).map(text=>` · <span>${text}</span>`).join('')}</p>`;
  if(job.earlier_version)return head+'<p class="notice">由早期版本生成，此版本无法显示。</p></div></section>';
  if(!table?.tactics)return head+plan+labConditionsSummary(settings)+'</div></section>';
  const model=compareModel(job),more=job.status==='complete'&&table.stage==='done';
@@ -95,6 +100,8 @@ function compareCsv(job){
   const figures=compareFigures(table,table.groups.opponents[tactic][opponent])||{},range=figures.variance==null?null:tacticRange(figures,'net');
   rows.push([settings.tactics[tactic].name,FM27I18n.label(name),figures.matches,figures.xg,figures.xga,figures.net,range?.[0],range?.[1],figures.gf,figures.ga,figures.points]);
  });
+ const drop=compareDrop(settings);
+ if(drop.length)rows.push([],drop.map(text=>FM27I18n.translate(text)));
  return tacticTableCsv(compareModel(job))+'\r\n\r\n'+rows.map(row=>row.map(quote).join(',')).join('\r\n');
 }
 // A match of a comparison: the tactic tested and the opponent and venue it was planned for.

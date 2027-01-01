@@ -71,6 +71,14 @@ assert.match(html,/title="同一套战术">0\.00/);assert.match(html,/<td>—<\/
 const csv=c.compareCsv(done).split('\r\n');
 assert.equal(csv.length,4+1+1+6);assert.match(csv[1],/^"Press"/);assert.match(csv[6],/"Press","Press","10"/);
 assert.equal(c.tacticalReport({tactical_screen:{}}),'other');
+// Early leaving, and after how many matches it was switched, on the page and in the exported table.
+const dropping=(drop,...changes)=>{const made=job();Object.assign(made.tactical_screen,{drop},changes.length?{drop_changes:changes.map(([on,matches])=>({on,matches}))}:{});
+ return [plain(c.compareDrop(made.tactical_screen)),/每套 20|每套 40/.test(text(c.tacticalReport(made)))&&text(c.tacticalReport(made)).match(/每套 40 场([^共]*)/)?.[1].trim(),c.compareCsv(made).split('\r\n').slice(12)];};
+assert.deepEqual(dropping(false),[[],'',[]]);
+assert.deepEqual(dropping(true),[['提前淘汰'],'· 提前淘汰',['','"提前淘汰"']]);
+assert.deepEqual(dropping(true,[true,0])[0],['提前淘汰']);assert.deepEqual(dropping(false,[false,0])[0],[]);
+assert.deepEqual(dropping(true,[true,48]),[['第 48 场后开启提前淘汰'],'· 第 48 场后开启提前淘汰',['','"第 48 场后开启提前淘汰"']]);
+assert.deepEqual(dropping(false,[false,48])[0],['提前淘汰','第 48 场后关闭提前淘汰']);
 // Against the leader, a range as wide as the verdict asks for; against any other tactic the plain one.
 const wide=c.tacticRange({value:-.1,variance:.01,freedom:50,critical:3},'value');assert.ok(Math.abs(wide[0]+.4)<1e-9&&Math.abs(wide[1]-.2)<1e-9);
 assert.ok(c.tacticRange({value:-.1,variance:.01,freedom:50},'value')[1]<.11);

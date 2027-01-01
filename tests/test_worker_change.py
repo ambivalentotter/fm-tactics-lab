@@ -97,6 +97,28 @@ class EngineTests(test_worker_share.SharedEngines):
         self.assertEqual(sorted(run['seed'] for run in done), list(range(60)))
         self.gone()
 
+    def test_matches_no_engine_holds_are_taken_back_and_the_engines_play_on(self):
+        runner, tasks, done = self.own('a', match={str(seed): .1 for seed in range(200)})
+        every, asked = tasks(range(200)), []
+        self.assertFalse(runner.take_back())
+
+        def follow(active):
+            if len(done) >= 20 and not asked:
+                asked.append(runner.take_back())
+        with runner.hold_engines():
+            runner.run(every, done.append, follow)
+            self.assertEqual(asked, [True])
+            first = {run['seed'] for run in done}
+            # What they played, and what each of the four held at that moment.
+            self.assertTrue(20 <= len(done) <= 20+4*8, len(done))
+            self.assertEqual(self.running(), 4)
+            runner.run([task for task in every if task['seed'] not in first and task['seed'] % 2], done.append)
+        runner.slots.leave()
+        seeds = [run['seed'] for run in done]
+        self.assertEqual((len(seeds), set(seeds)), (len(set(seeds)), first | set(range(1, 200, 2))))
+        self.assertEqual(len(self.started), 4)
+        self.gone()
+
     def test_set_piece_episodes_follow_too(self):
         playing, most, lock = [0], [0], threading.Lock()
 

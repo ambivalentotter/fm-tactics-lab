@@ -34,24 +34,39 @@ function queueRow(row,index,rows){
   :button('pause','暂停',row.pausable&&!row.stopping?'':'disabled')+button('cancel','取消');
  return `<li data-queue-id="${esc(row.id)}" data-state="${row.state}" ${row.state==='waiting'?'draggable="true"':''}><span class="queue-place">${row.state==='waiting'?row.place+1:row.state==='playing'?'▸':'Ⅱ'}</span><button type="button" class="queue-name" data-queue-act="open" translate="no" title="${esc(queueName(row))}">${esc(queueName(row))}</button><span class="queue-progress" data-queue-progress></span><span class="queue-detail" data-queue-detail></span><span class="queue-buttons">${buttons}</span></li>`;
 }
-// The workers of everything that plays. A number being typed stays until it is applied.
-let queueWorkersTyped=false;
+// The workers of everything that plays, and early leaving of one experiment: the one shown, or else the first. Changes stay until they are applied.
+let queueWorkersTyped=false,queueDropTicked=null;
+const queueDropRow=()=>queueState.experiments.find(row=>row.id===selectedJob?.id)||queueState.experiments[0];
+function drawDrop(put){
+ const row=queueDropRow(),box=$('#queue-drop');
+ if(!row?.drop){queueDropTicked=null;return $('#queue-drop-part').hidden=true;}
+ if(queueDropTicked&&(queueDropTicked.id!==row.id||queueDropTicked.on===row.drop.on||row.drop.refusal))queueDropTicked=null;
+ $('#queue-drop-part').hidden=false;
+ box.checked=queueDropTicked?.on??row.drop.on;box.disabled=!!row.drop.refusal;
+ box.title=row.drop.refusal||'';$('#queue-drop-part').title=row.drop.refusal?'':$('#queue-drop-part').dataset.tip;
+ put($('#queue-drop-name'),queueState.experiments.length>1?queueName(row):'');
+ return false;
+}
 function drawWorkers(put){
  const workers=queueState.workers,field=$('#queue-workers');
- $('#queue-workers-part').hidden=!workers?.resizable;
- if(!workers?.resizable){queueWorkersTyped=false;return;}
+ const none=drawDrop(put);
+ $('#queue-workers-label').hidden=!workers?.resizable;$('#queue-workers-part').hidden=none&&!workers?.resizable;
+ if(!workers?.resizable){queueWorkersTyped=false;$('#queue-workers-apply').disabled=!queueDropTicked;put($('#queue-workers-now'),'');return;}
  field.min=queueRows('playing').length;if(workerLimits)field.max=workerLimits.maximum;
  if(!queueWorkersTyped)field.value=workers.number;
- $('#queue-workers-apply').disabled=Number(field.value)===workers.number;
+ $('#queue-workers-apply').disabled=Number(field.value)===workers.number&&!queueDropTicked;
  put($('#queue-workers-now'),workers.changing?`现在 ${workers.now} 个`:'');
 }
-async function applyWorkers(){
- const field=$('#queue-workers'),workers=Number(field.value);
- if(!field.value||!field.checkValidity()){field.reportValidity();return;}
- if(workers===queueState.workers?.number)return;
+async function applyChanges(){
+ const field=$('#queue-workers'),workers=Number(field.value),resize=queueState.workers?.resizable&&workers!==queueState.workers.number,drop=queueDropTicked;
+ if(resize&&(!field.value||!field.checkValidity())){field.reportValidity();return;}
+ if(!resize&&!drop)return;
  $('#queue-workers-apply').disabled=true;
- try{await api('/api/queue/workers',{workers});queueWorkersTyped=false;warnOfWorkers(workers);}catch(error){toast(error.message);}
+ if(resize)try{await api('/api/queue/workers',{workers});queueWorkersTyped=false;warnOfWorkers(workers);}catch(error){toast(error.message);}
+ if(drop)try{await api('/api/queue/drop',drop);}catch(error){toast(error.message);}
+ queueDropTicked=null;
  await readQueue();
+ if(drop&&selectedJob?.id===drop.id&&activeJob!==drop.id)await openJob(drop.id);
 }
 function drawQueue(){
  const rows=queueState.experiments,open=queueOpen(),list=$('#queue-list');
@@ -179,7 +194,7 @@ async function queueAct(id,act,button){
 }
 {
  const section=document.createElement('section');section.id='queue';section.className='queue';section.hidden=true;section.setAttribute('aria-labelledby','queue-title');
- section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list"><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status"></span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><span id="queue-workers-part" title="进行中的实验平分这些并行；减少时，多出的引擎先打完手上的比赛。" hidden><label>进行中的并行数<input id="queue-workers" type="number" step="1" aria-label="进行中的实验的并行数"></label><button type="button" id="queue-workers-apply" class="button small" disabled>应用</button><span id="queue-workers-now" role="status"></span></span><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
+ section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list"><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status"></span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><span id="queue-workers-part" hidden><label id="queue-drop-part" data-tip="明显落后的战术在四分之一和一半的比赛后停止，省下的比赛分给其他战术。"><input id="queue-drop" type="checkbox"><span>提前淘汰落后的战术</span><span id="queue-drop-name" translate="no"></span></label><label id="queue-workers-label" title="进行中的实验平分这些并行；减少时，多出的引擎先打完手上的比赛。">进行中的并行数<input id="queue-workers" type="number" step="1" aria-label="进行中的实验的并行数"></label><button type="button" id="queue-workers-apply" class="button small" disabled>应用</button><span id="queue-workers-now" role="status"></span></span><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
  $('.runbar').prepend(section);
  const list=$('#queue-list'),rowOf=event=>event.target.closest?.('[data-queue-id]');
  $('#queue-toggle').onclick=()=>{queueChoice=queueOpen()?'folded':'open';localStorage.setItem('fm27-queue',queueChoice);drawQueue();};
@@ -190,8 +205,9 @@ async function queueAct(id,act,button){
   input.blur();await readQueue();
  };
  $('#queue-workers').oninput=()=>{queueWorkersTyped=true;drawQueue();};
- $('#queue-workers').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void applyWorkers();}};
- $('#queue-workers-apply').onclick=()=>void applyWorkers();
+ $('#queue-workers').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void applyChanges();}};
+ $('#queue-drop').onchange=event=>{const row=queueDropRow();queueDropTicked=row&&{id:row.id,on:event.target.checked};drawQueue();};
+ $('#queue-workers-apply').onclick=()=>void applyChanges();
  list.onclick=event=>{const button=event.target.closest('[data-queue-act]');if(button)void queueAct(rowOf(event).dataset.queueId,button.dataset.queueAct,button);};
  list.ondragstart=event=>{queueDragged=rowOf(event)?.dataset.queueId||null;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain','');};
  list.ondragover=event=>{
