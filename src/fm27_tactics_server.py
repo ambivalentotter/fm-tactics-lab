@@ -822,8 +822,36 @@ def import_fmf(data,fresh=False):
 def read_tactic(data):
     """A tactic file as an entry of the tactic list. The teams on the board are not involved."""
     imported=import_fmf({'side':0,'scenario':DEFAULT,'file_base64':data['file_base64']})
-    return {'entry':fm27_tactic_pool.entry_from_team(imported['scenario']['teams'][0],data.get('name')),
-            'sha256':imported['report'].get('source_sha256')}
+    scenario,change=role_duty.correct(sys.modules[__name__],imported['scenario']);change=role_duty.on_side(change,0)
+    return {'entry':fm27_tactic_pool.entry_from_team(scenario['teams'][0],data.get('name')),
+            'sha256':imported['report'].get('source_sha256'),**({'duty_correction':change} if change else {})}
+
+TACTIC_LIST = RUNS.parent / 'tactic-list.json'
+TACTIC_LIST_LOCK = threading.Lock()
+
+
+def tactic_list():
+    """The tactic list as it was last saved; rows None if there has never been one."""
+    with TACTIC_LIST_LOCK:
+        try:
+            return {'rows': json.loads(TACTIC_LIST.read_text(encoding='utf8'))['rows']}
+        except FileNotFoundError:
+            return {'rows': None}
+        except (ValueError, KeyError, TypeError):
+            # Kept for a look, so that the next save does not write over it.
+            TACTIC_LIST.replace(TACTIC_LIST.with_name('tactic-list.damaged.json'))
+            return {'rows': None, 'damaged': True}
+
+
+def save_tactic_list(data):
+    from desktop_storage import write_text_atomic
+    rows = data.get('rows')
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get('tactic'), dict) for row in rows):
+        raise ValueError('战术列表格式无效')
+    with TACTIC_LIST_LOCK:
+        write_text_atomic(TACTIC_LIST, [json.dumps({'version': 1, 'rows': rows}, ensure_ascii=False, separators=(',', ':'))], flush=True)
+    return {'saved': len(rows)}
+
 
 def import_pool_fmf(data):
     scenario=validate_scenario(data['scenario'])
@@ -1884,6 +1912,7 @@ class TacticsApi:
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/locale':return self.send(desktop_locale.system_language())
         if path=='/api/catalog':return self.send(CATALOG)
+        if path=='/api/tactic-list':return self.send(tactic_list())
         if path=='/api/defaults':return self.send(DEFAULT)
         if path=='/api/phase-defaults':return self.send(phase_inputs.pack(DEFAULT,CATALOG))
         if path=='/api/status':return self.send({'engine':'original_native','engine_compatibility':ENGINE_COMPATIBILITY,'server_pid':os.getpid(),'application_version':'v1216','event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS,'execution_available':execution_available(),'fmf_version_validation':'original_game_reader','fixture_me_version':'26.8.0.0','independent':True,'team_groups':len(GROUPS),'team_options':sum(len(g['options'])for g in GROUPS.values()),'player_groups':17,'roles':79,'batch':{'max_matches_per_variant':10000,**worker_limits(),'isolation':'bounded_reused_native_sessions','jobs_per_native_session':None,'session_policy':'remaining_batch_lane_when_supported','postprocess_workers':2,'whole_match_automatic_retries':0}})
@@ -2125,6 +2154,7 @@ class TacticsApi:
                         return self.send({'team':team,'source':{**opponent,'match_roster_count':team.get('roster_size',len(team['players'])),'roster_pending':False}})
                 if path=='/api/save/run': return self.send(create_save_job(data),202)
             if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.update(data))
+            if path=='/api/tactic-list':return self.send(save_tactic_list(data))
             if path=='/api/engine/select':
                 global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
                 selected=data.get('path')
@@ -2378,7 +2408,7 @@ class TacticsApi:
 
 def request_size_limit(target):
     return 8000000 if urlparse(target).path in (
-        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate') else 1500000
+        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/tactic-list', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate') else 1500000
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2389,7 +2419,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'tactic-table.js', 'fold.js', 'fold.css', 'best-tactic.js',
+        'experiment-results.js', 'tactic-table.js', 'tactic-list.js', 'tactic-list.css', 'fold.js', 'fold.css', 'best-tactic.js',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):
