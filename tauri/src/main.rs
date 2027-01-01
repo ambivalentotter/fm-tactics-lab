@@ -285,13 +285,19 @@ async fn editor_change_data_directory(
         .switching
         .try_write()
         .map_err(|_| busy().to_owned())?;
-    if !backend
+    let state = backend
         .request("/api/desktop-idle".into(), None)
         .await?
-        .data["idle"]
-        .as_bool()
-        .unwrap_or(false)
-    {
+        .data;
+    if state["packing"].as_bool().unwrap_or(false) {
+        return Err(directory
+            .text(
+                "正在压缩实验，请等待完成后再更改数据目录。",
+                "Experiments are being compressed. Wait for this to finish before changing the data folder.",
+            )
+            .into());
+    }
+    if !state["idle"].as_bool().unwrap_or(false) {
         return Err(busy().into());
     }
     let source = directory.active.clone();
