@@ -41,10 +41,12 @@ function teamSwitch(){
  return `<div class="segmented">${sides.map(i=>`<button data-side="${i}" class="${i===side?'active':''}">${esc(state.teams[i].name||['主队','客队'][i])}</button>`).join('')}</div>`;
 }
 function isComparison(j){return !!j&&(j.mode==='comparison'||(!j.mode&&(!!j.metrics?.A||!!j.paired||j.runs?.some(r=>r.variant==='A')||j.active?.some(r=>r.variant==='A'))));}
+// Names of the two sides of an experiment: two tactics, or a kept setup and the one on the board at the start.
+const comparedName=(job,group)=>!job?.setups?group==='A'?'战术 A':'战术 B':group==='B'?'B：本次方案':job.setups.kind==='imported'?'A：导入时的战术':'A：已保存的方案';
 function variantLabel(variant, job=selectedJob){
  const fixture=job?.schedule?.[variant];
  const group=fixture?.group||variant;
- const label=isComparison(job)?group==='A'?'战术 A':'战术 B':'';
+ const label=isComparison(job)?comparedName(job,group):'';
  const name=job?.tactic_snapshots?.[group]?.name||(!fixture&&job?.variant_names?.[variant]);
  return [label,name,fixture?.opponent,fixture?.matchup&&labMatchupNames[fixture.matchup],fixture?(fixture.venue==='H'?'主场':'客场'):null].filter(Boolean).join(' · ')||'本次战术';
 }
@@ -71,7 +73,7 @@ function scenarioLabel(variant, job=selectedJob){
  const lab=labMatch(job,variant);
  if(lab)return lab.screen?'组合初筛':'复测';
  const game=job?.schedule?.[variant],group=game?.group||variant;
- return [isComparison(job)?group==='A'?'战术 A':'战术 B':'',!game&&job?.variant_names?.[variant]].filter(Boolean).join(' · ');
+ return [isComparison(job)?comparedName(job,group):'',!game&&job?.variant_names?.[variant]].filter(Boolean).join(' · ');
 }
 function matchTactics(job,variant,entry){
  const game=job?.schedule?.[variant],group=game?.group||variant,side=game?.tested_side??0;
@@ -97,7 +99,7 @@ function matchTactics(job,variant,entry){
  }
  const tested=job?.tactic_snapshots?.[group]?.name,other=entry?.name??game?.opponent??job?.tactic_snapshots?.[group]?.opponent?.name??job?.team_names?.[variant]?.[1-side];
  // With several opponents the opposing tactic is known only once the match has been played.
- const cells=[`${tested?name(tested):!isComparison(job)?'本次战术':group==='A'?'战术 A':'战术 B'} <span class="tag">被测</span>`,!entry&&job?.tactic_pool?.enabled?'多套对手战术':other?name(other):'—'];
+ const cells=[`${tested?name(tested):!isComparison(job)?'本次战术':comparedName(job,group)} <span class="tag">被测</span>`,!entry&&job?.tactic_pool?.enabled?'多套对手战术':other?name(other):'—'];
  return side?cells.reverse():cells;
 }
 function toolbar(){return `<div class="toolbar"><div class="toolbar-left">${view==='players'?'<button class="button small" data-goto="tactics">← 返回战术板</button>':''}${view==='tactics'?'':teamSwitch()}</div><div class="toolbar-right"><button id="reset" class="button small ghost">恢复样本</button></div></div>`}
@@ -125,7 +127,7 @@ function poolCard(pool){
 const unverifiedEvents=run=>run.events?.scorers_verified_against_native_totals===false||run.events?.cards_verified_against_native_totals===false;
 function resultsView(){const j=selectedJob;if(!j&&loadingJob)return '<div class="loading" role="status">正在加载实验…</div>';if(!j)return `<div class="empty"><div class="symbol">↗</div><h2>第一场实验，从这里开始</h2><p>编辑属性与战术，选择种子和场数，然后运行比赛。</p><p>要比较多套战术，请在底部的“战术”列表中勾选它们。</p><button class="button" data-goto="tactics">打开战术板</button></div>`;const pool=j.tactic_pool?.enabled?j.tactic_pool:null;return `${j.batch_schema?'<!--result-head-->':`<div class="result-head"><div><h2>${jobState(j)}</h2><p class="tiny muted">${jobProgress(j)} 场 · 实验 ${esc(j.id)}${currentSeed(j)}</p></div><button id="export-results" class="button">导出实验结果 ↗</button></div>${jobNotice(j)}`}${pool&&!isComparison(j)?poolCard(pool):''}<details class="card ab-more match-list" data-fold-key="match-list"><summary>每场比赛 <span class="tag">${j.runs.length} 场</span></summary><div class="result-layout"><div class="card"><div class="card-head"><span class="tiny muted">每页 50 场 · ${Math.min((j.page??0)+1,Math.max(1,Math.ceil(j.runs.length/50)))} / ${Math.max(1,Math.ceil(j.runs.length/50))} 页</span><button class="button small" data-results-page="${Math.max(0,(j.page??0)-1)}" ${(j.page??0)===0?'disabled':''}>上一页</button><button class="button small" data-results-page="${(j.page??0)+1}" ${((j.page??0)+1)*50>=j.runs.length?'disabled':''}>下一页</button></div><div class="table-scroll"><table><thead><tr><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th><th>比分</th><th>原始记录</th></tr></thead><tbody>${j.runs.slice((j.page??0)*50,((j.page??0)+1)*50).map((r,local)=>{const i=(j.page??0)*50+local;return `<tr><td><button data-run-detail="${i}">${r.seed}${scenarioLabel(r.variant,j)?` <span class="tag">${esc(scenarioLabel(r.variant,j))}</span>`:''}</button>${unverifiedEvents(r)?' <span class="tag unverified">事件明细未通过核对</span>':''}</td>${matchTactics(j,r.variant,r.tactic_pool_entry).map(cell=>`<td class="tiny">${cell}</td>`).join('')}<td class="score">${r.result.score.join(' : ')}</td><td>${j.experiment_type==='save_opponents'?'<button type="button" class="button small" data-retest="'+i+'">换种子复测</button> ':''}<a href="/api/jobs/${j.id}/logs/${r.log}" target="_blank" rel="noopener">比赛日志 ↗</a>${telemetryLink(j.id,r)}</td></tr>`}).join('')}</tbody></table></div></div><div class="card"><div class="card-head"><h3>比分变化</h3><span class="tiny muted">点击场次查看</span></div><div class="card-body" id="score-events">${eventsView(j.runs[j.detailIndex??Math.max(0,j.runs.length-1)])}</div></div></div></details><p class="small-note">配置、种子、哈希与原始日志已保存至：${esc(j.output_dir)}。比分变化包含可能的改判；时间以引擎计时步数显示。</p>`}
 function eventsView(r){if(!r)return '<p class="muted tiny">等待第一场比赛完成…</p>';return `<div class="tiny muted" style="margin-bottom:15px">种子 ${r.seed} · ${esc(variantLabel(r.variant))}</div>${r.score_changes.length?r.score_changes.map(e=>`<div class="event-row"><span class="muted">引擎计时 ${e.tick}</span><strong>${e.score.join(' : ')}</strong></div>`).join(''):'<p class="tiny muted">本场没有比分变化</p>'}<div class="event-row"><span>自然结束</span><strong>${r.result.score.join(' : ')}</strong></div><p class="tiny muted">总计时步数 ${r.result.tick} · 原生时钟 ${r.result.clock}</p>`}
-function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队一行导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。“选项”里有球队实力、场地、种子等设置。左侧“实验室”可寻找最佳战术，或逐项测试改动。</li><li>底部的“战术”按钮打开战术列表：导入 FMF 或加入战术板上的战术，再勾选要测试的战术和对手。勾选两套或更多测试战术，即可比较它们；都不勾选时，由战术板上的两队比赛。</li><li>结果页先显示场均积分和净 xG 及其 95% 区间，再显示球员和位置分布。点击场次查看射手、助攻和红黄牌。</li></ol></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>定位球页可导入、导出套路 FMF，也可单独测试。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或作为对手加入战术列表。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
+function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队一行导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。“选项”里有球队实力、场地、种子等设置。左侧“实验室”可寻找最佳战术，或逐项测试改动。</li><li>底栏“场数”旁的按钮显示下一次运行的内容，点击可更改：战术板上的主队对客队，或战术列表。在列表中导入 FMF 或加入战术板上的战术，再勾选要测试的战术和对手；勾选两套或更多测试战术，即可比较它们。</li><li>要比较整套方案（战术、球员、属性、定位球和对位指令），在同一窗口选择主队对客队，将当前方案保存为 A，修改战术板，再运行 A/B 对比。</li><li>结果页先显示场均积分和净 xG 及其 95% 区间，再显示球员和位置分布。点击场次查看射手、助攻和红黄牌。</li></ol></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>定位球页可导入、导出套路 FMF，也可单独测试。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或作为对手加入战术列表。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
 const PRESETS={
  '4-3-3 后腰':['GK','DR','DCR','DCL','DL','DMC','MCR','MCL','AMR','AML','ST'],
  '4-2-3-1':['GK','DR','DCR','DCL','DL','DMR','DML','AMR','AMC','AML','ST'],
@@ -256,8 +258,7 @@ async function run(options={}){
   if(!conditions.matchups&&!await confirmKeeperFamiliarity())return;
   const data={workers:Number(workers.value),scenario:clone(state),...request,...conditions};
   if(options.leagueRun)data.leagueRun=options.leagueRun;
-  if(careerCompares())data.reference=await careerReference();
-  const [url,body]=career?['/api/run',data]:tacticRun(data);
+  const [url,body]=career?['/api/run',await addSetupA(data)]:await tacticRun(data);
   $('#run').disabled=true;
   $('#run-label').textContent='正在提交比赛';
   $('#run-detail').textContent='正在检查比赛配置';

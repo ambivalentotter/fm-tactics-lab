@@ -36,7 +36,7 @@ job.distributions.B_0_A.unverified_goal_matches=1;assert.match(c.distributionBod
 // The key figures start with points and xG difference, each with its range; without a range they say so. A comparison has them in its report.
 const results=read('experiment-results.js');
 const r=vm.createContext({esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',history:[],FM27I18n:{label:x=>x,translate:x=>x},bind(){},
- isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,sortHeader:()=>"",});
+ comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,sortHeader:()=>"",});
 vm.runInContext(part(results,'const historyBaselines','function openExperimentPicker'),r);
 const metrics={n:40,wins:13,draws:7,losses:20,win_rate:.325,win_interval:[.2,.48],goals_for:1,goals_against:1,points:1.1};
 const overview=more=>r.experimentOverview({id:'o',status:'complete',metrics:{B:metrics},tactic_snapshots:{B:{name:'T'}},...more});
@@ -65,11 +65,10 @@ assert.match(page,/id="engine-settings"[^>]* hidden/);
 // A match is marked only when its scorers or cards failed their check.
 vm.runInContext(app.match(/const unverifiedEvents=.*/)[0]+';globalThis.unverifiedEvents=unverifiedEvents',s);
 assert.deepEqual([{},{events:{scorers_verified_against_native_totals:true}},{events:{scorers_verified_against_native_totals:false}},{events:{cards_verified_against_native_totals:false}}].map(s.unverifiedEvents),[false,false,true,true]);
-// One way to the tactics: the bar's button. No reference to save, no opponent mix beside it; its tick in Options is for save matches.
+// One way to the tactics: the bar's button. No part of the bar for a reference or an opponent mix beside it.
 const everything=fs.readdirSync(path.join(__dirname,'../src/tactics_ui')).filter(name=>/\.(js|html)$/.test(name)).map(read).join('\n');
-assert.doesNotMatch(everything,/save-reference|remove-reference|random-mode|random-manage|对手战术组合|保存当前为对照|A\/B 对照/);
-assert.match(calm,/main\.append\(label\('count'\),tacticsButton/);assert.match(calm,/label\('compare'\)\.hidden=saveMode!=='save'/);
-assert.match(page,/同时测试导入时的战术/);
+assert.doesNotMatch(everything,/save-reference|remove-reference|random-mode|random-manage|对手战术组合|保存当前为对照|A\/B 对照|id="compare"/);
+assert.match(calm,/main\.append\(label\('count'\),tacticsButton/);assert.doesNotMatch(calm,/compare/);
 // A click on the other phase's board edits that phase, except on a player or at the end of a drag that began on one.
 const desktop=read('desktop.js'),board={dataset:{board:'1'}},target=slot=>({target:{closest:()=>slot||null}});
 const d=vm.createContext({board,$$:selector=>selector==='[data-board]'?[board]:[],render(){d.renders++;},renders:0});

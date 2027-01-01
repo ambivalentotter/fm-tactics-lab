@@ -5,12 +5,12 @@ const source=read('save-mode.js'),pool=read('tactic-pool.js'),runs=read('tactic-
 const cut=(text,from,to)=>{const a=text.indexOf(from),b=text.indexOf(to,a);assert.ok(a>=0&&b>a,from);return text.slice(a,b);};
 const inputs=['','underdog','even','favourite'].map(value=>({value,checked:!value}));
 const nodes={'#run-matchup-list':{querySelectorAll:q=>inputs.filter(input=>!q.includes(':checked')||input.checked),addEventListener(){},matches:()=>false},
- '#run-matchup-text':{},'#run-venues':{value:''},'#compare':{checked:false},'#count':{value:'100',checkValidity:()=>true}};
+ '#run-matchup-text':{},'#run-venues':{value:''},'#count':{value:'100',checkValidity:()=>true}};
 const ticked={test:[],opponent:[]};
-const c=vm.createContext({state:{},tacticRunKnown:{},tacticRunKey:()=>'',tacticsTaking:box=>ticked[box],careerCompares:()=>nodes['#compare'].checked,$:id=>nodes[id],window:{addEventListener(){}},saveMode:'free',saveChosen:new Set([1,2]),careerTwoRounds:false,runMatchCount:{},
+const c=vm.createContext({state:{},tacticRunKnown:{},tacticRunKey:()=>'',tacticsTaking:box=>ticked[box],compares:false,drawRunBoard(){},runPlan:()=>({tests:ticked.test,opponents:ticked.opponent,compares:c.compares}),$:id=>nodes[id],window:{addEventListener(){}},saveMode:'free',saveChosen:new Set([1,2]),careerTwoRounds:false,runMatchCount:{},
  catalog:{lab_matchups:[['underdog',169],['even',138],['favourite',119]].map(([id,opponent_ca])=>({id,tested_ca:138,opponent_ca}))}});
 vm.runInContext(cut(pool,'const labMatchupNames','function labConditions')+cut(source,'const qualityList','const familiarityInputs')+cut(source,'function updateSaveTotal',"$('#count').addEventListener")
- +cut(source,'function runConditionsText','function historicalConditions')+cut(pool,'function poolAllocate','// ')+cut(runs,'function tacticRunSize','function tacticRun('),c);
+ +cut(source,'function runConditionsText','function historicalConditions')+cut(pool,'function poolAllocate','// ')+cut(runs,'function tacticRunSize','async function tacticRun('),c);
 const plain=value=>JSON.parse(JSON.stringify(value)),text=()=>nodes['#run-matchup-text'].textContent;
 const tick=(value,checked=true)=>{const target=inputs.find(input=>input.value===value);target.checked=checked;nodes['#run-matchup-list'].onchange({target});};
 c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'预计 100 场');assert.deepEqual(plain(c.runConditions()),{});
@@ -20,7 +20,7 @@ tick('even');assert.equal(text(),'三种全选');assert.deepEqual([c.runMatchCou
 ticked.test=[{},{}];c.updateSaveTotal();assert.equal(c.runMatchCount.title,'100 × 2 套战术 × 3 种实力 = 600 场');
 nodes['#run-venues'].value='both';c.updateSaveTotal();const longest=c.runMatchCount.title;assert.equal(longest,'100 × 2 套战术 × 2 个场地 × 3 种实力 = 1200 场');
 assert.deepEqual(plain(c.runConditions()),{matchups:['underdog','even','favourite'],home_away:true});
-nodes['#compare'].checked=true;c.saveMode='save';c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'预计 400 场');c.saveMode='free';
+c.compares=true;c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'预计 1200 场');c.saveMode='save';c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'预计 400 场');c.saveMode='free';
 tick('');assert.equal(text(),'不变');assert.deepEqual(inputs.map(input=>input.checked),[true,false,false,false]);
 tick('',false);assert.equal(inputs[0].checked,true);
 const rows=c.catalog.lab_matchups;

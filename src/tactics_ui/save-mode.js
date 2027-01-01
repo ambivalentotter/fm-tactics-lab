@@ -176,13 +176,6 @@ async function careerOriginal(){
  localStorage.setItem('fm27-career-original',JSON.stringify(corrected));
  return corrected;
 }
-// Save match mode can also play the tactic as it was imported, on the same seeds.
-const careerCompares=()=>saveMode==='save'&&$('#compare').checked;
-async function careerReference(){
- const team=await careerOriginal().catch(()=>null);
- if(!team)throw Error('没有导入时的战术，请重新将所选球队载入战术板');
- return {...clone(state),teams:[team,clone(state.teams[1])]};
-}
 function updateRunContext(){
  if(catalog&&qualityList.children.length===1)qualityList.insertAdjacentHTML('beforeend',catalog.lab_matchups.map(row=>
   `<label><input type="checkbox" value="${row.id}" autocomplete="off">${labMatchupLabel(row)}</label>`).join(''));
@@ -285,16 +278,18 @@ function drawSaveMode(){
 }
 function updateSaveTotal(){
  if(!state)return;
+ // The window of the bar shows the same run.
+ drawRunBoard();
  const input=$('#count'),count=Number(input.value),career=saveMode==='save';
  const opponents=career?saveChosen.size:$('#run-venues').value?2:1;
  const valid=input.checkValidity()&&count>0&&(!career||count%2===0&&(!careerTwoRounds||$('#career-retest')?.checkValidity()));
- const qualities=career?1:runQualities().length||1,tactics=career?careerCompares()?2:1:Math.max(1,tacticsTaking('test').length);
+ const qualities=career?1:runQualities().length||1,plan=runPlan(),tactics=plan.compares?2:Math.max(1,plan.tests.length);
  const total=career?opponents*(count+(careerTwoRounds?careerRetest:0))*tactics:valid&&state?tacticRunSize().total:0;
  runMatchCount.textContent=!valid||!total?'':`预计 ${total} 场`;
  runMatchCount.title=!runMatchCount.textContent||!career&&tactics>2||qualities*tactics*(career?1:opponents)===1?'':
   `${count}${tactics>1?' × 2 套战术':''}${opponents>1?' × 2 个场地':''} × ${qualities} 种实力 = ${total} 场`;
 }
-$('#count').addEventListener('input',updateSaveTotal);$('#compare').addEventListener('change',updateSaveTotal);
+$('#count').addEventListener('input',updateSaveTotal);
 async function pollSave(){
  clearTimeout(saveTimer);
  const requested=saveInfo?.id,generation=saveReadGeneration;
@@ -415,7 +410,7 @@ function showLeagueRun(opponents,leagueSize,notes){
   <h2 id="league-run-title">跑一圈联赛</h2>
   <p>${opponents.length} / ${leagueSize} 个联赛对手 · 每队主客场各一场</p>
   <p>比赛重要性 · ${esc(matchImportanceLabel())} · ${$('#execution-enabled').checked?'执行力手动':'执行力自动'}</p>
-  ${careerCompares()?'<p>同时测试导入时的战术</p>':''}
+  ${comparesSetups()?`<p>${runNoteText()}</p>`:''}
   <div class="career-round-controls">
    <label><input type="checkbox" data-league-retest>用新种子复测</label>
    <label data-league-count-label hidden>复测每队场数<input data-league-count type="number" min="2" max="10000" step="2" value="${careerRetest||100}" required disabled></label>
@@ -431,7 +426,7 @@ function showLeagueRun(opponents,leagueSize,notes){
   dialog.querySelector('[data-league-count-label]').hidden=!retest.checked;
   dialog.querySelector('[data-league-warning]').hidden=!retest.checked;
   start.disabled=!count.checkValidity();
-  const total=opponents.length*(2+(retest.checked?Number(count.value):0))*(careerCompares()?2:1);
+  const total=opponents.length*(2+(retest.checked?Number(count.value):0))*(comparesSetups()?2:1);
   dialog.querySelector('[data-league-total]').textContent=start.disabled?'':`预计 ${total} 场`;
  };
  retest.onchange=update;
@@ -575,7 +570,7 @@ function historicalConditions(job){
  const descriptions=conditions.map(([group,condition])=>
   [group,conditionText(condition.importance,condition.manual_execution)]);
  if(descriptions.every(([,description])=>description===descriptions[0][1]))return descriptions[0][1];
- return descriptions.map(([group,description])=>(group==='A'?'战术 A：':'战术 B：')+description).join('｜');
+ return descriptions.map(([group,description])=>(job.setups?comparedName(job,group)+' · ':group==='A'?'战术 A：':'战术 B：')+description).join('｜');
 }
 function careerOpponentTable(j){
  const totalScope=careerResultScope(j,true);

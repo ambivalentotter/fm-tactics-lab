@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from desktop_experiment_context import comparison_context, numbered_name, old_tactics, tactic_description
+from desktop_experiment_context import comparison_context, numbered_name, old_tactics, setup_differences, tactic_description
 
 
 class ExperimentContextTests(unittest.TestCase):
@@ -25,6 +25,26 @@ class ExperimentContextTests(unittest.TestCase):
         self.assertNotEqual(tactic_description(self.scenario)['strategy'], tactic_description(changed)['strategy'])
         changed['teams'][1]['mentality'] = 5
         self.assertNotEqual(previous['settings'], comparison_context(changed, self.engine, [4, 5])['settings'])
+
+    def test_setup_differences_follow_players_not_places(self):
+        cell = lambda position='DC': {'position': position, 'role': 'R', 'duty': '1', 'instructions': {}}
+        player = lambda uid: {'source_uid': uid, 'name': f'P{uid}', 'attributes': [uid]}
+        team = {'mentality': 4, 'instructions': {'1': 0}, 'phases': [[cell(), cell()], [cell(), cell()]],
+                'players': [player(1), player(2), player(3)], 'lineup': [0, 1], 'captains': [0], 'takers': {'penalty': [1]},
+                'setpieces': {'routines': {}, 'role_priorities': {'x': [2]}}, 'opposition': {'players': []}}
+        before, after = {'teams': [team]}, copy.deepcopy({'teams': [team]})
+        own = after['teams'][0]
+        # The same players listed in another order are the same setup.
+        own['players'].reverse()
+        own.update(lineup=[2, 1], captains=[2], takers={'penalty': [1]})
+        own['setpieces']['role_priorities'] = {'x': [0]}
+        self.assertEqual(setup_differences(before, after), [])
+        own['phases'][1][0] = cell('WBL')
+        own['players'][2]['attributes'] = [9]
+        own['players'][0] = player(4)
+        own['opposition'] = {'players': [1]}
+        self.assertEqual([(row['key'], row['count'], row['names']) for row in setup_differences(before, after)], [
+            ('positions', 1, []), ('squad', 1, ['P4']), ('attributes', 1, ['P1']), ('setpieces', None, []), ('opposition', None, [])])
 
     def test_save_comparison_uses_opponent_set_and_seeds_of_the_reported_round(self):
         rounds = [{'seeds': [1, 2]}, {'seeds': [3, 4]}]

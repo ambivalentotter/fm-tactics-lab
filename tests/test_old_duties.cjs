@@ -17,6 +17,7 @@ function page(stored={},more={}){
   +part('save-mode.js','async function careerOriginal','function updateRunContext')
   +part('save-mode.js','function saveModeDraft','function rememberCareerContext')
   +part('save-mode.js','async function setSaveMode','function storedTacticChoice'),c);
+ vm.runInContext(part('run-choice.js','async function setupA','async function addSetupA')+'const usesImported=()=>true;',c);
  return {c,store,nodes,calls,run:code=>vm.runInContext(code,c)};
 }
 const duty=value=>value.teams[0].phases[0][0].duty;
@@ -49,10 +50,10 @@ test('a stored tactic without duty 0 is read as before',async()=>{
  assert.equal(p.run('state.teams[0].phases[0][0].duty'),'33554432');
  assert.ok(!p.calls.includes('/api/validate'));assert.notEqual(p.nodes['#duty-notice']?.hidden,false);
 });
-test('the imported tactic that is tested as well comes from the kept team, corrected',async()=>{
+test('the tactic as imported plays as A from the kept team, corrected',async()=>{
  const p=page({'fm27-career-original':tactic('0','Own')});
  p.run(`state=${JSON.stringify(scenario('8388608'))};saveMode='save'`);
- const tested=await p.run('careerReference()');
+ const tested=await p.run('setupA(state)');
  assert.deepEqual([tested.teams[0].tactic_name,duty(tested),tested.teams[1].tactic_name],['Own','2097152','T']);
  assert.equal(p.run("JSON.parse(localStorage.getItem('fm27-career-original')).phases[0][0].duty"),'2097152');
 });

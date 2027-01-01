@@ -135,7 +135,9 @@ Open **战术板** (Tactics Board):
 
 Imported tactics remain editable.
 
-**Tactic list**: the **Tactics** button in the bottom bar opens one list for everything you test and play against, and shows what the next run plays. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Order, names and ticks are kept between sessions.
+**What to run**: the button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, players, attributes, set pieces, takers and opposition instructions. With **Tactic list** the ticks in the list are played. The ticks stay when you switch.
+
+**Tactic list**: one list for everything you test and play against. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Order, names and ticks are kept between sessions.
 
 - Nothing ticked: the two teams on the board play. With opponents ticked only, the home team on the board plays against them.
 - One or two tactics to test: each opponent gets its exact share of the matches, set in **Share** and spread evenly over the seeds. Two tactics play the same seeds.
@@ -173,7 +175,7 @@ Example: six completed matches per variant, showing the comparison, xG, shots, p
 
 1. Load your original tactic, confirm both squads and set pieces, and click **Add to Tactics** in the home team's row.
 2. Increase pressing while keeping the other inputs unchanged, and click **Add to Tactics** again.
-3. Open **Tactics** at the bottom, tick both as tests, choose the seed and the number of matches, then run.
+3. Click the button beside **Matches** in the bottom bar, choose **Tactic list**, tick both as tests, choose the seed and the number of matches, then run.
 4. Compare goals for and against, xG, shots and possession.
 5. Try another seed sequence or opponent setup, or swap home and away, to examine stability.
 
@@ -192,7 +194,13 @@ For example, after increasing possession, check whether the side also creates mo
 
 ### Comparing tactics
 
-Tick two or more tactics to test in the tactic list and run. For two tactics the results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side. Three or more tactics are ranked by xG difference, with the 95% range of each difference and a table per opponent; more matches can be added for the ones you tick. In save match mode, **Also test the tactic as imported** in **Options** plays the tactic you loaded from the save on the same seeds.
+Tick two or more tactics to test in the tactic list and run. For two tactics the results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side. Three or more tactics are ranked by xG difference, with the 95% range of each difference and a table per opponent; more matches can be added for the ones you tick.
+
+### Comparing with a saved setup (A/B)
+
+Use A/B when more than the tactic changes. In the **What to run** window of the bottom bar choose **Home v Away** and click **Save this setup as A**. Then change anything about the home team: tactic, starting places, attributes, set pieces, takers or opposition instructions. With **Run A/B** ticked, A and the setup on the board, B, play on the same seeds against the same opponents: the away team on the board, or the ticked opponents of the list. The window and the results page list what B has different from A, and the results give B minus A with its 95% range. A is kept between sessions; you can view it, put it back on the board or remove it.
+
+With a team quality chosen, A and B use the same standard players, so different players do not count. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
 
 ### Testing one change at a time
 

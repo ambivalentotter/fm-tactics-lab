@@ -262,7 +262,7 @@ async function importLibraryPool(){
   state=result.scenario;poolData().enabled=poolData().entries.length>0;save();
   const skipped=result.skipped?.length||0;
   toast(`已导入 ${result.imported?.length||0} 套${result.source==='real_ai'?'真实AI战术':result.source==='mixed'?'真实AI战术与预设':'战术'}${skipped?'，遗漏 '+skipped+' 套':''}`);
-  view='tactics';render();openTacticList();
+  runChoice.plays='list';view='tactics';chooseRun({});render();openTacticList();
  }catch(e){toast('加入战术列表失败：'+e.message);if($('#library-pool')){$('#library-pool').disabled=false;$('#library-pool').textContent='作为对手加入战术列表'}}
 }
 const libraryBindPrevious=bind;

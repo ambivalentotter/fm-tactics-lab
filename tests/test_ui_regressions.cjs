@@ -26,16 +26,6 @@ test('the active tactic uses the global list index and a manual choice survives 
  delete saveRoster.tactics[1].selected;
  assert.equal(c.storedTacticChoice(saveRoster,null),'');
 });
-test('a stored reference A moves into the tactic list once, without a tick',async()=>{
- const storage=new Map([['fm27-mode-reference-free',JSON.stringify({teams:[{tactic_name:'Old A',name:'Home'}]})],['fm27-lab-reference-v1',JSON.stringify({teams:[{tactic_name:'Older',name:'Home'}]})]]);
- const rows=[];
- const c=context({localStorage:{getItem:key=>storage.get(key)??null,removeItem:key=>storage.delete(key)},storedScenario:async key=>JSON.parse(storage.get(key)),
-  FM27I18n:{label:x=>x},tacticOfTeam:team=>({of:team.tactic_name}),storeTactics(){},
-  addTactic(name,tactic){const row={name,tactic,test:true};rows.push(row);return {row,added:true};}});
- vm.runInContext(fragment('tactic-list.js','async function takeStoredReference','\n}')+'\n}',c);
- await c.takeStoredReference();await c.takeStoredReference();
- assert.deepEqual(JSON.parse(JSON.stringify(rows)),[{name:'Old A',tactic:{of:'Old A'},test:false}]);assert.equal(storage.size,0);
-});
 test('a kept set piece is compared in the place of the one tested, for its own situation only',()=>{
  const c=context({side:0,spType:'corner',spVariant:1,esc:String,clone:structuredClone});
  vm.runInContext(fragment('setpieces.js','let spKeptRoutine','function spKeptControl')+'globalThis.kept=()=>spKept();',c);
@@ -71,7 +61,7 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const same=job('Earlier',2,'same','old',.4,1.1);
  const different=job('Different opponent',4,'other','new',.5,.8);
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
-  bind(){},isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
+  bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
  vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
  assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
  const html=c.experimentOverview(now);

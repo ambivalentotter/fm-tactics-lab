@@ -29,6 +29,73 @@ def tactic_description(scenario, tested_side=0, include_opponent=False):
     return description
 
 
+def _who(team, index):
+    player = team['players'][index]
+    return player.get('source_uid') or player['name'] or player.get('native_id')
+
+
+def setup_differences(reference, scenario):
+    """What the home team of one scenario has different from that of another, as {key, count, names}.
+
+    count is the number of places, instructions or players, and None where counting says nothing.
+    Players are told apart by their own id, not by their place in the squad list."""
+    before, after = reference['teams'][0], scenario['teams'][0]
+    found = []
+
+    def add(key, count=None, names=()):
+        found.append({'key': key, 'count': count, 'names': list(names)[:3]})
+
+    def places(read):
+        pairs = [[(read(old), read(new)) for old, new in zip(*cells)] for cells in zip(before['phases'], after['phases'])]
+        return sum(any(old != new for old, new in slot) for slot in zip(*pairs))
+
+    def listed(team, values):
+        return [_who(team, index) for index in values if index < len(team['players'])]
+
+    if before['mentality'] != after['mentality']:
+        add('mentality')
+    for key, read in (('positions', lambda cell: cell['position']), ('roles', lambda cell: (cell['role'], cell['duty'])),
+                      ('player_instructions', lambda cell: (cell['instructions'], cell.get('target_player'), cell.get('target_position')))):
+        if count := places(read):
+            add(key, count)
+    count = sum(before['instructions'].get(key) != after['instructions'].get(key) for key in before['instructions'] | after['instructions'])
+    count += before.get('native_extra_team_bits') != after.get('native_extra_team_bits')
+    if count:
+        add('instructions', count)
+    # Starting places, the squad around them, and the players who are in both.
+    lineups = [listed(team, team['lineup']) for team in (before, after)]
+    if count := sum(old != new for old, new in zip(*lineups)):
+        add('lineup', count)
+    squads = [{_who(team, index): player for index, player in enumerate(team['players'][:team.get('roster_size', len(team['players']))])}
+              for team in (before, after)]
+    joined = [player['name'] for who, player in squads[1].items() if who not in squads[0]]
+    left = [who for who in squads[0] if who not in squads[1]]
+    if joined or left:
+        add('squad', max(len(joined), len(left)), joined)
+    changed = [player['name'] for who, player in squads[1].items() if who in squads[0] and any(
+        player.get(key) != squads[0][who].get(key) for key in ('attributes', 'native_profile'))]
+    if changed:
+        add('attributes', len(changed), changed)
+    routines = [{key: value for key, value in team['setpieces'].items() if key != 'role_priorities'} for team in (before, after)]
+    priorities = [{key: listed(team, values) for key, values in team['setpieces'].get('role_priorities', {}).items()} for team in (before, after)]
+    if routines[0] != routines[1] or priorities[0] != priorities[1]:
+        add('setpieces')
+    for key, read in (('takers', lambda team: {name: listed(team, values) for name, values in team['takers'].items()}),
+                      ('captains', lambda team: listed(team, team['captains'])), ('opposition', lambda team: team['opposition'])):
+        if read(before) != read(after):
+            add(key)
+    return found
+
+
+def compared_setups(asked, reference, scenario):
+    """How an A/B experiment names its two sides when A is a kept setup; None for two tactics of the list."""
+    if not isinstance(asked, dict) or asked.get('kind') not in ('saved', 'imported') or not reference:
+        return None
+    saved_at = asked.get('saved_at')
+    return {'kind': asked['kind'], 'saved_at': saved_at if type(saved_at) in (int, float) else None,
+            'differences': setup_differences(reference, scenario)}
+
+
 def old_tactics(job):
     """Recover labels for an older experiment from its own stored scenarios."""
     found = {}

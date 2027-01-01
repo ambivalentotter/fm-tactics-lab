@@ -105,7 +105,7 @@ function saveEventLeaderboards(j){
   });
  }
  const content=entry.data
-  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],group==='A'?'战术 A':'战术 B')).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
+  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],comparedName(j,group))).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
   :entry.error?`<p>${esc(entry.error)} <button type="button" class="button small" data-retry-save-leaderboards>重试</button></p>`:'<p role="status">正在汇总进球和助攻…</p>';
  const scope=careerResultScope(j,true);
  return `<section class="card event-distribution save-leaderboards"><div class="card-head"><h3>整批球员进球与助攻${scope?' · '+scope:''}</h3></div><div class="card-body">${content}</div></section>`;

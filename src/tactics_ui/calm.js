@@ -10,7 +10,7 @@
  const row=make('div','run-row'),main=make('div','run-main'),more=make('div','run-more'),actions=make('div','run-actions');
  main.append(label('count'),tacticsButton,label('quick-score-mode'),label('worker-mode'),label('workers'),label('worker-budget'));
  const groups=[
-  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),label('run-familiarity'),label('compare'),runSettings]],
+  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),label('run-familiarity'),runSettings]],
   ['种子',[label('seed-mode'),label('seed')]],
   ['数据与记录',[label('experiment-name'),label('event-telemetry')]],
  ];
@@ -57,7 +57,6 @@
    !importance.disabled&&importance.value!=='13'?matchImportanceLabel():'',
    saveMode==='save'&&!careerTwoRounds?'单轮测试':'',
    seed,
-   careerCompares()?'同时测试导入时的战术':'',
    $('#experiment-name').value.trim()?'已命名':'',
    $('#event-telemetry').checked&&!$('#event-telemetry').disabled?'逐事件日志':'',
   ].filter(Boolean);
@@ -75,7 +74,6 @@
  render=function(){
   calmRender();
   bar.dataset.view=view;
-  label('compare').hidden=saveMode!=='save';
   describe();
  };
 }

@@ -631,6 +631,8 @@ def create_save_job(data):
              'match_conditions':experiment_conditions(scenario,reference),
              'tactic_snapshots':{label:experiment_context.tactic_description(item)
                                  for label,item in (('A',reference),('B',scenario)) if item is not None}}
+        setups=experiment_context.compared_setups(data.get('setups'),reference,scenario)
+        if setups:job['setups']=setups
         JOBS[key]=job;persist(job)
     def stage(text):
         with LOCK:
@@ -2241,6 +2243,9 @@ class TacticsApi:
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
             if path=='/api/validate':return self.send({'scenario':validate_scenario(data),'records':(len(encode_scenario(data))-12)//20})
             if path=='/api/phase-plan':return self.send({'scenario':phase_inputs.pack(validate_scenario(data),CATALOG)})
+            if path=='/api/setup-differences':
+                reference,scenario=(validate_scenario(data[key]) for key in ('reference','scenario'))
+                return self.send({'differences':experiment_context.setup_differences(reference,scenario)})
             if path=='/api/repair':return self.send(repair_saved_scenario(data))
             if path == '/api/tactical-screen/estimate':
                 scenario = validate_scenario(data['scenario'])
@@ -2307,6 +2312,7 @@ class TacticsApi:
                     if scenario['rules']!=reference['rules']:scenario={**scenario,'rules':'lab'}
                     reference=validate_scenario(lab_conditions.with_tactic(scenario,reference))
                     groups=[('A',reference),('B',scenario)]
+                setups=experiment_context.compared_setups(data.get('setups'),reference,scenario) if path=='/api/run' else None
                 expanded={}
                 if pool:
                     if any('native_generation' in item for _,item in variants):
@@ -2384,7 +2390,9 @@ class TacticsApi:
                             job['schedule']={label:{'group':label[0],'venue':label[-1],'tested_side':int(label[-1]=='A'),
                                                     'opponent':None,'opponent_key':'opponent',
                                                     **({'matchup':qualities[int(label.split('_')[1])]['id']}if qualities else {})} for label,_ in variants}
-                    job['mode']='comparison'if reference else'single';job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
+                    job['mode']='comparison'if reference else'single'
+                    if setups:job['setups']=setups
+                    job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
                     job['team_names']={label:[t['name']for t in item['teams']]for label,item in variants}
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
@@ -2496,7 +2504,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
+        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):
