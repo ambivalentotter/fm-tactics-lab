@@ -20,6 +20,7 @@ import struct
 import zlib
 from operator import itemgetter
 
+from desktop_execution import compact_receipts
 from desktop_storage import pack_runs, page_run, publish_summary, write_text_atomic
 
 EXPERIMENT = 'experiment.json'
@@ -154,6 +155,8 @@ def read_runs(directory, state, evidence):
     if evidence:
         for i, run in enumerate(runs):
             run.update(json.loads(_unpack(records[i][1], base) if i else base))
+            if 'experimental_execution' in run:
+                compact_receipts(run['experimental_execution'])
     # By seed, then variant. Two sorts make no temporary tuples, which would set off a slow memory clean-up.
     runs.sort(key=itemgetter('variant'))
     runs.sort(key=itemgetter('seed'))

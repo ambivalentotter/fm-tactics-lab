@@ -95,7 +95,8 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 - Every row gives the difference to a reference, at first the leading tactic, with its 95% range. You can choose another reference.
 - A tactic marked **Behind** is clearly worse than the first. Those not marked may still be as good as it.
 - Open a row to see its figures by team quality, venue and opponent.
-- A table below gives the xG difference by opponent, by team quality, or at home and away, one column per tactic: green for positive, red for negative. Point at a value for its range and number of matches.
+- Below the ranking, one table gives every tactic's matches, points won, xG difference, xG and xG against at each team quality, and another the same at home and away. The best value of a column is marked.
+- The last table gives the xG difference by opponent, one column per tactic: green for positive, red for negative. Point at a value for its range and number of matches.
 - Click a heading to sort by that column, again to reverse the order, and a third time for the original order.
 
 **Filter.** **Team quality** and **Venue** above the tables limit them, and the estimated points beside them, to those matches. The verdict above, and which tactics are first or behind, always rest on all matches. If a tactic has fewer than 100 of the chosen matches, two tactics are shown without an estimate, and three or more with the xG difference.
@@ -192,6 +193,8 @@ xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match, 95% range �
 
 With fewer matches the formula has not been checked, and luck is larger than most gaps between tactics. Below 100 matches per tactic the xG difference decides, and the page says "Estimated points need 100 matches each". With three or more tactics, xP takes over once every one of them has 100 matches. The labs are an exception, see [below](#where-it-is-used).
 
+100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500.
+
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
@@ -229,7 +232,7 @@ With home matches only, xP is the gap per home match, and the page says "per hom
 
 The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
 
-The xG difference stands beside xP in these results. It alone fills the table by opponent, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
+The xG difference stands beside xP in these results. It alone fills the table of opponents, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
 
 ### How close it comes
 

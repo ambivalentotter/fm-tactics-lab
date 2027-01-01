@@ -1,5 +1,40 @@
 """Check native tactical-execution receipts against the actual match inputs."""
 import struct
+import sys
+
+_SHAPES = {}
+
+
+def _shared(record):
+    """An equal dict whose keys are stored once for all records with the same keys, in the same order."""
+    names = tuple(record)
+    if not all(type(name) is str and name.isidentifier() for name in names):
+        return record
+    shape = _SHAPES.get(names)
+    if shape is None:
+        shape = _SHAPES[names] = type('Receipt', (), {})
+    holder = shape()
+    for name, value in record.items():
+        setattr(holder, name, sys.intern(value) if type(value) is str else value)
+    return vars(holder)
+
+
+def compact_receipts(probes):
+    """The execution receipts of one match, unchanged in content, in about a third of the memory.
+
+    A match has one record per player and side, and a long experiment holds those of every match.
+    Python keeps an instance's attribute names once per class, so each record is built as the
+    attributes of an instance; what is kept is that instance's own dict, an ordinary dict with the
+    same keys in the same order. Texts are kept once where matches repeat them. Nothing here changes
+    a value: a record that cannot be held this way is kept as it is.
+    """
+    if not isinstance(probes, list):
+        return probes
+    for probe in probes:
+        players = probe.get('players') if type(probe) is dict else None
+        if type(players) is list:
+            probe['players'] = [_shared(player) if type(player) is dict else player for player in players]
+    return probes
 
 
 def verify_execution_player(player, policy):
@@ -81,4 +116,4 @@ def execution_receipts(rows, scenario):
                                       scenario['teams'][side], side)
         if error:
             raise ValueError(f'实验执行力回执不符，{"主队" if side == 0 else "客队"}：{error}')
-    return probes
+    return compact_receipts(probes)
