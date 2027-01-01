@@ -92,13 +92,13 @@ function seriesCard(id,selected){
  const playing=row=>['queued','running'].includes(row.status),jobs=[...view.searches,...view.last?[view.last]:[]],busy=jobs.some(playing)||view.preparing;
  const left=jobs.some(row=>!['complete','queued','running'].includes(row.status));
  const last=view.last,ranked=last?.table?.leader!=null,ranking=ranked&&last.id!==selected;
- // The report of the final round itself starts with the ranking.
+ // The report of the final round itself starts with the ranking, which so always stands below the searches.
  const note=view.problem?`<p class="notice"><span>最后一轮未能开始：</span>${esc(view.problem)}</p>`:!last&&!busy&&!left&&!view.final?'<p class="tiny muted">战术之间还没有排名：请进行最后一轮。</p>':'';
  const button=busy?'':left?'<button type="button" class="button primary" data-starts="more" data-series-resume>继续全部</button>':!last?'<button type="button" class="button primary" data-starts="more" data-series-resume>进行最后一轮</button>':'';
- return head+(ranking?compareVerdict(seriesFinalJob(view))+tacticTableHtml(seriesRanking(view)):'')+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
+ return head+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
   `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>估计积分提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
   ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
-  </div></section>`;
+  ${ranking?`<h4>最后一轮</h4>${compareVerdict(seriesFinalJob(view))}${tacticTableHtml(seriesRanking(view))}`:''}</div></section>`;
 }
 const seriesReportPrevious=tacticalReport;
 tacticalReport=function(job){return (job.series?seriesCard(job.series.id,job.id):'')+seriesReportPrevious(job);};
