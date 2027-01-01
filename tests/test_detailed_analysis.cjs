@@ -19,7 +19,7 @@ async function page(language='en',stored={}){
  const app=read('app.js'),results=read('experiment-results.js'),labs=read('tactical-analysis.js');
  vm.runInContext('var FM27I18n=window.FM27I18n;'+part(app,'const esc=','\nconst pct=')+'\n'+/const pct=.*/.exec(app)[0],context);
  vm.runInContext(part(labs,'function sortHeader','const automaticHelp')+part(results,'const abT95','function experimentOverview')+part(app,'function isComparison','function variantLabel')
-  +read('enhanced-analytics.js')+';Object.assign(globalThis,{detailedAnalysis,abMatches,abTactic,abPoints,detailsShown})',context);
+  +read('enhanced-analytics.js')+';Object.assign(globalThis,{detailedAnalysis,abMatches,abTactic,abPoints,detailsShown,abFilters})',context);
  return context;
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -72,6 +72,15 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  analysis.choose('retry:1');assert.equal(c.requests.length,3);
  c.requests[2].resolve(answer());await settle();assert.match(c.box.innerHTML,/己方球员/);
 
+ // The filter above the tables of two tactics holds here as well.
+ {
+ const part=await page();part.abFilters.set('one',{quality:'even'});const sorted=job({run_conditions:{matchups:[{id:'even'},{id:'underdog'}]}});
+ for(const game of Object.values(sorted.schedule))game.matchup=game.opponent_key<'club-2'?'even':'underdog';
+ part.selectedJob=sorted;toggle(part,true);
+ assert.equal(part.requests[0].url,'/api/jobs/one/analytics?quality=even');part.requests[0].resolve(answer());await settle();
+ assert.match(part.box.innerHTML,/<tbody><tr><th scope="row">[^<]*<\/th><td>8<\/td>/);
+ }
+
  // The totals are those of the A/B card: with several qualities of unequal size, and with two rounds.
  const uneven=job({schedule:Object.fromEntries(['A','B'].flatMap(team=>['even','underdog'].map((matchup,i)=>[`${team}_${i}_H`,{group:team,tested_side:0,venue:'H',opponent_key:'opponent',matchup}]))),
   run_conditions:{matchups:[{id:'even'},{id:'underdog'}]}});
@@ -87,17 +96,17 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  }
  assert.equal(analysis.teamTables(rounds,answer()).totals.B.values.n,4);
 
- // Rows by strength, venue and league, by hand for tactic B.
- const [strength,venue,league]=analysis.teamTables(job(),answer()).sections('B');
+ // Rows by strength and league, by hand for tactic B.
+ const [strength,league]=analysis.teamTables(job(),answer()).sections('B');
  const counts=section=>[...section.rows].map(row=>[row.label,row.values.n]);
- assert.deepEqual(counts(strength),[['较强的对手',8],['较弱的对手',8]]);assert.deepEqual(counts(venue),[['主场比赛',8],['客场比赛',8]]);
+ assert.deepEqual(counts(strength),[['较强的对手',8],['较弱的对手',8]]);
  assert.deepEqual(counts(league),[['First League',8],['Second League',8]]);
  // Club 3 scores twice against one or two goals: a loss and a draw. Club 2 never scores.
  const [strong,weak]=strength.rows;
  assert.deepEqual([strong.values.win,strong.values.draw,strong.values.loss,strong.values.points],[.5,.25,.25,1.75*38]);
  assert.deepEqual([weak.values.win,weak.values.clean],[1,1]);assert.equal(weak.ranges.points??null,null);
  assert.deepEqual([strong.values.yellow,strong.values.red,strong.values.otherYellow],[1,0,1]);
- // One opponent, one venue, no league: no rows to compare.
+ // One opponent, no league: no rows to compare.
  assert.deepEqual(Object.keys(analysis.teamTables(uneven,answer({strength:[]})).sections('B')),[]);
  // Cards that failed their check do not count as none.
  const unchecked=job();for(const run of unchecked.runs)run.events.cards_verified_against_native_totals=false;
@@ -168,7 +177,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
   strength:['top','middle','bottom'].map((id,i)=>({id,keys:['club-'+i],names:['Club '+i]}))}));await settle();
  partial.detailedAnalysis.choose('preset:all');
  const text=[c.resultsView(),none.box.innerHTML,partial.box.innerHTML].map(english).join('\n');
- for(const line of ['Points per 38 matches','Goals per 90 minutes','Tactic B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
+ for(const line of ['Points won per 38 matches','Goals per 90 minutes','Tactic B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
   'Goals and assists come from 12 of 16 matches, cards from 14 of 16. The others were not recorded or failed the check.','2 goals are left out because their time is unclear.'])assert.ok(text.includes(line),line);
  english(c.resultsView());c.selectedJob=job({status:'running'});english(c.resultsView());
  // Names are neither translated nor taken as markup.

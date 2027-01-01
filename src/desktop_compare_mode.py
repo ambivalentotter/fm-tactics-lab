@@ -126,8 +126,19 @@ def table(runs, settings):
     return compare.evaluate(settings, runs)
 
 
+split = compare.split
+
+
 def stage_text(table):
     return f'比较战术 · 第 {table["round"]}/{table["rounds"]} 轮' if table['rounds'] > 1 else '比较战术'
+
+
+def drop_state(job):
+    """What the page shows of early leaving in a comparison of three or more tactics; None for other experiments."""
+    settings = job.get('tactical_screen') or {}
+    if 'compare' not in settings or len(settings['tactics']) < 3 or 'series' in job:
+        return None
+    return dict(on=settings['drop'], refusal=drop_refusal(job), more='looks' in settings['plan'])
 
 
 def drop_refusal(job):
@@ -139,7 +150,9 @@ def drop_refusal(job):
         return '此实验进行中不能更改'
     if settings.get('more'):
         return '追加的比赛不提前淘汰'
-    if settings['plan']['each'] < compare.DROP_LEAST:
+    if settings['drop'] and 'looks' not in settings and 'looks' not in settings['plan']:
+        return '此实验由较早版本开始，不能更改'
+    if not compare.looks(settings):
         return '每套战术的场数太少，不能提前淘汰'
     if job['completed'] >= NEARLY * settings['plan']['total']:
         return '比较即将结束'

@@ -34,7 +34,7 @@ def result(made, label, seed, strength):
     tactic, context = compare.parse_label(made, label)
     side = made['contexts'][context]['side']
     value = strength(tactic, context) + random.Random(f'{label}{seed}').gauss(0, 1.3)
-    teams = [{'xg': 3 + value}, {'xg': 3}]
+    teams = [{'xg': 3 + value, 'shots': 12, 'shots_on_target': 4}, {'xg': 3, 'shots': 12, 'shots_on_target': 4}]
     score = [2, 1] if value > .5 else [0, 1] if value < -.5 else [1, 1]
     return dict(variant=label, seed=seed, verified=True, result={'score': score[::-1] if side else score},
                 statistics={'teams': teams[::-1] if side else teams})
@@ -48,6 +48,10 @@ def play(made, strength, runs=(), stop=None):
             return runs, table
         needs = table['needs'][:stop - len(runs)] if stop else table['needs']
         runs += [result(made, label, seed, strength) for label, seed in needs]
+
+
+def estimates(table):
+    return [row.get('estimate') for row in table['tactics']]
 
 
 class Plan(unittest.TestCase):
@@ -106,10 +110,110 @@ class Plan(unittest.TestCase):
                                                            for c in range(8)]), 3)
             # Against itself a tactic's net xG is nothing, and certain.
             self.assertEqual(table['groups']['opponents'][tactic][tactic][1:3], [0, 0])
-            # Opponents and venues average to the whole.
-            for name in ('opponents', 'venues'):
-                self.assertAlmostEqual(average([group[1] for group in table['groups'][name][tactic]]), row['net'], 3)
-        self.assertNotIn('matchups', table['groups'])
+            # Opponents average to the whole.
+            self.assertAlmostEqual(average([group[1] for group in table['groups']['opponents'][tactic]]), row['net'], 3)
+        self.assertEqual(list(table['groups']), ['opponents'])
+
+    def test_part_of_the_matches_by_team_quality(self):
+        """Every figure of a part, worked out plainly from exactly its matches."""
+        qualities = 'underdog', 'even', 'favourite'
+        made = settings(3, 4, each=5, qualities=qualities)
+        runs, table = play(made, lambda tactic, context: .4 * tactic - .03 * context)
+        before, plan, seen = json.dumps(table), compare.layout(made), {}
+        for run in runs:
+            tactic, context = compare.parse_label(made, run['variant'])
+            side = made['contexts'][context]['side']
+            (own, other), score = [run['statistics']['teams'][at]['xg'] for at in (side, 1 - side)], run['result']['score']
+            goals = score[side], score[1 - side]
+            for who, where, turned in plan.played[plan.cell[tactic, context]]:
+                seen.setdefault((who, where), []).append((other - own, *goals[::-1]) if turned else (own - other, *goals))
+        average = lambda values: sum(values) / len(values)
+        columns = compare.COLUMNS
+
+        def check(row, tactic, contexts):
+            row = dict(zip(columns, row))
+            cells = [seen[tactic, context] for context in contexts]
+            self.assertEqual(row['matches'], sum(map(len, cells)))
+            self.assertAlmostEqual(row['net'], average([average([match[0] for match in cell]) for cell in cells]), 3)
+            self.assertAlmostEqual(row['gf'], average([average([match[1] for match in cell]) for cell in cells]), 3)
+            self.assertAlmostEqual(row['points'], average([average([3 if match[1] > match[2] else match[1] == match[2] for match in cell])
+                                                           for cell in cells]), 3)
+
+        for quality in (None, *qualities):
+            part = compare.split(made, lambda: runs, table, quality)
+            shown = [index for index, row in enumerate(made['contexts']) if quality in (None, row['matchup'])]
+            for tactic in range(3):
+                check(part['tactics'][tactic]['figures'], tactic, shown)
+                for name, key in (('opponents', 'entry'), ('matchups', 'matchup')):
+                    rows, values = part['groups'][name][tactic], list(dict.fromkeys(row[key] for row in made['contexts']))
+                    self.assertEqual(len(rows), len(values))
+                    for value, row in zip(values, rows):
+                        inside = [index for index in shown if made['contexts'][index][key] == value]
+                        check(row, tactic, inside) if inside else self.assertIsNone(row)
+            # The leader is the one of all matches, whatever the part says.
+            self.assertEqual((part['leader'], part['columns'], part['matches']), (table['leader'], table['columns'], table['matches']))
+            self.assertFalse({'behind', 'dropped', 'needs'} & set(part))
+            if quality is None:
+                self.assertEqual({key: part[key] for key in ('pairs', 'groups')},
+                                 {key: table[key] for key in ('pairs', 'groups')})
+        self.assertEqual(json.dumps(table), before)
+        # Among unequal teams no match counts for both tactics: the variances add up.
+        part = compare.split(made, lambda: runs, table, 'underdog')
+        self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
+        self.assertRaises(ValueError, compare.split, made, lambda: runs, table, 'strong')
+
+    def test_a_part_has_estimated_points_only_from_enough_matches_of_its_own(self):
+        qualities = 'underdog', 'favourite'
+        made = settings(3, 4, each=13, qualities=qualities)    # 208 matches per tactic, 104 at each quality
+        runs, table = play(made, lambda *_: 0)
+        one, other = (compare.split(made, lambda: runs, table, quality) for quality in qualities)
+        for part in (one, other):
+            self.assertNotIn(None, estimates(part))
+            self.assertEqual(estimates(part)[table['leader']], 0)
+        self.assertNotEqual(estimates(one), estimates(other))
+        made = settings(3, 4, each=12, qualities=qualities)
+        runs, table = play(made, lambda *_: 0)
+        self.assertNotIn(None, estimates(table))
+        self.assertEqual(estimates(compare.split(made, lambda: runs, table, 'underdog')), [None] * 3)
+
+    def test_a_part_of_a_table_judged_by_net_xg_is_judged_by_it_too(self):
+        made = settings(3, 4, False, 25)
+        runs, table = play(made, lambda *_: 0)
+        for row in table['tactics']:
+            del row['estimate']    # as finished before version 19
+        part = compare.split(made, lambda: runs, table)
+        self.assertEqual(estimates(part), [None] * 3)
+        # The range of a difference is that of net xG: with separate matches the variances add up.
+        self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
+
+    def test_a_match_without_shots_is_left_out_of_the_estimated_points(self):
+        made = settings(3, 4, each=25)
+        runs, table = play(made, lambda *_: 0)
+        broken = copy.deepcopy(runs)
+        for team in broken[0]['statistics']['teams']:
+            del team['shots']
+        found = compare.evaluate(made, broken)
+        self.assertNotIn(None, estimates(found))
+        self.assertNotEqual(estimates(found), estimates(table))
+        self.assertEqual([row['figures'] for row in found['tactics']], [row['figures'] for row in table['tactics']])
+
+    def test_a_part_uses_the_matches_of_the_table_it_belongs_to(self):
+        """More matches may have ended since the table was made; after a restart they are read again."""
+        qualities = 'underdog', 'favourite'
+        made = settings(3, 4, qualities=qualities)
+        runs, table = play(made, lambda *_: 0, stop=80)
+        nothing = lambda: self.fail('the figures of the table are at hand')
+        one, other = (compare.split(made, nothing, table, quality) for quality in qualities)
+        for tactic in range(3):
+            self.assertEqual(sum(part['tactics'][tactic]['figures'][0] for part in (one, other)), table['tactics'][tactic]['figures'][0])
+        again = json.loads(json.dumps(made))
+        self.assertEqual(compare.split(again, lambda: runs, table, 'underdog'), one)
+        self.assertEqual(compare.split(again, nothing, table, 'favourite'), other)
+        # Before every situation has a match there are figures only where a part is complete.
+        runs, table = play(made, lambda *_: 0, stop=3)
+        early = compare.split(made, lambda: runs, table, 'underdog')
+        self.assertIsNone(early['leader'])
+        self.assertNotIn('pairs', early)
 
     def test_shared_matches_count_in_the_range_of_a_difference(self):
         """The variance of a difference, against the spread of many repeated comparisons."""
@@ -128,12 +232,8 @@ class Plan(unittest.TestCase):
 
     def test_the_ranges_to_the_leader_agree_with_the_verdict(self):
         """However often more matches are asked for, all looks together miss the best tactic in 5% at most."""
-        for tactics in (2, 3, 24):
-            for rounds in (1, 3):
-                chances = [compare._chance(tactics, rounds, look) for look in range(1, 40)]
-                self.assertLessEqual(sum(chances) * (tactics - 1), .05)
-                self.assertLessEqual(max(chances), .025)
-        self.assertAlmostEqual(compare.critical(.025, 10), 2.228, 3)
+        for rounds in (1, 3):
+            self.assertLessEqual(sum(compare._sure(rounds, look) for look in range(1, 40)), .05)
         made = settings(6, 3, False, 12)
         _, table = play(made, lambda tactic, context: -.25 * tactic)
         leader, net = table['leader'], [row['figures'][1] for row in table['tactics']]
@@ -143,38 +243,104 @@ class Plan(unittest.TestCase):
                 self.assertIsNone(table['critical'][tactic])
                 continue
             variance, freedom = table['pairs'][max(tactic, leader)][min(tactic, leader)]
-            self.assertGreater(table['critical'][tactic], compare.critical(.025, freedom) - .001)
+            self.assertGreater(table['critical'][tactic], compare.points.critical(.025, freedom) - .001)
             self.assertEqual(net[leader] - net[tactic] > table['critical'][tactic] * variance ** .5, tactic in table['behind'])
 
     def test_clearly_weaker_tactics_leave_early_and_the_total_stays(self):
-        made = settings(5, 3, False, 16, True)
+        made = settings(5, 3, False, 80, True)
         strength = lambda tactic, context: -2. * (tactic > 2)
         runs, table = play(made, strength)
         self.assertEqual(table['dropped'][3:], [1, 1])
         self.assertEqual(table['dropped'][:3], [None] * 3)
         self.assertEqual(table['behind'], [3, 4])
-        self.assertEqual([row['each'] for row in table['tactics']], [24, 24, 24, 4, 4])
+        self.assertEqual([row['each'] for row in table['tactics']], [120, 120, 120, 20, 20])
         self.assertLessEqual(made['plan']['total'] - len(runs), 3 * 6)
         # The same matches in any order, and after a stop at any time, decide the same.
-        for stop in (30, 120, 300):
+        for stop in (30, 700, 1300):
             _, again = play(made, strength, play(made, strength, stop=stop)[0])
             self.assertEqual(json.dumps(again), json.dumps(table))
         # Matches added afterwards leave the plan as it was.
         more = copy.deepcopy(made)
         added = compare.add(more, table, [0, 4], 12)
         self.assertEqual(added, 2 * 6 * 2)
-        self.assertEqual([row['each'] for row in play(more, strength, runs)[1]['tactics']], [26, 24, 24, 4, 6])
+        self.assertEqual([row['each'] for row in play(more, strength, runs)[1]['tactics']], [122, 120, 120, 20, 22])
         # One tactic left: nothing more to decide.
         _, table = play(made, lambda tactic, context: -3. * (tactic > 0))
-        self.assertEqual((table['stage'], table['matches']), ('done', 5 * 6 * 4))
+        self.assertEqual((table['stage'], table['matches']), ('done', 5 * 6 * 20))
 
-    def test_early_leaving_switched_on_during_play_uses_the_looks_and_limits_of_the_plan(self):
+    def test_dropping_waits_for_100_matches_per_tactic(self):
+        # Six contexts: 17 matches in each are the first with 100 per tactic.
+        for each, looks in ((80, [20, 40]), (40, [17, 20]), (34, [17]), (33, [])):
+            made = settings(5, 3, False, each, True)
+            self.assertEqual((made['plan']['looks'], made['plan']['rounds']), (looks, len(looks) + 1))
+            self.assertEqual(compare.size(made, each * 6)['can_drop'], bool(looks))
+        self.assertEqual(compare.size(made, 1)['drop_least'], 204)
+        # Asked for 100 matches, a tactic gets at least as many.
+        self.assertEqual(compare.size(settings(3, 16, False), 100)['matches'], 128)
+        # A plan of an older version, which does not name its looks, is played to its end and takes no more matches.
+        del made['plan']['looks']
+        made['plan'].update(each=8, rounds=3, total=5 * 48)
+        _, table = play(made, lambda *_: 0)
+        self.assertEqual((table['stage'], estimates(table)), ('done', [None] * 5))
+        self.assertRaises(ValueError, compare.add, made, table, [0], 12)
+
+    def test_estimated_points_judge_from_100_matches_on(self):
+        for shared in (False, True):
+            made = settings(4, 4, shared, 13)
+            runs, table = play(made, lambda tactic, context: .2 * tactic)
+            leader, plan, found = table['leader'], compare.layout(made), {}
+            self.assertEqual(estimates(table)[leader], 0)
+            self.assertEqual(max(estimates(table)), 0)
+            # The same gap as desktop_points gives for the two tactics alone.
+            for run in runs:
+                cell, side = compare.parse_label(made, run['variant']), run['statistics']['teams']
+                away = made['contexts'][cell[1]]['side']
+                row = compare._result(run, away)
+                for tactic, context, turned in plan.played[cell[0] * plan.contexts + cell[1]]:
+                    found.setdefault(tactic, {}).setdefault((context, 0, 'even'), []).append(compare._measures(row, turned))
+            ready = [{key: compare.points.summary(rows) for key, rows in found[tactic].items()} for tactic in range(4)]
+            for tactic in range(4):
+                if tactic == leader:
+                    continue
+                gap, low, high = compare.points.of_pair(ready[leader], ready[tactic])
+                self.assertAlmostEqual(estimates(table)[tactic], gap, 3)
+                variance, freedom = table['pairs'][max(tactic, leader)][min(tactic, leader)]
+                if not shared:
+                    self.assertAlmostEqual(compare.points.critical(.025, freedom) * variance ** .5, (high - low) / 2, 3)
+                self.assertEqual(-estimates(table)[tactic] > table['critical'][tactic] * variance ** .5, tactic in table['behind'])
+        # Too few matches, or matches without shots: net xG judges.
+        self.assertEqual(estimates(play(settings(4, 4, False, 12), lambda *_: 0)[1]), [None] * 4)
+        for run in runs:
+            run['statistics'] = {'teams': [{'xg': team['xg']} for team in run['statistics']['teams']]}
+        self.assertEqual(estimates(compare.evaluate(made, runs)), [None] * 4)
+
+    def test_home_matches_alone_are_judged_by_points_too(self):
+        made = settings(3, 2, False, 1)
+        made = {**made, 'contexts': [row for row in made['contexts'] if not row['reverse']]}
+        compare.size(made, 120)
+        _, table = play(made, lambda tactic, context: .8 * tactic)
+        self.assertEqual((table['leader'], table['tactics'][0]['figures'][0]), (2, 120))
+        self.assertIn(0, table['behind'])
+        self.assertLess(estimates(table)[0], 0)
+
+    def test_equal_tactics_are_seldom_called_behind(self):
+        draw, false = random.Random(4), 0
+        for _ in range(400):
+            values = {tactic: draw.gauss(0, 1) for tactic in range(10)}
+            false += bool(compare._behind((values, lambda a, b: (2., 1e6), True), list(range(10)), .05)[1])
+        self.assertLessEqual(false, 32)
+        # The clearest difference is held to the strictest limit, the next to one for a tactic less.
+        values, spread = {0: 0., 1: -2.6, 2: -9.}, lambda a, b: (1., 1e6)
+        _, behind, chances = compare._behind((values, spread, True), [0, 1, 2], .05)
+        self.assertEqual((behind, chances), ({1, 2}, {2: .05 / 6, 1: .025}))
+
+    def test_early_leaving_switched_on_during_play_uses_the_looks_of_the_plan(self):
         strength = lambda tactic, context: -2. * (tactic > 2)
-        whole = settings(5, 3, False, 16, True)
+        whole = settings(5, 3, False, 80, True)
         runs, table = play(whole, strength)
         each, total = [row['each'] for row in table['tactics']], whole['plan']['total']
         for share, judged, left in ((0, [1, 2], 1), (.1, [1, 2], 1), (.4, [1, 2], 1), (.8, [2], 2)):
-            made = settings(5, 3, False, 16)
+            made = settings(5, 3, False, 80)
             first = compare.evaluate(made, [])['needs']
             runs = play(made, strength, stop=round(share * total))[0] if share else []
             design = compare.design_digest(made)
@@ -188,10 +354,10 @@ class Plan(unittest.TestCase):
             self.assertEqual(len({run['seed'] for run in runs}), len(runs))
             self.assertEqual((last['dropped'], last['rounds'], last['behind']), ([None] * 3 + [left] * 2, 3, [3, 4]))
             played = [row['each'] for row in last['tactics']]
-            least = max(16 // 4, int(16 * share))
+            least = max(80 // 4, int(80 * share))
             self.assertTrue(all(least <= number <= least + (share > .25) for number in played[3:]))
             # The others keep every match planned for them, and get what the two no longer play.
-            self.assertGreater(min(played[:3]), 16)
+            self.assertGreater(min(played[:3]), 80)
             self.assertLessEqual({item for item in first if int(item[0][1:3]) < 3}, {(run['variant'], run['seed']) for run in runs})
             self.assertTrue(total - 3 * 6 <= len(runs) <= total)
             if share <= .1:
@@ -200,28 +366,60 @@ class Plan(unittest.TestCase):
             for stop in (len(before) + 7, total - 20):
                 part = play(made, strength, before, stop=stop)[0]
                 self.assertEqual(json.dumps(play(json.loads(json.dumps(made)), strength, part[::-1])[1]), json.dumps(last))
-            # More matches afterwards, also for one that left.
-            added = compare.add(made, last, [0, 4], 12)
-            again, later = play(made, strength, runs)
-            self.assertEqual(len(again) - len(runs), added)
-            self.assertEqual([row['each'] for row in later['tactics']], [n + 2 * (tactic in (0, 4)) for tactic, n in enumerate(played)])
+            # The allowed error is used up: no more matches can be added, also not after switching off.
+            self.assertRaises(ValueError, compare.add, made, last, [0, 4], 12)
+            self.assertRaises(ValueError, compare.add, {**made, 'drop': False}, last, [0, 4], 12)
+
+    def test_switched_on_during_play_the_looks_and_the_verdict_share_the_allowed_error(self):
+        made = settings(5, 3, False, 80)
+        runs, before = play(made, lambda *_: 0, stop=240)
+        compare.switch(made, runs, True)
+        limits = [compare._limit(made, look) for look in (1, 2, 3)]
+        for limit, part in zip(limits, (.005, .005, .04)):
+            self.assertAlmostEqual(limit, part)
+        self.assertLessEqual(sum(limits), compare.SURE + 1e-12)
+        # The verdict keeps the limit it had, so the ranges stay as they were.
+        now = compare.evaluate(made, runs)
+        for key in ('leader', 'behind', 'critical', 'pairs', 'groups'):
+            self.assertEqual(now[key], before[key], key)
+        # Each look is held to its own limit, whatever the others are.
+        asked, behind = [], compare._behind
+        with patch.object(compare, '_behind', lambda judged, tactics, sure: asked.append(round(sure, 9)) or behind(judged, tactics, sure)):
+            play(made, lambda *_: 0, runs)
+            self.assertEqual(set(asked), {.005, .04})
+            # With early leaving from the start nothing changes.
+            asked.clear()
+            play(settings(5, 3, False, 80, True), lambda *_: 0)
+            self.assertEqual(set(asked), {round(.04 / 3, 9)})
+
+    def test_switched_off_before_a_look_was_judged_nothing_has_changed(self):
+        made = settings(5, 3, False, 80)
+        runs, _ = play(made, lambda *_: 0, stop=100)
+        compare.switch(made, runs, True)
+        compare.switch(made, runs, False)
+        self.assertEqual(made, {**settings(5, 3, False, 80), 'drop_changes': []})
+        runs, table = play(made, lambda *_: 0)
+        self.assertGreater(compare.add(made, table, [0], 12), 0)
 
     def test_a_look_that_was_passed_is_judged_by_its_own_matches_only(self):
         """Switched on at 40%, the first look counts a quarter of the matches, whatever came after them."""
-        made = settings(4, 3, False, 16)
+        made = settings(4, 3, False, 80)
         runs, _ = play(made, lambda *_: 0, stop=round(.4 * made['plan']['total']))
         plan, inverse = compare.layout(made), pow(made['seed_step'], -1, compare.SEEDS)
         for run in runs:
             number = (run['seed'] - made['seed_start']) * inverse % compare.SEEDS // plan.cells
-            if compare.parse_label(made, run['variant'])[0] == 2 and number >= 4:
-                run['statistics']['teams'] = [{'xg': 0}, {'xg': 9}][::-1 if made['contexts'][compare.parse_label(made, run['variant'])[1]]['side'] else 1]
+            tactic, context = compare.parse_label(made, run['variant'])
+            if tactic == 2 and number >= 20:
+                teams = [dict(xg=xg, shots=12, shots_on_target=4) for xg in (0, 9)]
+                run['statistics']['teams'] = teams[::-1] if made['contexts'][context]['side'] else teams
+        self.assertIn(2, compare.evaluate(made, runs)['behind'])
         compare.switch(made, runs, True)
         self.assertEqual(compare.evaluate(made, runs)['dropped'], [None] * 4)
 
     def test_switched_off_again_those_that_left_stay_out_and_no_other_leaves(self):
-        strength = lambda tactic, context: -2. * (tactic == 4) - .9 * (tactic == 3)
-        made = settings(5, 3, False, 16, True)
-        runs, table = play(made, strength, stop=200)
+        strength = lambda tactic, context: -2. * (tactic == 4) - .4 * (tactic == 3)
+        made = settings(5, 3, False, 80, True)
+        runs, table = play(made, strength, stop=1000)
         self.assertEqual(table['dropped'], [None] * 4 + [1])
         self.assertEqual(play(made, strength, runs)[1]['dropped'], [None] * 3 + [2, 1])
         compare.switch(made, runs, False)
@@ -230,9 +428,9 @@ class Plan(unittest.TestCase):
         self.assertEqual((last['dropped'], last['rounds']), ([None] * 4 + [1], 3))
         self.assertLessEqual(len(runs), made['plan']['total'])
         # Switched off before anything was judged, all of them play the whole plan.
-        made = settings(5, 3, False, 16, True)
+        made = settings(5, 3, False, 80, True)
         compare.switch(made, [], False)
-        self.assertEqual([row['each'] for row in play(made, strength)[1]['tactics']], [16] * 5)
+        self.assertEqual([row['each'] for row in play(made, strength)[1]['tactics']], [80] * 5)
 
     def test_more_matches_for_some_tactics(self):
         made = settings()
@@ -421,6 +619,13 @@ class Experiment(HistoryCase):
         with patch.object(compare, 'evaluate', side_effect=AssertionError('the saved table is complete')):
             self.assertEqual(self.get(f'/api/jobs/{self.id}')['tactical_report'], table)
         job = app.JOBS[self.id]
+        # The matches at one team quality, here all of them; the experiment itself stays as it is.
+        part = self.get(f'/api/jobs/{self.id}/split?quality=even')
+        self.assertEqual(part, compare.split(job['tactical_screen'], lambda: app.held_runs(job), table, 'even'))
+        self.assertEqual([row['figures'][0] for row in part['tactics']], [row['figures'][0] for row in table['tactics']])
+        self.assertEqual(job['tactical_report'], table)
+        for path, status in ((f'/api/jobs/{self.id}/split?quality=favourite', 400), ('/api/jobs/none/split?quality=even', 404)):
+            self.assertEqual(app.TacticsApi(path).get()[1], status, path)
         ask = {'id': self.id, 'kind': 'compare', 'tactics': [0, 2], 'matches': 12, 'workers': 1}
         digest = job['tactical_screen']['design_sha256']
         more = self.post('/api/jobs/best-more', {**ask, 'estimate': True})['total']
@@ -440,10 +645,10 @@ class Experiment(HistoryCase):
 
     def test_early_leaving_is_switched_while_it_waits_plays_and_is_paused(self):
         made, self.strength = entries(8), lambda tactic: -3. * (tactic == 0)
-        ask = dict(tactics=made[:4], opponents=made[4:], matches=8 * 16)
+        ask = dict(tactics=made[:4], opponents=made[4:], matches=8 * 32)
         job = self.begin(**ask)
         total = job['total']
-        self.assertEqual(total, 4 * 8 * 16)
+        self.assertEqual(total, 4 * 8 * 32)
         self.assertIsNone(app.compare_mode.drop_refusal(job))
         taken, test = [], self
 
@@ -459,11 +664,11 @@ class Experiment(HistoryCase):
             while tasks and not runner.stop.is_set():
                 test.play_one(tasks.pop(0), result_, progress)
         with patch.object(app.DesktopWarmRunner, 'run', run):
-            self.stops = {200: [('/api/queue/drop', True)], 220: ['/api/pause']}
+            self.stops = {450: [('/api/queue/drop', True)], 470: ['/api/pause']}
             self.work()
             job = app.JOBS[self.id]
-            # 32 cells: the first look takes four matches of each, and was complete at 128.
-            self.assertEqual((job['status'], taken, job['tactical_screen']['drop_changes']), ('paused', [201], [dict(on=True, matches=200)]))
+            # 32 cells: the first look takes 13 matches of each, and was complete at 416.
+            self.assertEqual((job['status'], taken, job['tactical_screen']['drop_changes']), ('paused', [451], [dict(on=True, matches=450)]))
             self.assertEqual((job['tactical_report']['round'], job['tactical_report']['dropped'][0]), (2, 1))
             self.start()
             self.post('/api/resume', {'id': self.id, 'workers': 1}, 202)
@@ -472,7 +677,7 @@ class Experiment(HistoryCase):
         table = job['tactical_report']
         self.assertEqual((job['status'], len(self.played), len(set(self.played))), ('complete', job['completed'], job['completed']))
         self.assertTrue(total - 32 < job['completed'] <= total)
-        self.assertGreater(table['tactics'][3]['each'], 16)
+        self.assertGreater(table['tactics'][3]['each'], 32)
         self.post('/api/queue/drop', {'id': self.id, 'on': False}, 400)
         # Before the start and while it is paused it only changes the plan, which the saved record follows.
         job = self.begin(**ask)
@@ -480,6 +685,7 @@ class Experiment(HistoryCase):
             self.post('/api/queue/drop', {'id': self.id, 'on': on})
             self.assertEqual(json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))['tactical_screen'], json.loads(json.dumps(job['tactical_screen'])))
             self.assertEqual(job['tactical_screen']['drop'], on)
+            self.assertEqual(app.compare_mode.drop_state(job), dict(on=on, refusal=None, more=False))
         self.post('/api/queue/drop', {'id': self.id, 'on': 1}, 400)
 
     def test_where_early_leaving_cannot_be_switched_the_reason_is_given(self):
@@ -487,7 +693,12 @@ class Experiment(HistoryCase):
         for more, words in ((dict(tactics=made[:2], opponents=made[3:], matches=64), '三套或更多'), (dict(tactics=made[:3], opponents=made[3:]), '场数太少')):
             self.begin(**more)
             self.assertIn(words, self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
-        job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 16)
+        # The switch is shown for three or more tactics only. Chosen from the start, matches can be added at the end.
+        self.assertIsNone(app.compare_mode.drop_state(self.begin(tactics=made[:2], opponents=made[3:])))
+        self.assertIsNone(app.compare_mode.drop_state({}))
+        job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50, drop=True)
+        self.assertEqual(app.compare_mode.drop_state(job), dict(on=True, refusal=None, more=True))
+        job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50)
         job['completed'] = round(.9 * job['total']) + 1
         self.assertIn('即将结束', self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
         job['completed'] = 0

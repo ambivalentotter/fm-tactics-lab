@@ -1,5 +1,5 @@
 'use strict';
-// Detailed analysis of a finished experiment: team figures by opponent strength, venue and league,
+// Detailed analysis of a finished experiment: team figures by opponent strength and league,
 // goals by 15 minutes and the tested team's players. Nothing is worked out before the card is opened.
 // The team figures use the functions of the A/B card (experiment-results.js), so both always agree;
 // the rest needs the match inputs and comes from desktop_enhanced_analytics.py.
@@ -10,7 +10,7 @@ const detailedAnalysis=(()=>{
  // [id, label, format, matches it needs, value]
  const TEAM=[
   ['n','场数','count','all',matches=>matches.length],
-  ['points','38 场积分','points','all',matches=>matches.length?SEASON*abLevel(matches,abPoints):null],
+  ['points','38 场实得积分','points','all',matches=>matches.length?SEASON*abLevel(matches,abPoints):null],
   ['win','胜率','percent','all',mean(m=>+(m.gf>m.ga))],
   ['draw','平局比例','percent','all',mean(m=>+(m.gf===m.ga))],
   ['loss','失利比例','percent','all',mean(m=>+(m.gf<m.ga))],
@@ -81,13 +81,12 @@ const detailedAnalysis=(()=>{
   const leagues=new Map(matches.map(league).filter(game=>game?.league_name).map(game=>[game.league_key??game.league_name,game.league_name]));
   return [
    ['对手实力',strength.map(part=>pick(STRENGTH[part.id],match=>part.keys.includes(match.key)))],
-   ['比赛地点',[pick('主场比赛',match=>match.venue==='H'),pick('客场比赛',match=>match.venue==='A')]],
    ['联赛',[...leagues].map(([key,name])=>pick(name,match=>(league(match)?.league_key??league(match)?.league_name)===key,true))],
   ].map(([title,rows])=>({title,rows:rows.filter(row=>row.matches.length).map(row=>({label:row.label,name:row.name,...teamRow(row.matches)}))}))
    .filter(section=>section.rows.length>1);
  }
  function teamTables(job,{groups:played,strength}){
-  const all=abMatches(job).matches.map(match=>({...match,cards:cards(job,match)}));
+  const all=abFiltered(job,abMatches(job).matches).map(match=>({...match,cards:cards(job,match)}));
   const groups=['A','B'].filter(group=>played[group]&&all.some(match=>match.group===group));
   const sections={};
   return {groups,totals:Object.fromEntries(groups.map(group=>[group,teamRow(all.filter(match=>match.group===group))])),
@@ -131,7 +130,7 @@ const detailedAnalysis=(()=>{
   return `<div class="analysis-choices">${PLACES.map(([id,label])=>button('place:'+id,label,choice.place===id)).join('')}</div>
    ${rows.length?`<div class="table-scroll" data-analysis-scroll="players"><table class="ab-table"><thead><tr><th>球员</th><th>位置</th>${columns.map(head).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row" translate="no">${esc(resultPlayerName(row,row.variant,job)||'#'+row.native_id)}</th><td>${row.position?esc(eventPosition(row.position)):'—'}</td>${columns.map(([id,,format])=>`<td>${text(format,row[id])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="tiny muted">这个位置没有球员出场。</p>'}
    ${partial?`<p class="tiny muted">进球和助攻来自 ${data.goals_used} / ${data.matches} 场，红黄牌来自 ${data.cards_used} / ${data.matches} 场。其余场次没有记录或未通过核对。</p>`:''}
-   ${data.players.some(row=>row.matches&&row.minutes==null)?'<p class="tiny muted">旧版本的比赛没有出场时间：只计首发，不算每 90 分钟数据。</p>':''}`;
+   ${data.players.some(row=>row.matches&&row.minutes==null)?'<p class="tiny muted">这些比赛没有出场时间：只计首发，不算每 90 分钟数据。</p>':''}`;
  }
  function view(job,{data,tables}){
   if(!tables.groups.length)return '<p class="tiny muted">没有可分析的比赛。</p>';
@@ -149,7 +148,7 @@ const detailedAnalysis=(()=>{
  }
 
  // Loading and redrawing -----------------------------------------------------
- const known=new Map(),keyOf=job=>[job.id,job.completed,job.status].join(':'),running=job=>['queued','running'].includes(job.status);
+ const known=new Map(),keyOf=job=>[job.id,job.completed,job.status,splitQuery(abFilter(job))].join(':'),running=job=>['queued','running'].includes(job.status);
  const offered=job=>Boolean(job?.completed)&&!job.tactical_screen&&!job.attribute_screen&&!['setpiece_episode','season'].includes(job.experiment_type);
  function content(job){
   if(running(job))return '<p class="tiny muted">比赛结束后可以查看。</p>';
@@ -160,10 +159,10 @@ const detailedAnalysis=(()=>{
  function load(){
   const job=selectedJob;
   if(!offered(job)||running(job)||known.has(keyOf(job)))return;
-  const entry={};
+  const entry={},query=splitQuery(abFilter(job));
   known.clear(); // only the experiment on the page is kept here; the server keeps its part
   known.set(keyOf(job),entry);
-  api('/api/jobs/'+encodeURIComponent(job.id)+'/analytics').then(data=>{entry.tables=teamTables(job,data);entry.data=data;})
+  api('/api/jobs/'+encodeURIComponent(job.id)+'/analytics'+(query&&'?'+query)).then(data=>{entry.tables=teamTables(job,data);entry.data=data;})
    .catch(error=>{entry.error=error.message;}).finally(draw);
  }
  const scrolled={};

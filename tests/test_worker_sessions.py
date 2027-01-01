@@ -53,6 +53,21 @@ class WorkerSessionTests(unittest.TestCase):
    DesktopWarmRunner._capabilities_cache.clear()
    runner=self.runner(dict(protocol=2,max_jobs=limit,execution_context_reset=True,per_match_resource_release=True))
    self.assertFalse(runner.counted_sessions,limit)
+ def test_a_slow_answer_is_waited_for_and_asked_for_once_more(self):
+  able=dict(protocol=2,max_jobs=1000,execution_context_reset=True,per_match_resource_release=True);asked=[]
+  def run(command,**options):
+   asked.append(options['timeout'])
+   if len(asked)<2 or never:raise subprocess.TimeoutExpired(command,options['timeout'])
+   return subprocess.CompletedProcess(command,0,json.dumps(able).encode(),b'')
+  for never in (False,True):
+   asked.clear();DesktopWarmRunner._capabilities_cache.clear()
+   with patch('desktop_warm_batch.subprocess.run',run):
+    if not never:self.assertTrue(DesktopWarmRunner(self.root).counted_sessions)
+    else:
+     with self.assertRaisesRegex(RuntimeError,'两次.*可继续此实验'):DesktopWarmRunner(self.root)
+     # Nothing was learnt: the run asks again when it is continued.
+     self.assertEqual(DesktopWarmRunner._capabilities_cache,{})
+   self.assertEqual(len(asked),2);self.assertGreaterEqual(min(asked),300)
  def test_host_change_invalidates_capability_cache(self):
   self.runner({},79)
   (self.root/'fm27_native/FM27Simulator.exe').write_bytes(b'upgraded-worker')

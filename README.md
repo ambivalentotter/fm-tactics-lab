@@ -31,7 +31,7 @@ You need Windows x64, WebView2, the Microsoft Visual C++ x64 runtime and an inst
 - **Complete English**, with the game's own names for roles, positions and instructions.
 - **Faster batches.** Engines stay open between matches, and each finished match is saved once.
 - **Tactic list.** All tactics to test and to play against in one list, kept between sessions. Import many FMF files at once.
-- **Comparisons** of 2 to 48 tactics against the same opponents, or of your team with a saved setup (A/B), with xG, goals, points and 95% ranges.
+- **Comparisons** of 2 to 48 tactics against the same opponents, or of your team with a saved setup (A/B), with estimated points, xG, goals, points won and 95% ranges.
 - **Tactic record.** How one tactic fared against every other, over all your experiments.
 - **Match conditions.** Underdog, evenly matched or favourite, home and away, with exact shares for several opponents.
 - **Labs that plan their own matches** and say which changes are proven and which are not.
@@ -57,7 +57,7 @@ Experiments made with v1216 or an earlier version of this fork open in this vers
 
 To compare more than the tactic, for example players or set pieces, choose **Home v Away** in the same window and save the present setup as A. Everything else is described in the [user guide](docs/GUIDE.en.md).
 
-Luck decides much of a single match: the xG difference varies by about 1.3 from match to match. With 1,000 matches per tactic the 95% range is about ±0.11 xG, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
+Luck decides much of a single match: the xG difference varies by about 1.3 from match to match. Tactics are therefore compared by estimated points, which use the chances, goals and points of all matches. With 1,000 matches per tactic the 95% range is about ±0.08 points per match, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
 
 **Fast mode** plays the same complete matches but collects only scores and team statistics.
 
@@ -92,7 +92,7 @@ With your team loaded from a save, **Season** in the save area plays its whole l
 The season window of the original project is still included. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-17.exe --season
+.\FM27-Tactics-Lab-v1216-fork-19.exe --season
 ```
 
 ## How it works

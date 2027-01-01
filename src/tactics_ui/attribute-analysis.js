@@ -44,11 +44,11 @@ async function openAttributeScreen() {
    <p class="tiny muted">标准档位会分别测试 8、12、16 等基准值，可修改为最多 3 个 1–19 的整数；比赛量会相应增加。</p>
    <label>稳定推荐参考配对数 <input data-screen-stable-min type="number" min="2" max="200" step="1" value="8" required></label>
    <p class="tiny muted">“稳定推荐”所需的配对数，不增加场次。</p>
-   <label>候选收益线 <input data-screen-threshold type="number" min="0" max="1" step="0.005" value="0.02" required></label>
-   <label>强候选收益线 <input data-screen-strong type="number" min="0" max="1" step="0.005" value="0.05" required></label>
+   <label>候选收益线 <input data-screen-threshold type="number" min="0" max="1" step="0.005" value="0.01" required></label>
+   <label>强候选收益线 <input data-screen-strong type="number" min="0" max="1" step="0.005" value="0.03" required></label>
    <label>每位置每榜候选上限 <input data-screen-candidates type="number" min="1" max="15" step="1" value="5" required></label>
    <label>总览最多推荐 <input data-screen-recommendations type="number" min="1" max="5" step="1" value="3" required></label>
-   <p class="tiny muted">总收益榜和每点榜各取候选后去重。收益线用于总收益；每点筛选线为收益线除以计划提升点数。</p>
+   <p class="tiny muted">总收益榜和每点榜各取候选后去重。收益线以每场估计积分计，用于总收益；每点筛选线为收益线除以计划提升点数。</p>
    </div></details>
    <p data-screen-estimate class="tiny muted"></p><p data-screen-status role="status"></p>
    <div class="dialog-actions"><button type="button" class="button" data-screen-reset>重置</button>
@@ -201,6 +201,20 @@ async function openAttributeScreen() {
  estimate();
 }
 
+// The validation against each opponent; its home and away matches count together.
+function attributeOpponents(opponents){
+ const rows=new Map(),seen=new Map();
+ for(const {name,matchup,reverse,n,delta} of opponents){
+  // Two opponents of one name stay apart.
+  const place=JSON.stringify([name,matchup,reverse]),number=(seen.get(place)||0)+1,key=JSON.stringify([name,matchup,number]);
+  seen.set(place,number);
+  if(!rows.has(key))rows.set(key,{name,matchup,n:0,delta:null});
+  const row=rows.get(key),all=row.n+n;
+  if(n)row.delta=((row.delta??0)*row.n+delta*n)/all;
+  row.n=all;
+ }
+ return [...rows.values()];
+}
 function attributeResearchReport(job) {
  const settings = job.attribute_screen;
  const rows = job.attribute_report || [];
@@ -208,6 +222,8 @@ function attributeResearchReport(job) {
  const range = row => row.n > 1 && row.standard_error != null
   ? abRange(row.xg_difference_per_three, row.standard_error, row.n - 1).map(number).join(' ～ ') : '—';
  const label = row => esc(catalog.attributes[row.attribute].label);
+ // Older experiments were judged by the xG difference.
+ const estimated = settings.measure === 'points', measure = estimated ? 'estimated_points' : 'xg_difference';
  const candidateThreshold = settings.candidate_threshold ?? .02;
  const strongThreshold = settings.strong_threshold ?? .05;
  const recommendationLimit = settings.recommendation_limit ?? 3;
@@ -225,7 +241,7 @@ function attributeResearchReport(job) {
   if (aComplete !== bComplete) return aComplete ? -1 : 1;
   if (aComplete && a.xg_difference_per_three !== b.xg_difference_per_three)
    return b.xg_difference_per_three - a.xg_difference_per_three;
-  return (b.exploration.metrics.xg_difference.delta ?? -Infinity) - (a.exploration.metrics.xg_difference.delta ?? -Infinity);
+  return (b.exploration.metrics[measure].delta ?? -Infinity) - (a.exploration.metrics[measure].delta ?? -Infinity);
  };
  const conclusion = row => row.recommended
   ? ({stable:'稳定推荐',recommended:'一般推荐',preliminary:'初步关注'}[row.recommendation_tier] || '初步关注')
@@ -238,14 +254,14 @@ function attributeResearchReport(job) {
   const context = all[0] || settings.cases.find(row=>row.slot===slot);
   const passed = all.filter(row=>row.recommended).sort((a,b)=>b.xg_difference_per_three-a.xg_difference_per_three).slice(0,recommendationLimit);
   const sensitive = all.filter(row=>row.recommended).sort((a,b)=>(b.xg_difference_per_point??-Infinity)-(a.xg_difference_per_point??-Infinity)).slice(0,recommendationLimit);
-  const candidates = all.filter(row=>row.selected).sort((a,b)=>b.exploration.metrics.xg_difference.delta-a.exploration.metrics.xg_difference.delta);
+  const candidates = all.filter(row=>row.selected).sort((a,b)=>b.exploration.metrics[measure].delta-a.exploration.metrics[measure].delta);
   const explored=all.filter(row=>row.exploration.n===settings.exploration_seeds.length).length;
   const validationTargets=validationMode==='full'?all:candidates;
   const validated=validationTargets.filter(row=>row.n===validationCount).length;
   return `<tr><td>${slot+1}. <span translate="no">${esc(context?.player)}</span><br>${(context?.phases||[]).map(attributeRoleLabel).map(esc).join('<br>')}</td>
    <td>${passed.length ? passed.map(row=>`<strong>${label(row)}（${number(row.xg_difference_per_three)}）</strong><br><small>${evidence(row)}</small>`).join('<br>') : '暂无独立复测为正的推荐'}</td>
    <td>${sensitive.length ? sensitive.map(row=>`${label(row)}（每点 ${number(row.xg_difference_per_point)}）<br><small>${evidence(row)}</small>`).join('<br>') : '暂无每点敏感度结果'}</td>
-   <td>${candidates.length ? candidates.map(row=>`${label(row)}（${number(row.exploration.metrics.xg_difference.delta)}）`).join('、') : `没有达到 +${candidateThreshold.toFixed(3)} 的探索候选`}</td>
+   <td>${candidates.length ? candidates.map(row=>`${label(row)}（${number(row.exploration.metrics[measure].delta)}）`).join('、') : `没有达到 +${candidateThreshold.toFixed(3)} 的探索候选`}</td>
    <td style="white-space:nowrap">探索 ${explored} / ${settings.expected_attribute_counts?.[String(slot)] ?? all.length}<br>验证 ${validated} / ${validationTargets.length}</td></tr>`;
  }).join('');
  const detail = settings.tested_slots.map(slot => {
@@ -260,10 +276,10 @@ function attributeResearchReport(job) {
    ? [['possession','控球'],['pass_completion','传球成功率'],['passes','传球次数'],['xg','xG']]
    : [['xg','xG'],['shots','射门'],['shots_on_target','射正'],['goals_for','进球']];
   return `<details><summary>${slot+1}. <span translate="no">${esc(all[0].player)}</span> · ${all.length} 项属性</summary>
-   <div class="table-scroll"><table><thead><tr><th>实际收益排名</th><th>每点敏感度排名</th><th>候选属性</th><th>原值 → 测试值</th><th>探索 xG 差变化</th><th>验证总影响</th><th>每点敏感度</th><th>95% 区间</th><th>探索／验证配对</th><th>证据等级</th></tr></thead><tbody>
-   ${all.map((row,index)=>`<tr><td>${row.n===validationCount&&row.xg_difference_per_three!=null?index+1:'—'}</td><td>${sensitivityRank.get(row.attribute)??'—'}</td><td>${label(row)}</td><td>${testedRange(row)}</td><td>${number(row.exploration.metrics.xg_difference.delta)}</td><td>${number(row.xg_difference_per_three)}</td><td>${number(row.xg_difference_per_point)}</td><td>${range(row)}</td><td>${row.exploration.n} / ${row.n}</td><td>${conclusion(row)}</td></tr>
-    <tr><td colspan="10"><small>角色相关球队指标：${roleKeys.map(([key,name])=>`${name} ${number(row.metrics[key]?.delta)}`).join(' / ')}；正种子 ${row.positive_seed_rate==null?'—':`${(100*row.positive_seed_rate).toFixed(0)}%`}<br>${evidence(row)}<br>
-     ${row.opponents.map(op=>`<span translate="no">${esc(op.name)}</span>${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}${settings.home_away?` · ${op.reverse!==settings.side?'客场':'主场'}`:''}：${number(op.delta)}，${op.n} 对`).join('；')}</small></td></tr>`).join('')}
+   <div class="table-scroll"><table><thead><tr><th>实际收益排名</th><th>每点敏感度排名</th><th>候选属性</th><th>原值 → 测试值</th>${estimated?'<th>探索估计积分变化</th><th>验证估计积分变化</th><th>验证净 xG 变化</th>':'<th>探索 xG 差变化</th><th>验证总影响</th>'}<th>每点敏感度</th><th>95% 区间</th><th>探索／验证配对</th><th>证据等级</th></tr></thead><tbody>
+   ${all.map((row,index)=>`<tr><td>${row.n===validationCount&&row.xg_difference_per_three!=null?index+1:'—'}</td><td>${sensitivityRank.get(row.attribute)??'—'}</td><td>${label(row)}</td><td>${testedRange(row)}</td><td>${number(row.exploration.metrics[measure].delta)}</td><td>${number(row.xg_difference_per_three)}</td>${estimated?`<td>${number(row.metrics.xg_difference?.delta)}</td>`:''}<td>${number(row.xg_difference_per_point)}</td><td>${range(row)}</td><td>${row.exploration.n} / ${row.n}</td><td>${conclusion(row)}</td></tr>
+    <tr><td colspan="${estimated?11:10}"><small>角色相关球队指标：${roleKeys.map(([key,name])=>`${name} ${number(row.metrics[key]?.delta)}`).join(' / ')}；正种子 ${row.positive_seed_rate==null?'—':`${(100*row.positive_seed_rate).toFixed(0)}%`}<br>${evidence(row)}<br>
+     ${attributeOpponents(row.opponents).map(op=>`${labOpponentName(op.name)}${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}：${number(op.delta)}，${op.n} 对`).join('；')}</small></td></tr>`).join('')}
    </tbody></table></div></details>`;
  }).join('');
  return `<section class="card match-statistics" id="attribute-recommendations"><div class="card-head"><h3>关键属性推荐总览</h3><button class="button" id="export-attribute-report">导出独立报告</button></div>
@@ -305,7 +321,7 @@ bind = function () {
   const translate=window.FM27I18n.translate;
   const walker=doc.createTreeWalker(doc.documentElement,NodeFilter.SHOW_TEXT);
   for(let node; (node=walker.nextNode());){
-   if(!node.parentElement.closest('style,[translate="no"]'))node.data=translate(node.data);
+   if(!node.parentElement.closest('style'))node.data=node.parentElement.closest('[translate="no"]')?window.FM27I18n.label(node.data):translate(node.data);
   }
   downloadFile(`attribute-report-${selectedJob.id}.html`,'<!doctype html>'+doc.documentElement.outerHTML,'text/html;charset=utf-8');
  };

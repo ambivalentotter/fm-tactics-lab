@@ -57,7 +57,7 @@ class QueueCase(HistoryCase):
                     test.inputs.setdefault(name, set()).add(hashlib.sha256(task['config'].read_bytes()).hexdigest())
                     task['path'].write_text(f"log {task['seed']}", encoding='utf8')
                     xg = int(hashlib.sha256(f"{task['variant']} {task['seed']}".encode()).hexdigest()[:4], 16)/20000
-                    teams = [{'xg': xg, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2
+                    teams = [{'xg': xg, 'possession': .5, 'shots': 9, 'shots_on_target': 3, 'completed_passes': 5, 'passes': 10}] * 2
                     teams[1] = {**teams[1], 'xg': 1.6}
                     result({**match(task['seed'], 0), 'verified': True, 'variant': task['variant'], 'log': task['path'].name,
                             'log_sha256': hashlib.sha256(task['path'].read_bytes()).hexdigest(), 'statistics': {'teams': teams}})
@@ -173,7 +173,7 @@ class OrderTests(QueueCase):
 
     def test_the_tactics_of_one_that_waited_are_checked_when_its_turn_comes(self):
         a, b, c, d = self.add(), self.add('Second'), self.add(), self.start_plan(
-            'Lab', plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+            'Lab', plan='automatic', kind='role', slots=[9], groups=[], target=.32, confidence=.8, direction='improve', interactions='flag')
         real = app.legality.judge
 
         def judge(server, tactic, base=None):
@@ -349,14 +349,17 @@ class SeveralTests(QueueCase):
         self.ended(*together)
         self.assertEqual([(sorted(self.played[key]), self.inputs[key], app.JOBS[key]['metrics']) for key in together], alone)
         for key in together:
-            folder = app.JOBS[key]['_dir']
-            self.assertEqual(len(list(folder.glob('*_seed_*.jsonl'))), app.JOBS[key]['completed'])
+            # One log for each match. The logs of a finished experiment are packed behind it, so they are loose or packed.
+            folder, runs = app.JOBS[key]['_dir'], app.JOBS[key]['runs']
+            names = {path.name for path in folder.glob('*_seed_*.jsonl')} | {name for name in match_files.packed_in(folder).files if name.endswith('.jsonl')}
+            self.assertEqual((names, len(names)), ({run['log'] for run in runs}, app.JOBS[key]['completed']))
+            self.assertEqual([match_files.read(folder, run['log']).decode() for run in runs], [f"log {run['seed']}" for run in runs])
 
 
 class PlannedTests(QueueCase):
     """Experiments planned in rounds: each round follows from the results of the ones before."""
     def test_the_same_rounds_and_results_as_alone(self):
-        plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+        plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.32, confidence=.8, direction='improve', interactions='flag')
 
         def outcome(key):
             self.until(lambda: app.JOBS[key]['status'] not in ('queued', 'running'), 300)

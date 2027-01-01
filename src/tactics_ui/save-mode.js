@@ -591,13 +591,23 @@ function historicalConditions(job){
  if(descriptions.every(([,description])=>description===descriptions[0][1]))return descriptions[0][1];
  return descriptions.map(([group,description])=>(job.setups?comparedName(job,group)+' · ':group==='A'?'战术 A：':'战术 B：')+description).join('｜');
 }
-function careerOpponentTable(j){
+// Results against each opponent as the server gives them for all matches, here of those the filter of two tactics leaves.
+function careerOpponentMetrics(job){
+ if(!abFilter(job).quality)return job.opponent_metrics||{};
+ const matches=abFiltered(job,abMatches({...job,test_rounds:null}).matches).filter(match=>match.own);
+ return Object.fromEntries(Object.keys(job.opponent_metrics||{}).map(key=>[key,Object.fromEntries(['A','B'].map(group=>{
+  const part=matches.filter(match=>match.key===key&&match.group===group);
+  return [group,part.length?{...abTactic(part),win_rate:statMean(match=>+(match.gf>match.ga))(part),possession:statMean(match=>match.own.possession)(part),
+   shots:statMean(match=>match.own.shots)(part),pass_completion:statRatio(match=>match.own.completed_passes,match=>match.own.passes)(part)}:null];
+ }))]));
+}
+function careerOpponentTable(j,metrics=j.opponent_metrics||{}){
  const totalScope=careerResultScope(j,true);
  const specs=new Map(Object.values(j.schedule||{}).map(spec=>[spec.opponent_key,spec]));
  // A league has the same word in every row; the column is for opponents from several.
  const leagues=new Set([...specs.values()].map(spec=>spec.league_name).filter(Boolean)).size>1;
- const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)} · ${g==='A'?'对照':'本次'}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${m.wins}／${m.draws}／${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
- return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均积分</th><th>预期进球／预期失球</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+ const rows=Object.entries(metrics).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)} · ${g==='A'?'对照':'本次'}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${m.wins}／${m.draws}／${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
+ return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均实得积分</th><th>预期进球／预期失球</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
 resultsView=function(){
@@ -629,10 +639,7 @@ resultsView=function(){
   }
  }
  if(j.schedule)html=html.replaceAll('主队视角','己方视角').replaceAll('主队胜率','己方胜率');
- if(j.schedule&&!isComparison(j)){
-  if(j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
-  if(new Set(Object.values(j.schedule).map(game=>game.venue)).size>1||j.experiment_type==='save_opponents')html=careerVenueSummary(j)+html;
- }
+ if(j.schedule&&!isComparison(j)&&j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
  const busy=['queued','running'].includes(j.status);
  return `<div class="card experiment-heading"><div class="experiment-name"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
   <button class="button small" id="open-experiment-history">历史实验</button>
@@ -684,24 +691,4 @@ function careerMatch(job,run){
  if(!fixture||!run.result?.score)return null;
  const i=fixture.tested_side,score=run.result.score,stats=run.statistics?.teams;
  return {fixture,variant:run.variant,seed:run.seed,gf:score[i],ga:score[1-i],xg:stats?.[i]?.xg,xga:stats?.[1-i]?.xg};
-}
-function careerVenueSummary(job){
- const games=job.runs.map(r=>careerMatch(job,r)).filter(Boolean);
- if(!games.length)return '';
- const groups=[...new Set(games.map(m=>m.fixture.group))];
- const tables=groups.map(group=>{
-  const matches=games.filter(m=>m.fixture.group===group);
-  const rows=[['','全部'],['H','主场'],['A','客场']].map(([venue,label])=>{
-   const part=matches.filter(m=>!venue||m.fixture.venue===venue);
-   const valid=part.filter(m=>Number.isFinite(m.xg)&&Number.isFinite(m.xga));
-   const wins=part.filter(m=>m.gf>m.ga).length,draws=part.filter(m=>m.gf===m.ga).length;
-   const sum=(items,key)=>items.reduce((n,m)=>n+m[key],0);
-   const mean=key=>valid.length?fmt(sum(valid,key)/valid.length):'—';
-   return '<tr>'+[label,part.length,wins,draws,part.length-wins-draws,sum(part,'gf'),sum(part,'ga'),part.length?fmt((3*wins+draws)/part.length):'—',mean('xg'),mean('xga')].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
-  }).join('');
-  return '<div class="table-scroll"><table><caption>'+esc(variantLabel(group,job))+'</caption><thead><tr>'+
-   ['场地','场数','胜','平','负','进球','失球','场均积分','场均预期进球','场均预期失球'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
- }).join('');
- const scope=careerResultScope(job,true);
- return '<section class="card" id="career-venue-summary"><div class="card-head"><h3>主客场表现'+(scope?' · '+scope:'')+'</h3></div>'+tables+'</section>';
 }

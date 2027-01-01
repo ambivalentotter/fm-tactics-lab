@@ -26,11 +26,11 @@ assert.equal(c.distributionRows(c.distributionVariants(twins),false).length,2);
 // One closed section with the totals; a selector only where there is a choice.
 const html=c.eventDistribution(job);
 assert.equal(html.match(/<table/g).length,1);assert.match(html,/^<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>/);
-assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.match(html,/场地/);assert.doesNotMatch(html,/战术 A/);
-assert.doesNotMatch(c.eventDistribution(twins),/球队实力|场地/);
+assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.doesNotMatch(html,/场地|[主客]场/);assert.doesNotMatch(html,/战术 A/);
+assert.doesNotMatch(c.eventDistribution(twins),/球队实力/);
 assert.equal(c.eventDistribution({id:'n',distributions:{}}),'');
-c.distributionChoice.set('x',{quality:'underdog',venue:'A'});
-assert.match(c.distributionBody(job),/10 场有事件记录/);assert.doesNotMatch(c.distributionBody(job),/未通过核对/);
+c.distributionChoice.set('x',{quality:'underdog'});
+assert.match(c.distributionBody(job),/20 场有事件记录/);assert.doesNotMatch(c.distributionBody(job),/未通过核对/);
 job.distributions.B_0_A.unverified_goal_matches=1;assert.match(c.distributionBody(job),/未通过核对/);
 
 // The key figures start with points and xG difference, each with its range; without a range they say so. A comparison has them in its report.
@@ -42,9 +42,9 @@ const metrics={n:40,wins:13,draws:7,losses:20,win_rate:.325,win_interval:[.2,.48
 const overview=more=>r.experimentOverview({id:'o',status:'complete',metrics:{B:metrics},tactic_snapshots:{B:{name:'T'}},...more});
 const runs=(variant,...differences)=>differences.map((xg,seed)=>({variant,seed,result:{score:[1,0]},statistics:{teams:[{xg},{xg:0}]}}));
 const shown=overview({runs:runs('B',.5,1.5,1)}),[,low,high]=/95% 区间 ([+-][\d.]+) ～ ([+-][\d.]+)/.exec(shown);
-assert.ok(shown.indexOf('场均积分')<shown.indexOf('场均净 xG')&&shown.indexOf('场均净 xG')<shown.indexOf('胜率')&&shown.includes('<strong>+1.00</strong>')&&low<1&&high>1);
+assert.ok(shown.indexOf('场均实得积分')<shown.indexOf('场均净 xG')&&shown.indexOf('场均净 xG')<shown.indexOf('胜率')&&shown.includes('<strong>+1.00</strong>')&&low<1&&high>1);
 // Points of the matches shown: won, drawn, lost; the range stays within 0 to 3.
-assert.match(overview({runs:runs('B',1,1,1).map((run,i)=>({...run,result:{score:[[1,0],[1,1],[0,1]][i]}}))}),/场均积分<\/small><strong>1\.33<[^]*?95% 区间 0\.00 ～ 3\.00/);
+assert.match(overview({runs:runs('B',1,1,1).map((run,i)=>({...run,result:{score:[[1,0],[1,1],[0,1]][i]}}))}),/场均实得积分<\/small><strong>1\.33<[^]*?95% 区间 0\.00 ～ 3\.00/);
 assert.match(overview({runs:runs('B',.5)}),/还不能给出 95% 区间/);
 assert.doesNotMatch(overview({runs:[{variant:'B',seed:1,result:{score:[1,0]}}]}),/场均净 xG/);
 assert.doesNotMatch(overview({mode:'comparison',runs:[...runs('A',1,2),...runs('B',1,3)]}),/<small>场均净 xG/);

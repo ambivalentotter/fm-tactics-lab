@@ -205,17 +205,17 @@ class FalseShareTests(unittest.TestCase):
         value = settings([3], target=.2)
         self.assertEqual(value['plan']['mode'], 'direct')
         first, second = {}, {}
-        for sd in (.3, plan.SD, 1.7, 9.):
+        for sd in (.3, plan.SD_XG, 1.7, 9.):
             rng = random.Random(6)
             # After the first look: its matches are played, the second look's are asked for.
             claims, _, cells, sizes, missing = self.run_retest(value, lambda cell: rng.gauss(.1 * sd * len(cell), sd), stop=2)
             first[sd], second[sd] = len(cells[()]), sizes['have'][()] if missing else len(cells[()])
-            if sd >= plan.SD:
+            if sd >= plan.SD_XG:
                 self.assertIn('running', [c['state'] for c in claims])
         self.assertEqual(len(set(first.values())), 1)
-        self.assertAlmostEqual(second[1.7] / second[plan.SD] / (1.7 / plan.SD) ** 2, 1, delta=.25)
+        self.assertAlmostEqual(second[1.7] / second[plan.SD_XG] / (1.7 / plan.SD_XG) ** 2, 1, delta=.25)
         # A spread beyond the sanity limit is not planned for.
-        self.assertAlmostEqual(second[9.] / second[plan.SD] / (plan.SD_LIMITS[1] / plan.SD) ** 2, 1, delta=.3)
+        self.assertAlmostEqual(second[9.] / second[plan.SD_XG] / (plan.SD_LIMITS[1] / plan.SD_XG) ** 2, 1, delta=.3)
         # Quiet results: the first look already holds the information of every look.
         self.assertEqual(second[.3], first[.3])
         self.assertTrue(all(c['state'] != 'running' for c in claims) or sd != .3)

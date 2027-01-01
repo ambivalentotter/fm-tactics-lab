@@ -8,16 +8,19 @@ different search can change how good the tactic is but never whether the claim h
   first_rows(settings, size, valid)   match set-ups [(options, context), ...] of round 1; match i of the
                                 round plays set-up i modulo their number
   learn(settings, matches, sizes, valid)   state after the finished rounds; ``matches`` is [(options, context, value), ...]
-                                in playing order, ``sizes`` the sizes of those rounds. The state has
+                                in playing order, ``sizes`` the sizes of those rounds. A match whose value is None is not used.
+                                The state has
       rows(number, size)        set-ups of round ``number`` (2, 3, ...)
       best                      {'options': [...], 'changes': [...]}: tactic to recommend;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
                                 two players who swap places are one change of two options
-      noise                     spread of xG difference between like matches
+      estimate                  (gain, standard error) of that tactic over the user's own, in the unit of the measure, or None:
+                                what the matches played so far say, with what such estimates have been wrong by
+      noise                     spread of the measure between like matches
   describe(settings, matches)   figures for the depth display
 
 ``options`` is a sorted tuple with at most one option per setting, and
-valid(options) must be true. Standard library only; the same settings and matches must always
+valid(options) must be true. Nothing outside the standard library; the same settings and matches must always
 give the same answers: no clock, no global random state.
 
 How it searches. A match teaches about every change in its tactic, so tactics mix
@@ -33,7 +36,8 @@ learned from the matches. The recommended tactic is the one with the best cautio
 CAUTION standard errors (and PRICE for each change when more than roles is searched), so a change without support of its own is left out, and a strong
 tactic may keep all its settings. Two players who swap places in one phase are one change throughout: proposed, judged,
 paid for, removed and listed as one, with an effect of their own that all role choices for the two share. A few options may have a large effect of their own: the matches say which.
-The predicted gain of the best of many candidates is too high, so it is not reported.
+The model's own gain of the best of many candidates is too high, most of all after the first round, when its tactic
+has changes that were never played together. So the estimate is a share of it (HONEST), and its error grows with it (FAR).
 
 settings['start'] (optional) holds effects learned from earlier matches, {'role|0|Winger': [value, sd], ...}.
 They are a starting point only: the search weighs "true as given", "half true" and "worthless" by how well
@@ -43,8 +47,12 @@ import math
 import random
 from math import sumprod
 
-VERSION = 11
+import desktop_points
+
+VERSION = 12
 SD = 1.32               # xG difference per match within a block
+UNIT = {'xg': 1., 'points': .624}   # settings['measure']: what one xG is worth in it. Every other figure here is in xG
+SPREAD = {'xg': SD, 'points': math.sqrt(desktop_points.LUCK[2][2]) / UNIT['points']}    # luck of one match, before the matches show it
 MAX_OPTIONS = 2500
 FIRST = .4              # first round, as a share of the search
 ROUND = 250             # least wanted size of a later round: each round waits for its slowest match
@@ -55,6 +63,9 @@ CHANGED = {'cell': .35, 'player': .12, 'team': .35, None: .4}   # chance that ro
 MOVES = 3               # players moved per phase in one tactic
 CHAINS_TRIED = 8        # chains of two or three moves tried for a tactic
 ADDED = 6               # single moves tried beside those it has
+HONEST = .6             # share of the model's gain that fresh matches confirmed
+DOUBT = .2              # and how far they were off, in xG
+FAR = .5                # and as a share of the model's gain
 CAUTION_WIDE = 1.       # when more than roles is searched: more options, more chances to be fooled
 PRICE = .01             # xG each change must add, unless only roles are searched
 WIDE_LEAST = 2000       # fewest search matches when more than roles is searched (a budget of 2,500)
@@ -485,10 +496,11 @@ def first_rows(settings, size, valid):
 
 
 class learn:
-    """Bayesian regression of xG difference on blocks and shared features."""
+    """Bayesian regression of what the matches measured on blocks and shared features."""
 
     def __init__(self, settings, matches, sizes, valid):
         self.settings, self.valid, self.number = settings, valid, len(sizes)
+        matches = [match for match in matches if match[2] is not None]
         self.space = space = _Space(settings)
         self.blocks = blocks = len(settings['contexts'])
         self.pairs = space.pairs(valid)
@@ -501,10 +513,12 @@ class learn:
             told.append(bool(known))
             usual.append(known[0] if known else USUAL.get(kind, 0.))
             spread.append(max(known[1], 1e-3) if known else space.size(name))
-        self.usual = usual
+        measure = settings.get('measure', 'xg')
+        self.usual, unit, self.luck = usual, UNIT[measure], SPREAD[measure]
         gram, right, total = [[0.] * size for _ in range(size)], [0.] * size, 0.
         groups = {}
         for row, context, value in matches:
+            value /= unit
             cells = groups.setdefault(row, {}).setdefault(context, [0, 0.])
             cells[0] += 1
             cells[1] += value
@@ -551,7 +565,7 @@ class learn:
                 # In units of the prior: value = centre + size * u, u ~ N(0, 1).
                 moved = [right[i] - sumprod(gram[i], centre) for i in range(size)]
                 rest = total - 2 * sumprod(right, centre) + sumprod(centre, [sumprod(line, centre) for line in gram])
-                ratio = 1 / SD ** 2
+                ratio = 1 / self.luck ** 2
                 single = [i for i in range(blocks, size) if space.names[i - blocks].split('|')[0] in ('own', 'alone', 'swap')]
                 first = list(sizes_)
                 for step in range(3 if RARE and single and matches else 1):
@@ -576,10 +590,12 @@ class learn:
         self.parts, self.weights = [self.parts[i] for i in keep], [self.weights[i] for i in keep]
         self.weights = [w / sum(self.weights) for w in self.weights]
         self.effects = [sum(w * part[1][i] for w, part in zip(self.weights, self.parts)) for i in range(size)]
-        self.noise = SD * math.sqrt(sum(w * part[3] for w, part in zip(self.weights, self.parts)))
+        self.noise = unit * self.luck * math.sqrt(sum(w * part[3] for w, part in zip(self.weights, self.parts)))
         self._pieces, self._columns, self._products = {}, [{} for _ in self.parts], [{} for _ in self.parts]
         chosen = self._cautious(self._pick(self.effects))
         self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])
+        gain, error = self._gain([chosen])[0]
+        self.estimate = (unit * HONEST * gain, unit * math.hypot(HONEST * error, DOUBT, FAR * gain)) if chosen else None
 
     def _promising(self, gram, right, usual, spread):
         """Features to keep when many options would get a part of their own; None keeps all."""
@@ -587,7 +603,7 @@ class learn:
         if len(single) <= SINGLES:
             return None
         others = sorted(set(range(self.size)) - set(single))
-        centre, ratio = [usual[i] for i in others], 1 / SD ** 2
+        centre, ratio = [usual[i] for i in others], 1 / self.luck ** 2
         inner, sizes = [[gram[a][b] for b in others] for a in others], [spread[i] for i in others]
         lower = _cholesky(inner, sizes, ratio)
         moved = [s * (right[a] - sumprod(line, centre)) * ratio for s, a, line in zip(sizes, others, inner)]

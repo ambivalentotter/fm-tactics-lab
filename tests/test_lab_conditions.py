@@ -17,7 +17,7 @@ KEEPER = [20] + [1] * 14
 
 
 def request(**changes):
-    value = dict(kind='role', side=0, phases=[0], slots=[5], plan='automatic', target=.6, confidence=.95,
+    value = dict(kind='role', side=0, phases=[0], slots=[5], plan='automatic', target=.32, confidence=.95,
                  opponents=['current'], seed_mode='fixed', first_seed=7, home_away=True)
     return {**value, **changes}
 

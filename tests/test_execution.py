@@ -4,7 +4,9 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from desktop_execution import verify_execution_player, verify_execution_probe
+import json
+
+from desktop_execution import compact_receipts, verify_execution_player, verify_execution_probe
 
 POLICY = {'understanding': 70, 'buy_in': 65, 'opposition': 55}
 
@@ -72,3 +74,26 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(verify_execution_probe(bad, POLICY, team, 1))
         bad = copy.deepcopy(row); bad['sample_calls'] = 0
         self.assertFalse(verify_execution_probe(bad, POLICY, team, 1))
+
+    def test_compact_receipts_keep_every_value_and_their_order(self):
+        rows = [dict(event='native_execution_probe', side=side, policy=dict(POLICY), build_calls=22, sample_calls=100,
+                     players=[player(i) for i in range(11)] + [dict(slot=11, overall=0, record_hex='00' * 34)])
+                for side in range(2)]
+        rows[1]['players'].append({'slot': 12, 'not a name': 1})
+        before = copy.deepcopy(rows)
+        text = json.dumps(before, ensure_ascii=False, separators=(',', ':'))
+        kept = compact_receipts(rows)
+        self.assertEqual(kept, before)
+        self.assertEqual(json.dumps(kept, ensure_ascii=False, separators=(',', ':')), text)
+        self.assertEqual(json.dumps(copy.deepcopy(kept), ensure_ascii=False, separators=(',', ':')), text)
+        for row in kept:
+            for record in row['players']:
+                self.assertIs(type(record), dict)
+        # A record stays an ordinary dict: changing one leaves the others alone.
+        kept[0]['players'][0]['extra'] = 1
+        kept[0]['players'][1]['slot'] = 99
+        self.assertNotIn('extra', kept[0]['players'][2])
+        self.assertEqual(kept[1]['players'][1], before[1]['players'][1])
+        self.assertIsNone(compact_receipts(None))
+        self.assertEqual(compact_receipts([1, {'players': None}, {}]), [1, {'players': None}, {}])
+

@@ -483,7 +483,7 @@ function openTacticList(){
   <div class="tactic-under"><p class="tactic-status tiny" data-tactic-status role="status"></p>
    <span class="tactic-chosen" data-tactic-chosen hidden><span class="tiny" data-tactic-selected role="status"></span><button type="button" class="button small" data-tactic-do="up" title="Alt + ↑">↑ 移到线上</button><button type="button" class="button small" data-tactic-do="down" title="Alt + ↓">↓ 移到线下</button><button type="button" class="button small" data-tactic-do="board" data-tactic-board></button><button type="button" class="button small" data-tactic-do="remove" title="Delete">移除</button></span></div>
   <div class="tactic-run"><p class="tiny" data-tactic-run role="status"></p>
-   <label class="tiny" data-tactic-early title="明显落后的战术在四分之一和一半的比赛后停止，省下的比赛分给其他战术。"><input type="checkbox">提前淘汰落后的战术</label></div>`;
+   <label class="tiny" data-tactic-early title="明显落后的战术在四分之一和一半的比赛后停止，但不早于每套 100 场；省下的比赛分给其他战术。"><input type="checkbox">提前淘汰落后的战术</label></div>`;
  const file=dialog.querySelector('[data-tactic-files]');
  const actions={
   import:()=>file.click(),

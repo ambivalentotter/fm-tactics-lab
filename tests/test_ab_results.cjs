@@ -6,7 +6,7 @@ const select=(options,value,attributes)=>`<select ${attributes}>${options.map(o=
 const c=vm.createContext({select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
- +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality',c);
+ +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality;globalThis.abFilters=abFilters',c);
 const near=(got,want)=>{assert.equal(got.length,want.length);got.forEach((value,index)=>assert.ok(Math.abs(value-want[index])<.0006,`${got} v ${want}`));};
 // Opponent 0: B minus A in net xG is .2 .4 .6 .0; opponent 1: -.5 -.5 -.3 -.3.
 const deltas=[[.2,.4,.6,0],[-.5,-.5,-.3,-.3]],runs=[];
@@ -53,8 +53,36 @@ assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]
 }
 // Critical values against published t tables.
 near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,1.984,1.962]);
-assert.match(c.abVerdict({range:[.1,.3]}),/净 xG：B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
-assert.match(c.abVerdict({range:[-.1,.3]}),/没有明确差别/);assert.match(c.abVerdict({range:null}),/太少/);
+// The verdict: the estimated points gap of the server, or net xG where there is none.
+{
+ const verdict=(points_gap,range,n=100,venues='HA',status='complete')=>{const [tone,html]=c.abVerdict({points_gap,status},{range,n,xgd:range&&(range[0]+range[1])/2},[...venues].map(venue=>({venue})));return [tone,html.replace(/<[^>]*>/g,'')].join('|');};
+ assert.equal(verdict([.12,.03,.21],[-.3,-.1]),'up|估计积分：B 更好 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+ assert.equal(verdict([-.12,-.21,-.03],null,200,'HH'),'down|估计积分：B 更差 每个主场约 -0.12（95% 区间 -0.21 ～ -0.03）');
+ assert.equal(verdict([.12,-.03,.27],[.1,.3]),'|估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
+ // While matches are to come the state so far is named as such, with its colour.
+ for(const status of ['queued','running','paused']){
+  assert.equal(verdict([.12,.03,.21],[-.3,-.1],100,'HA',status),'up|目前估计积分：B 领先 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+  assert.equal(verdict([-.12,-.21,-.03],[.1,.3],100,'HA',status),'down|目前估计积分：B 落后 每场约 -0.12（95% 区间 -0.21 ～ -0.03）');
+  assert.equal(verdict([.12,-.03,.27],[.1,.3],100,'HA',status),'|目前估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
+ }
+ assert.equal(verdict(null,[.1,.3],60),'up|净 xG：B 更好 估计积分需要每套至少 100 场');
+ // Matches without shots: net xG, with nothing to explain. Experiments of older versions say why.
+ assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
+ assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差 按净 xG 判断：此实验早于版本 19');
+ assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间 按净 xG 判断：此实验早于版本 19');
+ // The same by net xG below 100 matches.
+ assert.equal(verdict(null,[.1,.3],60,'HA','running'),'up|目前净 xG：B 领先 每场约 +0.20（95% 区间 +0.10 ～ +0.30） 估计积分需要每套至少 100 场');
+ assert.equal(verdict(undefined,[-.3,-.1],60,'HA','paused'),'down|目前净 xG：B 落后 每场约 -0.20（95% 区间 -0.30 ～ -0.10）');
+ assert.equal(verdict(null,[-.1,.3],60,'HA','running'),'|目前净 xG 没有明确差别： 每场约 +0.10（95% 区间 -0.10 ～ +0.30） 估计积分需要每套至少 100 场');
+ assert.equal(verdict(null,null,1,'HA','running'),'|比赛太少，还不能给出 95% 区间 估计积分需要每套至少 100 场');
+ // Only then does a tooltip say that it can change. The tables have their colours at any time.
+ const live=c.abReport({...job,status:'running',points_gap:[.12,.03,.21]}),ended=c.abReport({...job,status:'complete',points_gap:[.12,.03,.21]});
+ assert.match(live,/ab-verdict up" role="status" title="还会变化：全部比赛完成后才有最终结论。"><span>目前估计积分：B 领先/);assert.doesNotMatch(ended,/还会变化|目前/);
+ const body=html=>html.slice(html.indexOf('</strong>'));
+ assert.equal(body(live),body(ended));assert.match(live,/ab-delta (up|down)"/);assert.doesNotMatch(read('save-mode.css'),/ab-playing/);
+ const shown=c.abReport({...job,points_gap:[.12,.03,.21]});
+ assert.match(shown,/ab-verdict up" role="status"><span>估计积分：B 更好/);assert.match(shown,/场均实得积分/);assert.doesNotMatch(shown,/>积分</);
+}
 const order=()=>{const html=c.abReport(job);return html.indexOf('>Press<')<html.indexOf('>Block<');};
 c.setSort({key:'d.xgd',direction:1});assert.equal(order(),false);
 c.setSort({key:'d.xgd',direction:-1});assert.equal(order(),true);
@@ -68,24 +96,27 @@ assert.doesNotMatch(c.abReport(plain),/NaN|undefined|ab-toggle|tfoot/);
 assert.equal(c.abReport({mode:'comparison',runs:[]}),'');
 // More statistics: totals and ratios, from each side's point of view.
 const team=(xg,shots,target,passes,completed,possession)=>({xg,shots,shots_on_target:target,passes,completed_passes:completed,possession});
-const statistics=(mode,rows)=>{
- const html=c.matchStatistics({mode,runs:rows.map(([variant,score,...teams],seed)=>({variant,seed,result:{score},statistics:{teams}}))});
+const statistics=(mode,rows,more)=>{
+ const html=c.matchStatistics({mode,...more,runs:rows.map(([variant,score,...teams],seed)=>({variant,seed,result:{score},statistics:{teams}}))});
  return Object.fromEntries([...html.matchAll(/<tr><th scope="row">(.*?)<\/th>(.*?)<\/tr>/g)].map(([,label,cells])=>[label,[...cells.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(cell=>cell[1])]));
 };
 const made=[['A',[1,0],team(1,10,4,400,300,.5),team(.5,5,1,400,320,.5)],['A',[0,2],team(2,20,5,600,500,.6),team(1.5,15,5,400,280,.4)],
  ['B',[1,0],team(1.2,8,4,500,450,.55),team(.4,8,2,300,180,.45)],['B',[2,0],team(1.6,12,6,500,400,.65),team(.6,12,3,300,240,.35)]];
-// Each line: your team's A, B and B minus A, then the opponent's.
+// Each line: A, B and B minus A, in three groups. What the opponent did is what the tactic allowed.
 const both=statistics('comparison',made);
-assert.deepEqual(both['进球'],['0.50','1.50','+1.00','1.00','0.00','-1.00']);
-assert.deepEqual(both['xG'],['1.50','1.40','-0.10','1.00','0.50','-0.50']);
-assert.deepEqual(both['射正'].slice(3),['3.00','2.50','-0.50']);
-assert.deepEqual(both['每次射门 xG'].slice(3),['0.100','0.050','-0.050']);
-assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp','50.0%','0.0%','-50.0 pp']);
-assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp','75.0%','70.0%','-5.0 pp']);
-assert.deepEqual(both['控球率'].slice(0,3),['55.0%','60.0%','+5.0 pp']);
+assert.deepEqual(both['进球'],['0.50','1.50','+1.00']);assert.deepEqual(both['失球'],['1.00','0.00','-1.00']);
+assert.deepEqual(both['xG'],['1.50','1.40','-0.10']);assert.deepEqual(both['对手 xG'],['1.00','0.50','-0.50']);
+assert.deepEqual(both['被射正'],['3.00','2.50','-0.50']);
+assert.deepEqual(both['每次被射门 xG'],['0.100','0.050','-0.050']);
+assert.deepEqual(both['零封率'],['50.0%','100.0%','+50.0 pp']);
+assert.deepEqual(both['传球成功率'],['80.0%','85.0%','+5.0 pp']);
+assert.deepEqual(both['控球率'],['55.0%','60.0%','+5.0 pp']);
+assert.deepEqual(Object.keys(both),['进球','xG','射门次数','射正','射正率','每次射门 xG','失球','对手 xG','零封率','被射门次数','被射正','每次被射门 xG','控球率','传球次数','成功传球','传球成功率']);
+// Home v Away: both teams of the board. One tactic against a list: only what it did and allowed.
 const single=statistics('single',made.slice(2));
 assert.deepEqual([single['零封率'],single['xG'],single['进球'],single['成功传球']],[['100.0%','0.0%'],['1.40','0.50'],['1.50','0.00'],['425.00','210.00']]);
 assert.equal(Object.keys(single).length,11);
+for(const more of [{tactic_pool:{enabled:true}},{experiment_type:'save_opponents'}]){const listed=statistics('single',made.slice(2),more);assert.deepEqual([listed['失球'],listed['射门次数'],Object.keys(listed).length],[['0.00'],['10.00'],16]);}
 assert.match(c.matchStatistics(plain),/没有球队统计/);
 assert.doesNotMatch(c.matchStatistics(job),/NaN|undefined/);
 
@@ -120,15 +151,16 @@ const report=c.abReport(three);
 for(const text of ['劣势','势均力敌','优势','合计','+0.35','+1.20','-0.05','+0.50'])assert.ok(report.includes(text),text);
 assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,2);
 assert.doesNotMatch(report,/NaN|undefined|null/);
-// More statistics stays one narrow table: a team quality is chosen, not listed beside the others.
+// More statistics stays one narrow table: a team quality is chosen, not listed beside the others. Two tactics have one filter for all tables.
 const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
-assert.deepEqual(xg(),['2.00','2.50','+0.50','1.00','1.00','0.00']);
-c.statQuality.set('q','even');assert.deepEqual(xg(),['2.00','3.20','+1.20','1.00','1.00','0.00']);
-assert.match(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics(job),/data-stat-quality/);
+assert.deepEqual(xg(),['2.00','2.50','+0.50']);
+c.abFilters.set('q',{quality:'even'});assert.deepEqual(xg(),['2.00','3.20','+1.20']);
+assert.doesNotMatch(c.matchStatistics(three),/data-stat-quality/);assert.doesNotMatch(c.matchStatistics({...job,mode:'single'}),/data-stat-quality/);
 const one=many(strata,'single');one.runs=one.runs.filter(r=>r.variant[0]==='B');
+assert.match(c.matchStatistics(one),/data-stat-quality/);
 assert.doesNotMatch(c.matchStatistics(one),/NaN|undefined/);
 assert.equal(c.qualityReport(one).match(/<tr>/g).length,5);assert.doesNotMatch(c.qualityReport(one),/NaN|undefined|null/);
-assert.match(c.qualityReport(one),/场均积分/);
+assert.match(c.qualityReport(one),/场均实得积分/);
 // A mix adds a table by opponent, also for one tactic.
 const mixed={...job,mode:'single',runs:runs.filter(r=>r.variant[0]==='B')};
 assert.match(c.qualityReport(mixed),/各对手战术的结果.*对手战术[^]*Press[^]*Block/);

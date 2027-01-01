@@ -418,7 +418,7 @@ class EngineSessions:
                     row.get('event')=='native_interface_created' for row in read_rows(startup,live=True)
                 ):
                     self.startup_slot.release()
-                    starting=False
+                    starting=False;last_progress=time.perf_counter()
                 if pipe and not ended:
                     if self.feed(pipe,process,manifest,chunk,completed):last_progress=time.perf_counter()
                     if len(chunk)>=checked_space:
@@ -469,7 +469,8 @@ class EngineSessions:
                     with runner.lock:runner.active[key]={'variant':current['variant'],'seed':current['seed'],
                         'worker_completed':completed,'worker_total':len(chunk)}
                 waiting=idle and not ended and pipe.connected
-                timed_out=not waiting and now-last_progress>(runner.cleanup_timeout if ended or not pipe and completed==len(chunk)else runner.timeout)
+                timed_out=not waiting and now-last_progress>(runner.cleanup_timeout if ended or not pipe and completed==len(chunk)
+                                                            else runner.start_timeout if starting else runner.timeout)
                 if runner.stop.is_set()or timed_out:
                     if cancel_started is None:
                         cancellation.signal();cancel_started=now
@@ -551,6 +552,10 @@ class DesktopWarmRunner(BatchRunner):
     # many starts per session, waiting 2, 4, 8... seconds in between. The other sessions go on.
     start_attempts=6
     start_backoff=2.
+    # Limits that only an engine at fault reaches: for the answer to what it can do, and for reading the
+    # game library and activating, which takes longer than any match may while others read it too.
+    answer_timeout=CHECK_LIMIT//2
+    start_timeout=CHECK_LIMIT
     # The engine can write an error line into the middle of another line of a finished match's
     # file. Only that match is played again, with the same seed, up to this many times.
     match_replays=2
@@ -564,8 +569,7 @@ class DesktopWarmRunner(BatchRunner):
         self.holding=False;self._engines=self._lists=None
         self.host_sha256=sha(self.host)
         if self.host_sha256 not in self._capabilities_cache:
-            result=subprocess.run([str(self.host),'--worker-capabilities'],
-                capture_output=True,timeout=CHECK_LIMIT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            result=self.ask_host()
             try:value=json.loads(result.stdout)if result.returncode==0 else {}
             except (ValueError,UnicodeError):value={}
             self._capabilities_cache[self.host_sha256]=value
@@ -578,6 +582,14 @@ class DesktopWarmRunner(BatchRunner):
         # These hosts are known to read their manifest while they play; the one before them may not.
         self.feeds=(os.name=='nt'and self.counted_sessions and
             self.capabilities.get('event_telemetry_version')==fm27_event_telemetry.VERSION)
+
+    def ask_host(self):
+        """What the host can do. On a busy computer even this answer can take long: it is asked for twice."""
+        for _ in range(2):
+            try:return subprocess.run([str(self.host),'--worker-capabilities'],
+                capture_output=True,timeout=self.answer_timeout,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            except subprocess.TimeoutExpired:pass
+        raise RuntimeError(f'引擎两次都没有在 {self.answer_timeout//60} 分钟内回应。已完成的比赛已保留，可继续此实验')
 
     def resize(self,workers):
         """Another number of workers. Engines too many finish the matches they hold and close; missing ones start."""

@@ -239,7 +239,7 @@ def restored(app):
 
 
 def row(job):
-    """What the overview shows of one search: measured figures only."""
+    """What the overview shows of one search: its proof or, before that has figures, the estimate of the search."""
     table = job.get('tactical_report') if isinstance(job.get('tactical_report'), dict) else {}
     again = table.get('again') or {}
     proof = again if again.get('gain') is not None else table.get('proof') or {}
@@ -247,11 +247,16 @@ def row(job):
     result = None
     if proof.get('gain') is not None:
         result = {key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new')}
+        result['won'] = proof.get('won')    # without it: judged by an earlier version, in xG
         result['matches'] = proof['matches']['own']
+    # Until the proof has figures: what the search estimates from its matches so far.
+    estimate = None
+    if result is None and best.get('gain') is not None and best.get('options') and table.get('stage') != 'done':
+        estimate = dict({key: best[key] for key in ('gain', 'low', 'high')}, measure=job['tactical_screen'].get('measure', 'xg'))
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
     return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
-                open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result,
-                changes=0 if nothing or not result else len(best.get('changes') or best.get('options') or ()))
+                open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
+                changes=0 if nothing or not (result or estimate) else len(best.get('changes') or best.get('options') or ()))
 
 
 def overview(app, key):
@@ -264,6 +269,7 @@ def overview(app, key):
             table = last.get('tactical_report')
             value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
                                  tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
-                                 table={name: table[name] for name in ('stage', 'columns', 'tactics', 'dropped', 'leader', 'behind', 'pairs', 'critical') if name in table}
+                                 home=not any(row['reverse'] for row in last['tactical_screen']['contexts']),
+                                 table={name: value for name, value in table.items() if name not in ('needs', 'groups')}
                                  if isinstance(table, dict) and 'tactics' in table else None)
         return copy.deepcopy(value)

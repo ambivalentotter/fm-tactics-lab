@@ -52,7 +52,7 @@ class SearchCase(HistoryCase):
                         value = test.gain * (0 in options) - .02 * len(options)
                     side = made['contexts'][context]['side']
                     value += random.Random(f'{label}{seed}').gauss(0, 1.3)
-                    teams = [{'xg': 3 + value}, {'xg': 3}]
+                    teams = [{'xg': max(0., 2 + half), 'shots': 12, 'shots_on_target': 4} for half in (value / 2, -value / 2)]
                     task['path'].write_text(f'log {seed}', encoding='utf8')
                     result({**match(seed, 0), 'variant': label, 'verified': True, 'log': task['path'].name, 'statistics': {'teams': teams[::-1] if side else teams}})
                     if len(test.played) % 50 == 0 or len(test.played) in test.stops:

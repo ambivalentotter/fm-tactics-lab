@@ -45,8 +45,12 @@ class FedEngines(unittest.TestCase):
 
     def test_rounds_share_their_engines_and_none_is_left(self):
         runner=self.runner();results=[]
+        def both(task):
+            # One engine could play these matches before the other has started.
+            end=time.time()+60
+            while len(self.engines())<2 and time.time()<end:time.sleep(.02)
         with runner.hold_engines():
-            for seeds in (range(6),range(6,12),range(12,14)):runner.run(self.tasks(seeds),results.append)
+            for seeds in (range(6),range(6,12),range(12,14)):runner.run([{**task,'prepare':both}for task in self.tasks(seeds)],results.append)
             self.assertEqual(len(self.living()),4)
         self.assertEqual(sorted(r['seed']for r in results),list(range(14)))
         self.assertEqual(len(self.engines()),2);self.gone()
@@ -180,6 +184,14 @@ class FedEngines(unittest.TestCase):
             with runner.hold_engines():runner.run(self.tasks(range(4) if stopped else range(10,14)),result)
             self.assertEqual([len(results),[r for r in results if r.get('failed')]],[4,[]])
             self.assertTrue(any(record.get('forced_stop')for record in runner.session_diagnostics));self.gone(30)
+
+    def test_an_engine_that_is_slow_to_start_has_more_time_than_a_match(self):
+        runner=self.runner(workers=1,start=3);runner.timeout=2;results=[]
+        runner.run(self.tasks(range(3)),results.append)
+        self.assertEqual(([r.get('failed')for r in results],runner.start_retries),([None]*3,0));self.gone()
+        runner=self.runner(workers=1,start=30);runner.timeout=runner.start_timeout=1;runner.cleanup_timeout=1;results=[]
+        with self.assertRaises(RuntimeError):runner.run(self.tasks(range(10,13)),results.append)
+        self.assertTrue(results[0]['failed']);self.gone(40)
 
     def test_an_engine_without_progress_is_stopped(self):
         runner=self.runner(hang=['1']);runner.timeout=2;runner.cleanup_timeout=1;results=[]
