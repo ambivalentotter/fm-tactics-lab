@@ -18,6 +18,17 @@ def numbered_name(base, jobs):
     return {'name': f'{base} #{number:02d}', 'auto_name_base': base, 'auto_name_number': number}
 
 
+def run_name(reference, scenario, setups, side=0):
+    """What a run without a name of its own is called: its tactic, both tactics, or the A/B comparison."""
+    name = scenario['teams'][side].get('tactic_name')
+    if reference is None:
+        return name
+    if setups:
+        return f"A/B: {name or desktop_locale.localize('主队')}"
+    return ' v '.join((given or desktop_locale.localize('手动战术')).strip()[:40].rstrip()
+                      for given in (reference['teams'][side].get('tactic_name'), name))
+
+
 def tactic_description(scenario, tested_side=0, include_opponent=False):
     team = scenario['teams'][tested_side]
     strategy = ('mentality', 'instructions', 'native_extra_team_bits', 'phases', 'setpieces')

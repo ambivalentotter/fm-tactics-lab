@@ -619,6 +619,7 @@ def create_save_job(data):
     event_details=data.get('event_details',True)
     if type(event_details)is not bool: raise ValueError('事件明细开关无效')
     event_telemetry=event_telemetry_requested(data,event_details)
+    setups=experiment_context.compared_setups(data.get('setups'),reference,scenario)
     with LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('已有比赛运行中')
@@ -627,13 +628,12 @@ def create_save_job(data):
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
              'runs':[],'metrics':{},'failures':[],'active':[],'created':time.time(),
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
-             **new_experiment_name(data, scenario['teams'][0].get('tactic_name')),
+             **new_experiment_name(data, experiment_context.run_name(reference,scenario,setups)),
              'experiment_type':'save_opponents','schedule':{},'variant_names':{},'team_names':{},
              'mode':'comparison'if reference else'single','event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
              'match_conditions':experiment_conditions(scenario,reference),
              'tactic_snapshots':{label:experiment_context.tactic_description(item)
                                  for label,item in (('A',reference),('B',scenario)) if item is not None}}
-        setups=experiment_context.compared_setups(data.get('setups'),reference,scenario)
         if setups:job['setups']=setups
         JOBS[key]=job;persist(job)
     def stage(text):
@@ -786,7 +786,7 @@ def read_fmf(payload):
     found={key:first(event)for key,event in (('parsed','native_tactic_file_parsed'),('decoded','native_fmf_decoded'),('routine','native_setpiece_file_parsed'))}
     accepted=found['routine'] or found['parsed']
     if result.returncode or not found['decoded'] or not accepted or not accepted['accepted'] or accepted['stream_error']:
-        raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
+        raise ValueError('不是可读取的战术文件')
     return found
 
 def running_matches():
@@ -2387,7 +2387,7 @@ class TacticsApi:
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
                     job={'batch_schema':1,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode}
                     tested_side=episode['tested_side'] if episode else (retest_fixture['tested_side'] if retest_fixture else 0)
-                    name_base=scenario['teams'][tested_side].get('tactic_name')
+                    name_base=experiment_context.run_name(reference,scenario,setups,tested_side)
                     if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
                     if screen_details is not None:name_base='属性实验室'
                     if self.series:name_base+=' · '+self.series['tactic'];job['series']=self.series
@@ -2541,6 +2541,8 @@ class Handler(BaseHTTPRequestHandler):
         if name in self.assets:
             kind = {'html':'text/html', 'js':'text/javascript', 'css':'text/css'}[name.rsplit('.', 1)[1]]
             return self.send((WEB/name).read_bytes(), kind=kind+'; charset=utf-8')
+        if name == 'favicon.ico':
+            return self.send(b'', 204, 'image/x-icon')  # Asked for by pages without an icon, such as a match log.
         return self.send(*TacticsApi(self.path).get())
 
     def do_POST(self):

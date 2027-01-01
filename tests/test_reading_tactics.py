@@ -97,7 +97,7 @@ class Reading(unittest.TestCase):
         def read(payload):
             calls.append(payload)
             if base64.b64encode(payload).decode() == bad:
-                raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
+                raise ValueError('不是可读取的战术文件')
             return answer(str(payload[9]))
         with patch.object(app, 'read_fmf', read):
             files = [good[0], good[1], bad, good[2], good[3]]
