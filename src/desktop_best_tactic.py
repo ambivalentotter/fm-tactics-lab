@@ -6,24 +6,22 @@ With settings['rating'] stage 1 is a rating of several whole tactics instead
 (desktop_best_rating), and everything after it is the same.
 
 Stage 2 (proof) plays the tactic found against the user's own, in equal numbers
-in every block (opponent and venue), on matches the search never used. Its size is
-fixed in advance. The range shown after look k of 4 is the estimate +/-
-2.024 * sqrt(4 / k) standard errors (O'Brien-Fleming repeated confidence
-intervals): with 95% confidence all four ranges contain the true gain, so the proof
-may stop after any look, for any reason, and the last range still holds.
+in every block (opponent and venue), on matches the search never used. It is judged by the
+estimated points gap of desktop_points; the xG difference and the points really won stand beside it.
+Its size and its looks are fixed in advance. Each look has a chance of its own to be wrong, and with
+95% confidence the ranges of all looks contain the true gap, so the proof may stop after any look, for
+any reason, and the last range still holds. No look comes before the matches the estimate needs.
 
-The proof ends by itself (STOP) at a look whose range leaves 0, on either side, and from
-half the matches on at a look that does not show the new tactic ahead. Only looks decide,
-each from exactly the matches planned for it. Ending early saves matches but leaves a wider
-range, and a gain proven early looks larger than it is, so the user may play the rest; the
-last look then counts. The rule is saved in the plan. A plan without it, made before there
-was one, plays every match.
+The proof ends by itself at a look whose range leaves 0, on either side, and at a look that does not
+show the new tactic ahead. Only looks decide, each from exactly the matches planned for it. Ending
+early saves matches but leaves a wider range, and a gain proven early looks larger than it is, so the
+user may play the rest; the last look then counts.
 
 Afterwards the user may, once each, search further when nothing was found, or prove the
 tactic again when the whole proof was unclear but in its favour. The second proof is judged
 on its own fresh matches alone, never pooled with the first, and by the same rule: each proof
 has its own 95% range. It is a second chance to be lucky: a tactic that gains nothing is
-called better in about 3.3% of cases with two proofs, and in about 3.7% at some point if
+called better in about 3.3% of cases with two proofs, and in about 3.9% at some point if
 everything on offer is played.
 
 Every decision is a pure function of the settings and the recorded matches. Rounds
@@ -38,20 +36,20 @@ import threading
 
 import desktop_best_rating as rating_strategy
 import desktop_best_search as search_strategy
+import desktop_points as points
 
-VERSION = 1000 * search_strategy.VERSION + 5  # a new search must not continue an old experiment
+VERSION = 1000 * search_strategy.VERSION + 6  # a new search must not continue an old experiment
 BUDGETS = (2500, 5000, 10000)  # on offer; experiments already saved keep their own
 BUDGET_DEFAULT = 5000
 BUDGET_MINIMUM = 1000
 SD = search_strategy.SD
 MAX_OPTIONS = search_strategy.MAX_OPTIONS
 PROOF_SHARE = .2
-PROOF_MINIMUM = 384
-LOOKS = 4
-BOUND = 2.024           # O'Brien-Fleming constant: four equal looks, two-sided 5%
-STOP = dict(clear=[1, 2, 3], behind=[2, 3])  # looks that end a proof: range without 0; new tactic not ahead
+PROOF_MINIMUM = 800     # looks of a fourth each then have the matches the estimate needs
+PROOF_LEAST = 400       # where the search needs the rest
+LOOKS = 4               # at most; a look with too few matches is left out
 RATING_PROOF = 960      # proof matches after a rating
-SMALL = .1              # a proven gain whose range begins below this may be small
+SMALL = .05             # a proven gain whose range begins below this may be small, in points
 AGAIN_MATCHES = 2400    # the second proof's size, or the first proof's if that is larger
 SEEDS = 1 << 32
 ADDITIONS = ('search', 'proof', 'rest', 'again_rest')  # what may be in settings['more'], see offer()
@@ -63,18 +61,37 @@ def _strategy(settings):
     return rating_strategy if settings.get('rating') else search_strategy
 
 
-def _per_block(settings, budget):
-    """Proof matches per tactic and block: a multiple of the looks, at least two at the first look."""
-    step = 2 * len(settings['contexts']) * LOOKS
-    within = int(PROOF_SHARE * budget / step)  # stay within the share, so that round depths can be used with any number of blocks
-    if within < 2 or within * step < PROOF_MINIMUM:
-        within = max(2, round(max(PROOF_MINIMUM, PROOF_SHARE * budget) / step))
-    return LOOKS * within
+def _qualities(settings):
+    """The team quality of every block. Players as the user edited them count as even."""
+    return tuple((context or {}).get('matchup') or 'even' for context in settings['contexts'])
+
+
+def _proof_plan(settings, matches, most=math.inf):
+    """A proof of at least so many matches, if they are not more than ``most``: what each tactic plays in a block
+    in all and until each look, and each look's chance to be wrong."""
+    contexts = len(settings['contexts'])
+    least = max(2, math.ceil(points.LEAST / contexts))
+    block = math.ceil(matches / (2 * contexts))
+    if 2 * contexts * block > most:
+        block = int(most / (2 * contexts))
+    block = max(least, block)
+    checks = sorted({at for look in range(1, LOOKS + 1) if (at := math.ceil(block * look / LOOKS)) >= least})
+    return dict(per_block=block, checks=checks,
+                chances=list(points.looks(tuple(check * contexts for check in checks), _qualities(settings))))
+
+
+def _first_proof(settings, budget):
+    """Its share of the matches, and what its looks need as far as the search can spare it."""
+    return _proof_plan(settings, max(PROOF_MINIMUM, PROOF_SHARE * budget), max(PROOF_LEAST, budget - search_strategy.minimum(settings)))
+
+
+def _proof_matches(settings, proof):
+    return 2 * len(settings['contexts']) * proof['per_block']
 
 
 def minimum_budget(settings):
     budget = BUDGET_MINIMUM
-    while budget - 2 * len(settings['contexts']) * _per_block(settings, budget) < search_strategy.minimum(settings):
+    while budget - _proof_matches(settings, _first_proof(settings, budget)) < search_strategy.minimum(settings):
         budget += 100
     return budget
 
@@ -89,8 +106,8 @@ def make_plan(settings, valid=None):
         rating = rating_strategy.rounds(settings)
         if not all(allowed((index,)) for index in range(len(settings['options']))):
             raise ValueError('a tactic to be rated is not valid')
-        block = LOOKS * max(2, round(RATING_PROOF / (2 * len(settings['contexts']) * LOOKS)))
-        settings['budget'] = sum(rating) + 2 * len(settings['contexts']) * block
+        first = _proof_plan(settings, RATING_PROOF)
+        settings['budget'] = sum(rating) + _proof_matches(settings, first)
     budget = settings['budget']
     if type(budget) is not int or not settings['options'] or not settings['contexts']:
         raise ValueError('budget, options and contexts are required')
@@ -99,18 +116,13 @@ def make_plan(settings, valid=None):
     if not rating:
         if budget < minimum_budget(settings):
             raise ValueError(f'at least {minimum_budget(settings)} matches are needed')
-        block = _per_block(settings, budget)
-    proof = 2 * len(settings['contexts']) * block
-    settings['plan'] = dict(search=budget - proof, proof=proof, total=budget, per_block=block,
+        first = _first_proof(settings, budget)
+    proof = _proof_matches(settings, first)
+    settings['plan'] = dict(search=budget - proof, proof=proof, total=budget, **first,
                             rounds=rating or search_strategy.rounds(settings, budget - proof),
-                            looks=[proof * (look + 1) // LOOKS for look in range(LOOKS)], stop=copy.deepcopy(STOP))
+                            looks=[2 * len(settings['contexts']) * check for check in first['checks']],
+                            again=_proof_plan(settings, max(AGAIN_MATCHES, proof)))
     return settings['plan']
-
-
-def _again_block(settings):
-    """Matches per tactic and block of the second proof; never fewer than in the first."""
-    step = 2 * len(settings['contexts']) * LOOKS
-    return max(settings['plan']['per_block'], LOOKS * math.ceil(AGAIN_MATCHES / step))
 
 
 def _layout(settings):
@@ -120,15 +132,14 @@ def _layout(settings):
     whether or not the others are played, so nothing already recorded moves.
     """
     plan, more = settings['plan'], settings.get('more') or []
-    known = ADDITIONS if plan.get('stop') else ADDITIONS[:2]
-    if len(set(more)) != len(more) or set(more) - set(known) or 'again_rest' in more and 'proof' not in more:
+    if len(set(more)) != len(more) or set(more) - set(ADDITIONS) or 'again_rest' in more and 'proof' not in more:
         raise ValueError('unknown addition to the experiment')
     count = max(1, round(plan['proof'] / plan['rounds'][-1]))
     size = plan['proof'] // count
     extra = [plan['proof'] - size * (count - 1)] + [size] * (count - 1)
     further = plan['search'] + len(settings['contexts']) * plan['per_block']
     return dict(rounds=plan['rounds'] + (extra if 'search' in more else []), proof=plan['search'],
-                further=further, again=further + plan['proof'], again_block=_again_block(settings) if 'proof' in more else 0)
+                further=further, again=further + plan['proof'], again_block=plan['again']['per_block'] if 'proof' in more else 0)
 
 
 def offer(settings, table):
@@ -140,23 +151,26 @@ def offer(settings, table):
     rest:   the proof ended early. ``proof`` matches that were left of it; its last look then counts.
     again_rest: the same for the second proof.
     """
-    more, contexts = settings.get('more') or [], len(settings['contexts'])
+    more, plan = settings.get('more') or [], settings['plan']
     if table['stage'] != 'done':
         return None
     if not table['proof']:
         if 'search' in more or settings.get('rating'):
             return None
-        kind, search, proof = 'search', settings['plan']['proof'], settings['plan']['proof']
-    elif (table['again'] or table['proof']).get('early'):  # tables saved before the rule do not have it
-        kind, last = ('again_rest', table['again']) if table['again'] else ('rest', table['proof'])
-        size = 2 * contexts * (_again_block(settings) if table['again'] else settings['plan']['per_block'])
-        search, proof = 0, size - size * last['look'] // LOOKS
+        kind, search, proof, judged = 'search', plan['proof'], plan['proof'], plan
+    elif (table['again'] or table['proof'])['early']:
+        kind, last, judged = ('again_rest', table['again'], plan['again']) if table['again'] else ('rest', table['proof'], plan)
+        search, proof = 0, 2 * len(settings['contexts']) * (judged['per_block'] - judged['checks'][last['look'] - 1])
     elif 'proof' not in more and table['proof']['verdict'] == 'unclear' and table['proof']['gain'] > 0:
-        kind, search, proof = 'proof', 0, 2 * contexts * _again_block(settings)
+        kind, search, proof, judged = 'proof', 0, _proof_matches(settings, plan['again']), plan['again']
     else:
         return None
-    return dict(kind=kind, search=search, proof=proof, matches=search + proof,
-                smallest=BOUND * SD * 2 / math.sqrt(proof))
+    return dict(kind=kind, search=search, proof=proof, matches=search + proof, smallest=_reach(settings, judged))
+
+
+def _reach(settings, proof):
+    """How far the range of a whole proof usually reaches to each side, in points; a smaller estimated gain stays unclear."""
+    return points.usual_reach(2 / (proof['per_block'] * len(settings['contexts'])), _qualities(settings), proof['chances'][-1])
 
 
 def add(settings, table, kind):
@@ -174,8 +188,7 @@ def depth(settings):
     factors = len({option['factor'] for option in options})
     result = dict(settings=factors, options=len(options), search=plan['search'], proof=plan['proof'],
                   rounds=len(plan['rounds']), blocks=len(settings['contexts']),
-                  # expected range half-width at the last look; a smaller measured gain stays unclear
-                  smallest=BOUND * SD * 2 / math.sqrt(plan['proof']))
+                  smallest=_reach(settings, plan))
     describe = getattr(_strategy(settings), 'describe', None)
     if describe:
         result.update({key: value for key, value in describe(settings, plan['search']).items() if key not in result})
@@ -256,9 +269,21 @@ def _value(run, side):
     return value
 
 
+def _judged(run, side):
+    """(xG difference, points, goal score, calm score) of a proof match for the user's side."""
+    net = _value(run, side)
+    try:
+        ours, theirs = run['statistics']['teams'][side], run['statistics']['teams'][1 - side]
+        score = run['result']['score']
+        return net, *points.measures(score[side], score[1 - side], ours['xg'], theirs['xg'], ours['shots'], theirs['shots'],
+                                     ours['shots_on_target'], theirs['shots_on_target'])
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid goals or shots')
+
+
 def split_runs(settings, runs):
-    """Recorded matches as search {index: (options, context, value)} and
-    proof {(options, context, number): value}; value is xG difference for the user's side.
+    """Recorded matches as search {index: (options, context, xG difference)} and
+    proof {(options, context, number): what _judged() says}, for the user's side.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
@@ -286,8 +311,8 @@ def split_runs(settings, runs):
             fits = label[0] == 'T' and at == context and 0 <= number < (layout['again_block'] if later else plan['per_block'])
         if not fits or context >= contexts:
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
-        value = _value(run, settings['contexts'][context]['side'])
-        value = (options, context, value) if place is search else value
+        side = settings['contexts'][context]['side']
+        value = (options, context, _value(run, side)) if place is search else _judged(run, side)
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
     return search, proof
@@ -378,64 +403,52 @@ def replay_search(settings, search, rule=None):
 
 # Proof -------------------------------------------------------------------------
 
-def _t_bound(z, freedom):
-    """Student t point with the same tail as a normal z (Cornish-Fisher)."""
-    return (z + (z ** 3 + z) / (4 * freedom) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * freedom ** 2)
-            + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * freedom ** 3))
-
-
-def proof_look(settings, options, proof, look, again=0):
+def proof_look(settings, options, proof, look, again=False):
     """Result after this look, from exactly the matches planned for it.
 
-    ``again``: matches per tactic and block of the second proof, which uses none of the first one's matches.
+    ``again``: a look of the second proof, which uses none of the first one's matches.
+    gain, low and high are the estimated points gap; own, new and the blocks are xG differences.
     """
-    begin = settings['plan']['per_block'] if again else 0
-    count = (again or settings['plan']['per_block']) * look // LOOKS
-    blocks, squares = [], 0.
-    for context in range(len(settings['contexts'])):
-        means = []
-        for tactic in ((), options):
-            values = [proof[tactic, context, begin + number] for number in range(count)]
-            means.append(math.fsum(values) / count)
-            squares += math.fsum((value - means[-1]) ** 2 for value in values)
-        blocks.append(dict(context=context, own=means[0], new=means[1], gain=means[1] - means[0], matches=2 * count))
-    freedom = 2 * len(blocks) * (count - 1)
-    error = math.sqrt(squares / freedom * 2 / (count * len(blocks)))
-    own, new = (math.fsum(block[key] for block in blocks) / len(blocks) for key in ('own', 'new'))
-    reach = _t_bound(BOUND * math.sqrt(LOOKS / look), freedom) * error
-    gain = new - own
-    return dict(look=look, looks=LOOKS, matches=dict(own=count * len(blocks), new=count * len(blocks)), gain=gain,
-                low=gain - reach, high=gain + reach, own=own, new=new, blocks=blocks,
-                verdict='better' if gain > reach else 'worse' if gain < -reach else 'unclear')
+    plan = settings['plan']['again'] if again else settings['plan']
+    begin, count, contexts = settings['plan']['per_block'] if again else 0, plan['checks'][look - 1], len(settings['contexts'])
+    rows = [[[proof[tactic, context, begin + number] for number in range(count)] for context in range(contexts)]
+            for tactic in ((), options)]
+    first, second = ({(context, None, quality): points.summary([row[1:] for row in block], quality)
+                      for context, (block, quality) in enumerate(zip(blocks, _qualities(settings)))} for blocks in rows)
+    gain, low, high = points.of_pair(first, second, plan['chances'][look - 1])
+    def average(blocks, figure):
+        return math.fsum(row[figure] for block in blocks for row in block) / sum(map(len, blocks))
+    blocks = []
+    for context in range(contexts):
+        own, new = (average([side[context]], 0) for side in rows)
+        blocks.append(dict(context=context, own=own, new=new, gain=new - own, matches=2 * count))
+    verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'
+    return dict(look=look, looks=len(plan['checks']), total=_proof_matches(settings, plan),
+                matches=dict(own=count * contexts, new=count * contexts), gain=gain,
+                low=low, high=high, own=average(rows[0], 0), new=average(rows[1], 0),
+                won=dict(own=average(rows[0], 1), new=average(rows[1], 1),
+                         against=verdict != 'unclear' and points.contradicted(first, second)),
+                blocks=blocks, verdict=verdict)
 
 
 def _whole(settings, second):
-    """Whether the proof is played to its last look whatever the looks before it say.
-
-    A second proof only ever follows a whole first one. Version 16 does not know the rule and plays every
-    first proof in full, so a second proof in the settings says as much as the rest does.
-    """
-    more = settings.get('more') or []
-    return 'again_rest' in more if second else 'rest' in more or 'proof' in more
+    """Whether the proof is played to its last look whatever the looks before it say."""
+    return ('again_rest' if second else 'rest') in (settings.get('more') or [])
 
 
-def _ends(settings, result):
+def _ends(result):
     """Why the rule ends a proof at this look with matches left ('clear' or 'behind'), or None."""
-    stop = settings['plan'].get('stop')
-    if not stop:
+    if result['look'] == result['looks']:
         return None
-    if result['look'] in stop['clear'] and result['verdict'] != 'unclear':
-        return 'clear'
-    return 'behind' if result['look'] in stop['behind'] and result['gain'] <= 0 else None
+    return 'clear' if result['verdict'] != 'unclear' else 'behind' if result['gain'] <= 0 else None
 
 
 def _may_end(settings, result, second=False):
     """Whether a look after this one could still end the proof early."""
-    stop = settings['plan'].get('stop')
-    return bool(stop) and not _whole(settings, second) and result['look'] < max(stop['clear'] + stop['behind'])
+    return not _whole(settings, second) and result['look'] + 1 < result['looks']
 
 
-def _proof(settings, options, proof, again=0):
+def _proof(settings, options, proof, again=False):
     """(result of the last complete look, matches the next look still needs)
 
     Nothing is needed any more once a look ends the proof; ``early`` then says why. Matches are asked for
@@ -445,22 +458,22 @@ def _proof(settings, options, proof, again=0):
     ``earlier``: where the rest was played, the verdict of the look at which the proof had ended.
     """
     plan, contexts = settings['plan'], len(settings['contexts'])
-    start, begin, size = ((_layout(settings)['again'], plan['per_block'], again) if again else
-                          (plan['search'], 0, plan['per_block']))
-    result = dict(look=0, looks=LOOKS, matches=dict(own=0, new=0), gain=None, low=None, high=None,
-                  own=None, new=None, blocks=[], verdict='unclear', early=None, earlier=None)
+    start, begin, checks = ((_layout(settings)['again'], plan['per_block'], plan['again']['checks']) if again else
+                            (plan['search'], 0, plan['checks']))
+    result = dict(look=0, looks=len(checks), total=2 * contexts * checks[-1], matches=dict(own=0, new=0), gain=None, low=None, high=None,
+                  own=None, new=None, won=None, blocks=[], verdict='unclear', early=None, earlier=None)
     earlier = None
     labels = {(tactic, context): _label(settings, 'T', tactic, context)
               for tactic in ((), options) for context in range(contexts)}
-    for look in range(1, LOOKS + 1):
+    for look, size in enumerate(checks, 1):
         needs = [(labels[tactic, context], seed_at(settings, start + number * contexts + context))
-                 for number in range(size * look // LOOKS) for context in range(contexts)
+                 for number in range(size) for context in range(contexts)
                  for tactic in ((), options) if (tactic, context, begin + number) not in proof]
         if needs:
             return result, needs
         result = proof_look(settings, options, proof, look, again)
-        reason = _ends(settings, result)
-        if reason and _whole(settings, bool(again)):
+        reason = _ends(result)
+        if reason and _whole(settings, again):
             earlier, reason = earlier or result['verdict'], None
         result.update(early=reason, earlier=earlier)
         if reason:
@@ -485,7 +498,7 @@ def evaluate(settings, search, proof, valid=None):
     last = progress['last']
     table = dict(stage='search', needs=progress['needs'], round=progress['round'], rounds=len(layout['rounds']),
                  matches=len(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
-                 noise=None, proof=None, again=None, rating=None, open_total=bool(plan.get('stop')))
+                 noise=None, proof=None, again=None, rating=None, open_total=True)
     if last:
         table.update(best=copy.deepcopy(last['best']), noise=last['noise'],
                      rating=copy.deepcopy(last['rating']))
@@ -506,7 +519,7 @@ def evaluate(settings, search, proof, valid=None):
     if again:
         if table['needs'] or table['proof']['verdict'] != 'unclear' or table['proof']['gain'] <= 0:
             raise ValueError('a second proof was added, but the first is now not complete, unclear and in favour of the new tactic')
-        table['again'], table['needs'] = _proof(settings, options, proof, again)
+        table['again'], table['needs'] = _proof(settings, options, proof, True)
         table['stage'] = 'again' if table['needs'] else 'done'
     table['matches'] += len(proof)
     if table['needs']:
@@ -532,10 +545,10 @@ def report(settings, table, stopped=False):
     if table['stage'] != 'done' and not (stopped and proof and proof['look']):
         raise ValueError('the experiment has no result yet')
     result = dict(options=list(best['options']), label=_label(settings, 'T', best['options'], 0), verdict='none', gain=None,
-                  low=None, high=None, own=None, new=None, matches=None, look=0, looks=LOOKS)
+                  low=None, high=None, own=None, new=None, won=None, matches=None, look=0, looks=0)
     def figures(proof):
-        return dict({key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new', 'look')},
-                    matches=dict(proof['matches']))
+        return dict({key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new', 'look', 'looks')},
+                    won=dict(proof['won']), matches=dict(proof['matches']))
     if proof:
         result.update(figures(proof))
     result.update(first=figures(first) if first else None, offer=offer(settings, table), rating=copy.deepcopy(table['rating']),

@@ -2748,7 +2748,7 @@ class TacticsApi:
                     job['duty_unknown']=role_duty.unknown([item for _,item in variants]+[item for items in expanded.values()for item in items],tactical_details)
                     if tactical_details is not None:
                         job.update(experiment_type='tactical_screen', tactical_screen=tactical_details,total=total)
-                        if 'best' in tactical_details:job['open_total']=bool(tactical_details['plan'].get('stop'))
+                        if 'best' in tactical_details:job['open_total']=True
                         if planned:job['_planned']=planned
                     if screen_details is not None:
                         job.update(experiment_type='attribute_screen',attribute_screen=copy.deepcopy(screen_details),total=total)

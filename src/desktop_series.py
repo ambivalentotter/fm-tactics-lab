@@ -248,6 +248,7 @@ def row(job):
     result = None
     if proof.get('gain') is not None:
         result = {key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new')}
+        result['won'] = proof.get('won')    # without it: judged by an earlier version, in xG
         result['matches'] = proof['matches']['own']
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
     return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
@@ -265,6 +266,6 @@ def overview(app, key):
             table = last.get('tactical_report')
             value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
                                  tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
-                                 table={name: table[name] for name in ('stage', 'columns', 'tactics', 'dropped', 'leader', 'behind', 'pairs', 'critical') if name in table}
+                                 table={name: value for name, value in table.items() if name not in ('needs', 'groups')}
                                  if isinstance(table, dict) and 'tactics' in table else None)
         return copy.deepcopy(value)
