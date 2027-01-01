@@ -1,6 +1,6 @@
 """Search strategy of the "Find best tactic" mode. Replaceable: desktop_best_tactic
-uses only the names below, and makes its one claim from fresh matches, so a
-different search can change how good the tactic is but never whether the claim holds.
+uses only the names below, and makes its one claim from fresh matches. They remove the
+luck of the search, but not what the calm score misses about the tactics it chose.
 
   VERSION                       raise it with any change that alters decisions
   minimum(settings)             fewest search matches that make sense; ValueError if the space is too large

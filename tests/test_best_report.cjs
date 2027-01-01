@@ -58,6 +58,17 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   assert.match(view.text,/Best tactic so far against yours: \+0\.41 estimated points per match \(95% range \+0\.10 to \+0\.72\)\nSearch estimate, not yet proven\./);assert.doesNotMatch(view.text,/redict/);
  }
  delete settings.measure;
+ // With home matches only the page says what the gap is a gap of.
+ {
+  const note=/Home matches only: this is the gap per home match, not per match of a season\./,all=settings.contexts;
+  const table={stage:'done',best,proof:{...proof(4,'better',.2,.1,.3),early:null},result:{verdict:'better'}};
+  assert.doesNotMatch(show('complete',table).text,note);
+  settings.contexts=all.map(context=>({...context,side:0}));
+  assert.match(show('complete',table).text,note);
+  assert.match(show('running',{stage:'search',round:3,rounds:6,best,history:[],proof:null}).text,note);
+  assert.doesNotMatch(show('running',null).text,note);
+  settings.contexts=all;
+ }
  // Nothing better so far, and a proof that has no figures yet or already has them.
  assert.match(show('running',{stage:'search',round:3,rounds:6,best:{options:[]},history:[],proof:null}).text,/Best tactic so far against yours: —\nNo tactic looks better than yours so far\./);
  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)}).text,/Search estimate, not yet proven/);
@@ -152,7 +163,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Not proven: keep your tactic[^]*Prove further: up to 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
  const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
- assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better is called better at most about 3\.9% of the time\./);
+ assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better has two chances to be called better by luck\./);
  assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);

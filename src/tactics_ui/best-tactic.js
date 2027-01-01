@@ -50,7 +50,7 @@ function bestReport(job){
  const first=table.proof,again=table.again,second=again?.gain!=null,proof=second?again:first,measured=proof?.gain!=null;
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
  const rest=['rest','again_rest'].includes(offer?.kind);
- const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术最多约有 3.9% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
+ const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术有两次机会因运气被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
  // Matches of this proof are still to come, also where the rest of an ended one is played: no final words yet.
  const live=abPlaying(job)&&(!done||/rest$/.test(settings.more?.at(-1))),proven=proof?.verdict==='better'&&!live;
  const checking=table.stage==='again'?again:proof;
@@ -81,6 +81,8 @@ function bestReport(job){
    +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
  }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
  if(!measured&&!done&&!again)verdict=bestEstimate(best,settings,running)+verdict;
+ // Nothing but home matches: the gaps above are smaller over a season.
+ if((measured||best?.options.length)&&!none&&settings.contexts.every(context=>!context.side))verdict+='<p class="tiny muted">只测了主场：这是每个主场的差距，不是赛季中每场的差距。</p>';
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
  // A tactic that was not proven better can still be exported, but is not put forward.
  const tried=measured&&proof.verdict!=='better'&&!running&&!live;
@@ -129,7 +131,7 @@ bind=function(){
  $$('[data-best-more]').forEach(button=>button.onclick=async()=>{
   const data=button.dataset,count=value=>bestCount(Number(value));
   const question=['rest','again_rest'].includes(data.bestMore)?`将进行这次验证剩下的 ${count(data.bestProof)} 场比赛。之后以最后的区间为准，结论也可能改变。现在开始吗？`
-   :data.bestMore==='proof'?`进一步验证最多再进行 ${count(data.bestProof)} 场新比赛，并单独判断：只有这次验证决定结果。估计每场提升低于 ${Number(data.bestSmallest).toFixed(2)} 分时仍然没有结论。现在开始吗？`
+   :data.bestMore==='proof'?`进一步验证最多再进行 ${count(data.bestProof)} 场新比赛，并单独判断：只有这次验证决定结果。估计每场提升低于 ${Number(data.bestSmallest).toFixed(2)} 分时通常仍然没有结论。现在开始吗？`
    :`继续搜索会再进行 ${count(data.bestSearch)} 场比赛。找到的战术还需要最多 ${count(data.bestProof)} 场自己的验证，才能说明它更好。现在开始吗？`;
   if(!confirm(question))return;
   try{button.disabled=true;const response=await api('/api/jobs/best-more',{id:data.bestJob,kind:data.bestMore,workers:Number($('#workers').value)});await startedExperiment(response.id,false);}
