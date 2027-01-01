@@ -1431,8 +1431,6 @@ window.FM27EnglishMessages = {
  "勾选的战术继续比赛（{}）": "Play more with the ticked tactics ({})",
  "各对手净 xG": "xG difference by opponent",
  "请选择有效的球队实力和场地": "Choose a valid team quality and venue",
- "按对手": "By opponent",
- "按球队实力": "By team quality",
  "两套测试战术之间的比赛只进行一次，双方都计入。": "A match between two test tactics is played once and counts for both.",
  "1 套战术继续比赛，共 {} 场。现在开始吗？": "1 tactic plays on, {} matches in all. Start now?",
  "{} 套战术继续比赛，共 {} 场。现在开始吗？": "{} tactics play on, {} matches in all. Start now?",
