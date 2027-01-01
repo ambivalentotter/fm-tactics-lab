@@ -313,9 +313,10 @@ function seedRequest(countOverride) {
  return request;
 }
 function clearActionError(){
- $('#action-error').hidden=true;
+ $('#action-error').hidden=true;delete $('#action-error').dataset.unkept;
 }
 function showActionError(title,detail){
+ delete $('#action-error').dataset.unkept;
  $('#action-error-title').textContent=title;
  $('#action-error-detail').textContent=detail;
  $('#action-error').hidden=false;
@@ -363,6 +364,7 @@ async function openJob(id){
  if(view==='results')render();
  try{
   const job=await api('/api/jobs/'+id);
+  if(job.unkept)return experimentUnkept(job);
   if(loadingJob===id)selectedJob=job;
  }catch(e){
   if(loadingJob===id){selectedJob=previous;toast(e.message);}
@@ -404,8 +406,30 @@ async function resumeExperiment(id,button){
 }
 // An experiment other than the one shown has ended: only a short note, the page stays as it is.
 const experimentEnd=j=>j.status==='error'?`实验“${FM27I18n.label(j.name)||j.id}”失败：${j.error||''}`:`实验“${FM27I18n.label(j.name)||j.id}”已完成`;
+// An experiment that ended without one finished match is gone. What went wrong is said on the page, once and also after the page is loaded again.
+const unkeptTold='fm27-unkept';
+function experimentUnkept(j){
+ const told=JSON.parse(localStorage.getItem(unkeptTold)||'[]'),shown=selectedJob?.id===j.id||loadingJob===j.id||!selectedJob&&activeJob===j.id;
+ history=history.filter(job=>job.id!==j.id);
+ if(activeJob===j.id){clearTimeout(pollTimer);activeJob=null;}
+ if(polledJob?.id===j.id)polledJob=null;
+ if(pausing===j.id)pausing=null;
+ if(stopping===j.id)stopping=null;
+ if(shown){selectedJob=loadingJob=null;if(history.length)void openJob(history[0].id);else if(view==='results')render();}
+ if(shown||barJob?.id===j.id)showRunbar();
+ if(told.includes(j.id))return;
+ if(j.series)seriesRead(j.series.id).catch(()=>seriesViews.delete(j.series.id));
+ localStorage.setItem(unkeptTold,JSON.stringify([...told,j.id].slice(-100)));
+ const name=FM27I18n.label(j.name)||j.id;
+ if(j.status==='cancelled')return toast(`实验“${name}”已取消。没有完成的比赛，因此没有保留。`);
+ const detail=[name,...[j.error||j.stage||'','没有完成的比赛，因此没有保留此实验。'].filter(Boolean).map(line=>FM27I18n.translate(line))].join('\n');
+ // Several may fail one after another: none of the messages is lost.
+ const before=$('#action-error');
+ showActionError('实验失败',before.hidden||!before.dataset.unkept?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
+ before.dataset.unkept='1';
+}
 let pollNumber=0;
-async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
+async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.unkept)return experimentUnkept(j);if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
  const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(!selected){if(['complete','error'].includes(j.status))toast(experimentEnd(j));}else if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':`已完成：${j.completed} 场`)}}catch(e){if(number!==pollNumber)return;$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
 async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','lab','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);showCorrections();try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>j.status==='running');if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});

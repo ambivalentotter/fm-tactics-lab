@@ -104,8 +104,12 @@ class QueueCase(HistoryCase):
         rows = self.get('/api/queue')['experiments']
         return {state: [row['id'] for row in rows if row['state'] == state] for state in ('playing', 'waiting', 'paused')}
 
+    def job(self, name):
+        """An experiment, or how it ended if it is not kept."""
+        return app.JOBS.get(name) or app.desktop_unkept.told(name)
+
     def ended(self, *names, status='complete'):
-        self.until(lambda: all(app.JOBS[name]['status'] == status and name not in app.POOL.playing for name in names))
+        self.until(lambda: all(self.job(name)['status'] == status and name not in app.POOL.playing for name in names))
 
     def at_once(self, number):
         return self.post('/api/queue/settings', {'at_once': number})
@@ -138,7 +142,7 @@ class OrderTests(QueueCase):
         self.assertEqual(self.post('/api/queue/move', {'id': a, 'place': 0}, 400)['error'], '该实验不在等待中')
         self.post('/api/queue/move', {'id': 'nothing', 'place': 0}, 400)
         self.post('/api/cancel', {'id': c})
-        self.assertEqual((self.states()['waiting'], app.JOBS[c]['status']), ([d, b], 'cancelled'))
+        self.assertEqual((self.states()['waiting'], self.job(c)['status']), ([d, b], 'cancelled'))
         self.assertEqual(self.post('/api/jobs/delete', {'id': b}, 409)['error'], '请等待实验结束或取消后再删除')
         self.free = True
         self.ended(a, d, b)
@@ -168,7 +172,7 @@ class OrderTests(QueueCase):
         (app.JOBS[b]['_dir']/'B.bin').write_bytes(b'other')
         self.free = True
         self.ended(a, c)
-        self.assertEqual((app.JOBS[b]['status'], app.JOBS[b]['error']), ('error', '保存的战术输入已改变'))
+        self.assertEqual((self.job(b)['status'], self.job(b)['error']), ('error', '保存的战术输入已改变'))
         self.assertNotIn(b, self.played)
 
     def test_the_tactics_of_one_that_waited_are_checked_when_its_turn_comes(self):
@@ -186,7 +190,7 @@ class OrderTests(QueueCase):
             self.ended(a, c)
             self.ended(b, d, status='error')
         for key in (b, d):
-            self.assertIn('changed rule', app.JOBS[key]['error'])
+            self.assertIn('changed rule', self.job(key)['error'])
             self.assertNotIn(key, self.played)
 
     def test_one_with_the_players_state_from_a_save_can_wait_and_pause(self):
@@ -215,14 +219,14 @@ class OrderTests(QueueCase):
         self.allow(b)
         self.allow(c)
         self.ended(c)
-        self.assertEqual([app.JOBS[key]['status'] for key in (a, b, c)], ['cancelled', 'error', 'complete'])
-        self.assertIn('engine is gone', app.JOBS[b]['error'])
+        self.assertEqual([self.job(key)['status'] for key in (a, b, c)], ['cancelled', 'error', 'complete'])
+        self.assertIn('engine is gone', self.job(b)['error'])
 
     def test_an_error_before_the_first_match_does_not_stop_the_queue(self):
         a, b = self.add(), self.add()
         with patch.object(app, 'native_host', side_effect=OSError('no host')):
             self.free = True
-            self.until(lambda: app.JOBS[b]['status'] == 'error')
+            self.until(lambda: self.job(b)['status'] == 'error')
         self.assertEqual(app.JOBS[a]['status'], 'complete')
 
 
@@ -434,6 +438,8 @@ class PackingTests(QueueCase):
             self.until(lambda: app.JOBS[b]['completed'] == 4)
             app.persist(app.JOBS[b])
             self.assertTrue(entered.wait(20))
+            self.allow(a, 1)
+            self.until(lambda: app.JOBS[a]['completed'] == 1)
             self.post('/api/cancel', {'id': a})
             self.ended(a, status='cancelled')
             self.post('/api/jobs/delete', {'id': a})
@@ -540,7 +546,7 @@ class PreparationTests(QueueCase):
         self.post('/api/cancel', {'id': cancelled})
         go.set()
         self.until(lambda: self.states()['waiting'] == [])
-        self.assertEqual([app.JOBS[key]['status'] for key in (a, failed, cancelled)], ['running', 'error', 'cancelled'])
+        self.assertEqual([self.job(key)['status'] for key in (a, failed, cancelled)], ['running', 'error', 'cancelled'])
 
     def test_cancelling_during_the_preparation(self):
         go = threading.Event()
@@ -549,7 +555,7 @@ class PreparationTests(QueueCase):
         self.until(lambda: app.JOBS[save].get('_picked'))
         self.post('/api/cancel', {'id': save})
         go.set()
-        self.until(lambda: app.JOBS[save]['status'] == 'cancelled')
+        self.until(lambda: self.job(save)['status'] == 'cancelled')
         self.assertEqual(self.states(), {'playing': [a], 'waiting': [], 'paused': []})
 
 

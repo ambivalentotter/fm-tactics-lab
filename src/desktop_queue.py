@@ -8,6 +8,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import desktop_unkept
+
 
 class Member:
     """One experiment's part of the workers. A slot is held from before an engine starts until it has closed."""
@@ -452,7 +454,8 @@ class ExperimentQueue:
             matches = sum(len(job.get('active') or ()) for job in self.playing.values())
             workers = {'number': max((job['workers'] for job in self.playing.values()), default=0),
                        'now': matches, 'changing': self.share.settling(matches), 'resizable': self.resizable()}
-            return {'at_once': self.at_once, 'held': self.held, 'most': MOST_AT_ONCE, 'workers': workers, 'experiments': rows}
+            return {'at_once': self.at_once, 'held': self.held, 'most': MOST_AT_ONCE, 'workers': workers, 'experiments': rows,
+                    'ended': desktop_unkept.ended()}
 
     # Over a restart ------------------------------------------------------------
 

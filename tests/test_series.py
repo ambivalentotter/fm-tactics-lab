@@ -263,6 +263,31 @@ class Chain(SearchCase):
         follow.assert_not_called()
         self.assertIsNone(self.view()['last'])
 
+    def test_a_search_without_a_match_is_not_kept_and_the_next_takes_over_what_the_final_round_needs(self):
+        first, second, third = self.begin(count=3)
+        saved = (first['_dir'] / series.REQUEST).read_bytes()
+        self.post('/api/cancel', {'id': first['id']})
+        end = time.time() + 20
+        while first['_dir'].exists():
+            self.assertLess(time.time(), end)
+            time.sleep(.01)
+        self.assertEqual([row['id'] for row in self.view()['searches']], [second['id'], third['id']])
+        self.assertEqual((second['_dir'] / series.REQUEST).read_bytes(), saved)
+        self.assertFalse((third['_dir'] / series.REQUEST).exists())
+        self.assertEqual([job['status'] for job in self.jobs()], ['queued'] * 2)
+        # One that fails at once does not hold up the start of the others.
+        real = app.POOL.submit
+
+        def fails(call, job, *rest):
+            if job['series']['place'] == 0:
+                job.update(status='error', error='no host')
+                return app.persist(job)
+            return real(call, job, *rest)
+        with patch.object(app.POOL, 'submit', fails):
+            jobs = self.begin(count=3)
+        self.assertEqual([job['series']['place'] for job in jobs], [1, 2])
+        self.assertEqual(json.loads((jobs[0]['_dir'] / series.REQUEST).read_text(encoding='utf8')).keys(), json.loads(saved).keys())
+
     def test_what_cannot_be_started(self):
         made = entries(3)
         for more, words in ((dict(tactics=made[:1], choices=[{}]), '2–8'), (dict(final=None), '2–8'), (dict(budget=300), '2–8'),
@@ -274,7 +299,7 @@ class Chain(SearchCase):
         real = series.created
         with patch.object(series, 'created', lambda app_, asked, row: real(app_, asked, row) if not row['place'] else (_ for _ in ()).throw(ValueError('no'))):
             self.post('/api/run-best-series', self.request(), 400)
-        self.assertEqual([job['status'] for job in app.JOBS.values()], ['cancelled'])
+        self.assertEqual(app.JOBS, {})
         self.assertEqual(app.TacticsApi('/api/series?id=x').get()[1], 404)
 
 
