@@ -52,6 +52,10 @@ async function environment(system,browser){
   const club=text('张 三俱乐部');en.mutate(club);assert.equal(club.data,'张 三俱乐部');
   delete en.context.saveOpponents;
  }
+ // Text put together from words has no stray spaces, and a part after a comma begins small unless a name does.
+ for(const [text,english] of [['比赛重要性（双方共用）','Match importance (both teams)'],['默认／手动设置','Default / Set manually'],['0／0／10','0 / 0 / 10'],['选择 .fm 存档','Select .fm Save'],['95% 区间 32.0% — 80.7%','95% range 32.0% to 80.7%'],
+  ['每个主场约 +0.19（95% 区间 +0.02 ～ +0.37）','about +0.19 per home match (95% range +0.02 to +0.37)'],['势均力敌：-0.666，4 对','Evenly matched: -0.666, 4 pairs']])assert.equal(translate(text),english);
+ assert.match(translate('选择「按球员」'),/“By player”/);
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');

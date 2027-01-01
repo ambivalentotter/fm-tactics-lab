@@ -114,7 +114,7 @@ window.FM27I18n = (() => {
  }
  function translate(source, protectedNames = names) {
   if (language !== 'en') return source;
-  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ');
+  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ').replace(/\s*／\s*/g,' / ');
   // A message of several lines holds one statement per line.
   if (source.includes('\n') && !Object.hasOwn(messages, source.trim())) return source.split('\n').map(line=>translate(line, protectedNames)).join('\n');
   const whole = source.trim();
@@ -129,9 +129,12 @@ window.FM27I18n = (() => {
     text = text.split(name).join(token); held.push(name);
    }
   }
-  text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `))
+  // A part after a comma goes on in the sentence, so it begins small, unless a name such as Steam or FM27 does.
+  const small = (before,english) => /[，；]$/.test(before) && /^[A-Z][a-z]/.test(english) && !/^(Steam|Windows|Football|FM|English|Chinese)/.test(english) ? english[0].toLowerCase()+english.slice(1) : english;
+  text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, (phrase,...rest)=>` ${rest.at(-2) ? dictionary[phrase] : small(all.slice(0,at),dictionary[phrase])} `) : ` ${small(all.slice(0,at),dictionary[word])} `))
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
-   .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
+   .replace(/\s*／\s*/g,' / ').replace(/[「“]\s*/g,' “').replace(/\s*[」”]/g,'” ')
+   .replace(/\s+([,;:!?)]|\.(?![A-Za-z]))/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);
   text=text.replace(/^([a-z])/,(letter)=>letter.toUpperCase());
