@@ -41,6 +41,7 @@ import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
 import desktop_best_mode as best_mode
 import desktop_role_duty as role_duty
+import desktop_position_guess as position_guess
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
 import desktop_locale
@@ -1056,9 +1057,9 @@ def tactical_screen_plan(data, scenario):
         mark_player = integer(mark_player, 0, opponent.get('roster_size', len(opponent['players'])) - 1, '盯防球员')
     discovery = integer(data.get('exploration_count', 8), 4, 100, '探索种子数')
     confirmation = integer(data.get('validation_count', 32), 2, 200, '复测种子数')
-    left_out = []
+    left_out, guesses = [], []
     if kind == 'position':
-        changes, left_out = position_changes(data, scenario, side, phases, slots)
+        changes, left_out, guesses = position_changes(data, scenario, side, phases, slots)
     else:
         changes = list(tactical_analysis.candidates(sys.modules[__name__], scenario, side, kind,
                                                     phases, slots, groups, mark_position, mark_player))
@@ -1077,6 +1078,7 @@ def tactical_screen_plan(data, scenario):
     if data.get('plan', 'manual') == 'automatic':
         changes, details, estimate = automatic_screen_plan(data, scenario, kind, side, home_away, changes, contexts)
         details['left_out'] = estimate['left_out'] = left_out
+        estimate['place_roles'] = guesses
         return changes, details, estimate
     require_prepared_inputs((len(changes) + 1) * contexts)
     bundles = {}
@@ -1091,7 +1093,7 @@ def tactical_screen_plan(data, scenario):
     details = dict(kind=kind, side=side, home_away=home_away, validate_all=validate_all,
                    discovery_count=discovery, validation_count=confirmation, left_out=left_out)
     estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
-                    contexts=contexts, left_out=left_out)
+                    contexts=contexts, left_out=left_out, place_roles=guesses)
     return changes, details, estimate
 
 
@@ -1110,7 +1112,10 @@ def best_tactic_plan(data, scenario, side, home_away, tactics):
 
 
 def position_changes(data, scenario, side, phases, slots):
-    """Candidates for one player in every chosen position and role."""
+    """Candidates for one player in every chosen position, with every role or one role each.
+
+    Returns the candidates, the positions left out and, with one role each, the roles to choose from.
+    """
     positions = data.get('positions')
     if len(slots) != 1 or slots[0] == 0 or len(phases) != 1:
         raise ValueError('请选择一名非门将首发球员和一个阶段')
@@ -1121,11 +1126,37 @@ def position_changes(data, scenario, side, phases, slots):
     if any(cell['position'] in positions for index, cell in enumerate(cells) if index != slots[0]):
         raise ValueError('所选位置已由队友占用')
     ordered = [position for position in POSITIONS if position in positions]
-    changes, left_out = tactical_analysis.position_candidates(sys.modules[__name__], scenario, side,
-                                                              phases[0], slots[0], ordered)
+    guesses = place_roles(data, cells, phases[0], slots[0], ordered)
+    changes, left_out = tactical_analysis.position_candidates(sys.modules[__name__], scenario, side, phases[0], slots[0],
+                                                              ordered, {row['position']: row['role'] for row in guesses})
     if not changes and left_out:
         raise ValueError('所选位置都会使队友的角色不可用，请选择其他位置')
-    return changes, left_out
+    blocked = {row['position'] for row in left_out}
+    return changes, left_out, [row for row in guesses if row['position'] not in blocked]
+
+
+def place_roles(data, cells, phase, slot, positions):
+    """The one role to test at each new place: the user's choice, or a first guess. Empty when all roles are tested.
+
+    The player's present place keeps all its roles.
+    """
+    chosen = data.get('place_roles', 'all')
+    if chosen == 'all':
+        return []
+    if not isinstance(chosen, dict) or not all(isinstance(role, str) for role in chosen.values()):
+        raise ValueError('请为所选位置选择有效的角色')
+    found = []
+    for position in positions:
+        if position == cells[slot]['position']:
+            continue
+        ranked = position_guess.ranked(sys.modules[__name__], cells, phase, slot, position)
+        names = [row['role'] for row in ranked]
+        role = chosen.get(position, names[0])
+        if role not in names:
+            raise ValueError('请为所选位置选择有效的角色')
+        found.append(dict(position=position, role=role, guess=names[0], reason=ranked[0]['reason'],
+                          roles=[dict(id=name, label=ROLES[name]['label']) for name in names]))
+    return found
 
 
 def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contexts):

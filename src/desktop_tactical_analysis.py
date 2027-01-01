@@ -43,8 +43,11 @@ def moved_cells(app, scenario, side, phase, slot, position):
     return cells, None
 
 
-def position_candidates(app, scenario, side, phase, slot, positions):
-    """Every allowed role in every chosen position, and the positions left out."""
+def position_candidates(app, scenario, side, phase, slot, positions, roles=None):
+    """Every allowed role in every chosen position, and the positions left out.
+
+    ``roles``: {position: role}, the only role to test there; positions it does not name keep all of theirs.
+    """
     team = scenario['teams'][side]
     current = team['phases'][phase][slot]
     changes, left_out = [], []
@@ -55,7 +58,7 @@ def position_candidates(app, scenario, side, phase, slot, positions):
                              'role': app.ROLES[cells[blocked]['role']]['label']})
             continue
         for role in app.role_options(cells, phase, position):
-            if (position, role) == (current['position'], current['role']):
+            if (position, role) == (current['position'], current['role']) or (roles or {}).get(position, role) != role:
                 continue
             change = copy.deepcopy(cells[slot])
             role_duty.give(change, role)

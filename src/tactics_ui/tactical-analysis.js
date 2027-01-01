@@ -100,7 +100,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label data-lab-player-wrap>指定盯防球员 <select data-lab-player></select></label>
  </div>
  <fieldset class="attribute-slot-picker" data-lab-positions hidden><legend>要测试的位置</legend><div class="pitch lab-pitch" data-lab-pitch></div>
- <p class="tiny muted">每个所选位置都会测试全部角色。</p></fieldset>
+ <label>每个位置测试的角色 ${select([{id:'one',label:'一个角色（场次最少）'},{id:'all',label:'全部角色'}],'one','data-lab-roles')}</label>
+ <p class="tiny muted" data-lab-roles-note></p><div class="lab-place-roles" data-lab-role-list></div></fieldset>
  ${career?`<button type="button" class="button" data-lab-pick>选择存档对手</button> <span data-lab-opponent-count></span><p class="tiny muted" data-lab-opponent-names translate="no"></p>`:''}
  <div data-lab-conditions></div>
  <div class="attribute-options">
@@ -124,7 +125,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <button type="submit" class="button primary" disabled>开始战术实验</button></div></form>`;
  const get=name=>dialog.querySelector('[data-lab-'+name+']'),form=dialog.querySelector('form');
  const submit=form.querySelector('[type=submit]');
- const chosenPositions=new Set();
+ const chosenPositions=new Set(),chosenRoles=new Map(); // place -> the role the user picked instead of the suggested one
  // A career opponent on the board is not the one being played.
  const experimentTeams=()=>career?[snapshot.teams[0]]:snapshot.teams;
  let kind=initial,estimateTimer,requestNumber=0,starting=false;
@@ -134,7 +135,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   return {scenario:snapshot,kind,side:Number(get('side').value),phases:phases(),
    slots:kind==='team'?[0]:selectedSlot==='all'?Array.from({length:11},(_,i)=>i):[Number(selectedSlot)],
    groups:!['team','player'].includes(kind)||get('group').value==='all'?[]:[Number(get('group').value)],
-   ...(kind==='position'?{positions:[...chosenPositions]}:{}),mark_position:Number(get('mark').value),
+   ...(kind==='position'?{positions:[...chosenPositions],place_roles:get('roles').value==='all'?'all':Object.fromEntries([...chosenRoles].filter(([id])=>chosenPositions.has(id)))}:{}),mark_position:Number(get('mark').value),
    ...(!get('player-wrap').hidden&&get('player').value!==''?{mark_player:Number(get('player').value)}:{}),
    ...(career?{save_id:saveId,club_uid:clubId,opponents:selected.map(row=>row.key)}:{}),...conditions.payload(),
    seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value),
@@ -155,6 +156,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    try{
     const result=await api('/api/tactical-screen/estimate',payload());
     if(current!==requestNumber||!dialog.open)return;
+    drawRoles(result.place_roles||[]);
     const line=text=>`<span class="lab-estimate-line">${text}</span>`;
     get('estimate').innerHTML=(result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
      +line(`${career?selected.length:conditions.opponentCount()} 个对手 × ${conditions.matchupCount()} 种对阵 × ${get('both').checked?2:1} 个场地 = ${result.contexts} 组条件`)
@@ -195,9 +197,24 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   markLabTab(dialog,kind);
   estimate();
  }
+ // One line per place: the role that will be tested there, and where the suggestion comes from.
+ function drawRoles(rows){
+  const html=rows.map(row=>`<label><span>${esc(desktopPositionNames[row.position])}</span> ${select(row.roles,row.role,`data-role-for="${row.position}"`)} <small class="muted">${row.role===row.guess?'建议：'+row.reason:'自选'}</small></label>`).join('');
+  const list=get('role-list');
+  if(list.dataset.shown===html)return; // keeps the keyboard on the menu just used
+  const focused=list.contains(document.activeElement)?document.activeElement.dataset.roleFor:null;
+  list.dataset.shown=html;list.innerHTML=html;
+  list.querySelectorAll('[data-role-for]').forEach(menu=>{
+   if(menu.dataset.roleFor===focused)menu.focus();
+   menu.oninput=()=>{const row=rows.find(row=>row.position===menu.dataset.roleFor);if(menu.value===row.guess)chosenRoles.delete(row.position);else chosenRoles.set(row.position,menu.value);};
+  });
+ }
  function drawPitch(cells,team){
   get('positions').hidden=kind!=='position';
   if(kind!=='position')return;
+  const one=get('roles').value==='one';
+  get('roles-note').textContent=one?'先用一个角色找出合适的位置，再对表现好的位置测试全部角色。建议的角色只是起点，并未证明优于其他角色。当前位置仍测试全部角色。':'每个所选位置都会测试全部角色。';
+  if(!one||!chosenPositions.size)drawRoles([]);
   const moved=Number(get('slot').value),holder=new Map(cells.map((cell,i)=>[cell.position,i]));
   for(const id of [...chosenPositions])if(holder.has(id)&&holder.get(id)!==moved)chosenPositions.delete(id);
   get('pitch').innerHTML=`<div class="pitch-lines"><div class="halfway"></div><div class="centre-circle"></div><div class="box top"></div><div class="box bottom"></div><div class="six-yard top"></div><div class="six-yard bottom"></div></div>`+catalog.positions.map(p=>{
@@ -207,12 +224,13 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   get('pitch').querySelectorAll('[data-lab-position]').forEach(button=>button.onclick=()=>{
    const id=button.dataset.labPosition,on=!chosenPositions.delete(id);
    if(on)chosenPositions.add(id);
+   if(!chosenPositions.size)drawRoles([]);
    button.setAttribute('aria-pressed',String(on));estimate();
   });
  }
- const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);}});
+ const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>redraw(),onEdit:()=>{snapshot=clone(state);chosenRoles.clear();}});
  // The conditions block reports its own changes.
- form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot'),get('plan'),get('both')].includes(event.target))redraw();else estimate();};
+ form.oninput=event=>{if(get('conditions').contains(event.target))return;if(event.target===get('side'))conditions.redraw();if([get('side'),get('phase'),get('slot')].includes(event.target))chosenRoles.clear();if([get('side'),get('phase'),get('slot'),get('plan'),get('both'),get('roles')].includes(event.target))redraw();else estimate();};
 
  function limitPhases(){
   const both=get('phase').querySelector('[value=both]');both.disabled=kind==='position';
@@ -256,7 +274,9 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  };
  get('close').onclick=()=>dialog.close();
  const memory=labMemory('lab',dialog,'lab',{conditions,career:career&&saveId+'/'+clubId,opponents:{get:()=>selected,set:rows=>{selected=rows;showCount();}},
-  extra:{save:()=>({kind,positions:[...chosenPositions]}),load:(saved,stale)=>{chosenPositions.clear();if(!stale)saved.positions.forEach(id=>chosenPositions.add(id));}}});
+  extra:{save:()=>({kind,positions:[...chosenPositions],roles:[...chosenRoles]}),load:(saved,stale)=>{
+   chosenPositions.clear();chosenRoles.clear();if(stale)return;
+   saved.positions.forEach(id=>chosenPositions.add(id));saved.roles.forEach(([id,role])=>chosenRoles.set(id,role));}}});
  get('reset').onclick=()=>memory.reset(()=>openTacticalLab(kind));
  dialog.onclose=()=>{clearTimeout(estimateTimer);dialog.remove();};
  document.body.append(dialog);dialog.showModal();
