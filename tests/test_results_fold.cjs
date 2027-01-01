@@ -74,7 +74,7 @@ const pages={
  attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
  'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
   +['战术 A','战术 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
- 'save match':name('Save match')+overview+conditions+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head+matches+note
+ 'save match':name('Save match')+overview+conditions+card('各对手的结果','table-scroll','section')+batch+head+matches+note
   +card('整批球员进球与助攻','card-body','section','event-distribution save-leaderboards'),
  season:name('Season')+conditions+batch+card('赛季模拟','card-body','section','season-summary').replace('"card-body">','"card-body"><details data-fold-key="season-settings"><summary>赛季设置</summary></details>')
   +card('各赛季','table-scroll','section','season-seasons')+card('逐轮赛果','table-scroll','section','season-rounds')+head+matches+note,

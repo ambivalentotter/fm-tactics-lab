@@ -267,6 +267,15 @@ test('historical conditions and round labels use the completed experiment',()=>{
  assert.equal(c.careerResultScope(job),'复测');
  assert.equal(c.careerResultScope(job,true),'两轮合计');
 });
+test('the two rounds name and rank the tactics only where there are two',()=>{
+ const c=context({esc:String,pct:x=>x+'%',isComparison:j=>j.mode==='comparison',comparedName:(j,g)=>'战术 '+g});
+ vm.runInContext(fragment('league-testing.js','const careerRoundLeader','function careerResultScope'),c);
+ const m={n:8,win_rate:50,wins:4,draws:0,losses:4},round=groups=>({name:'复测',seed_first:1,seed_last:8,ranking:Object.keys(groups),metrics:groups});
+ const heads=html=>[...html.matchAll(/<th>(.*?)<\/th>/g)].map(row=>row[1]),cells=html=>html.match(/<td>/g).length;
+ const one=c.careerRoundResults({test_rounds:[{}],round_results:{2:round({B:m})}}),two=c.careerRoundResults({mode:'comparison',test_rounds:[{}],round_results:{2:round({B:m,A:m})}});
+ assert.deepEqual(heads(one),['轮次','场数','胜率','胜／平／负','种子范围']);assert.equal(cells(one),5);
+ assert.deepEqual(heads(two),['轮次','方案','场数','胜率','胜／平／负','种子范围','排名']);assert.equal(cells(two),14);assert.match(two,/本轮实测领先/);
+});
 test('save leaderboards rank goals and assists independently',()=>{
  const c=context({esc:String,resultPlayerName:p=>p.name});
  vm.runInContext(fragment('match-events.js','function saveLeaderboardTable','const eventDetailPrevious'),c);

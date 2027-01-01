@@ -606,8 +606,8 @@ function careerOpponentTable(j,metrics=j.opponent_metrics||{}){
  const specs=new Map(Object.values(j.schedule||{}).map(spec=>[spec.opponent_key,spec]));
  // A league has the same word in every row; the column is for opponents from several.
  const leagues=new Set([...specs.values()].map(spec=>spec.league_name).filter(Boolean)).size>1;
- const rows=Object.entries(metrics).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)} · ${g==='A'?'对照':'本次'}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${m.wins}／${m.draws}／${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
- return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均实得积分</th><th>预期进球／预期失球</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+ const rows=Object.entries(metrics).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)}${isComparison(j)?' · '+esc(comparedName(j,g)):''}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)}</td><td>${fmt(m.xga)}</td><td>${m.wins} / ${m.draws} / ${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
+ return `<section class="card"><div class="card-head"><h3>各对手的结果${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均实得积分</th><th>xG</th><th>对手 xG</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
 resultsView=function(){

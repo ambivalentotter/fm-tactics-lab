@@ -1734,6 +1734,8 @@ window.FM27EnglishMessages = {
  "另有 {} 套，请输入名称缩小范围": "{} more. Type a name to narrow the list.",
  "没有符合的战术": "No tactic matches",
  "没有符合的实验": "No experiment matches",
+ "只计第二轮：{} / {} 场": "Second round only: {} of {} matches",
+ "各对手的结果": "Results by opponent",
  "要测试的战术。在一行上按 T 键也可勾选。": "Tactics to test. The T key ticks a row too.",
  "作为对手的战术。在一行上按 O 键也可勾选。": "Tactics to play against. The O key ticks a row too.",
  "今天": "Today",

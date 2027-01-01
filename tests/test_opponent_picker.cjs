@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/save-mode.js'),'utf8');
 const cut=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
-const context=vm.createContext({esc:String,pct:value=>value+'%',fmt:String,careerResultScope:()=>''});
+const context=vm.createContext({esc:String,pct:value=>value+'%',fmt:String,careerResultScope:()=>'',isComparison:()=>false});
 vm.runInContext(cut('const SAVE_OPPONENT_LIMIT','function enhanceOpponentPicker')+cut('function careerOpponentTable','const saveResultsPrevious')
  +';Object.assign(globalThis,{limit:SAVE_OPPONENT_LIMIT});',context);
 
@@ -37,7 +37,7 @@ for(const [leagues,column] of [[['L1','L1'],false],[[undefined,undefined],false]
  assert.ok(all.every(row=>row.length===all[0].length));
  assert.equal(all[0].includes('联赛'),column);
  assert.equal(all[1][all[0].indexOf('场数')],'4');
- assert.equal(all[1][all[0].indexOf('胜／平／负')],'2／1／1');
+ assert.equal(all[1][all[0].indexOf('胜／平／负')],'2 / 1 / 1');
 }
 assert.equal(cells(table('L1','L2',undefined))[3][1],'—');
 // An experiment of an older version has no leagues and still shows.

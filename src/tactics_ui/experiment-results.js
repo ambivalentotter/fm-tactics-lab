@@ -397,7 +397,7 @@ function experimentOverview(job){
     ${range(abBounds(figures.range))}</div>
    <div class="card metric"><small>场均 xG / 对手 xG</small><strong>${abNumber(figures.xg)} <span class="muted">/ ${abNumber(figures.xga)}</span></strong>
     <div class="sub">进球 / 失球 ${goals(figures.gf,figures.ga)}</div></div>`);
- const overview=`${scope?`<h3 class="result-round-scope">主统计 · ${scope}</h3>`:''}
+ const overview=`${!scope?'':`<h3 class="result-round-scope">${scope==='复测'&&!compare?`只计第二轮：${current.n} / ${job.runs?.length||job.completed} 场`:`主统计 · ${scope}`}</h3>`}
   <div class="metric-grid">
    ${lead}<div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
     <div class="sub">95% 区间 ${pct(current.win_interval[0])} — ${pct(current.win_interval[1])}</div>
