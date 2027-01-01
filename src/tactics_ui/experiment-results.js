@@ -400,7 +400,7 @@ function experimentOverview(job){
  const overview=`${scope?`<h3 class="result-round-scope">主统计 · ${scope}</h3>`:''}
   <div class="metric-grid">
    ${lead}<div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
-    <div class="sub">95% 区间 ${pct(current.win_interval[0])} — ${pct(current.win_interval[1])}</div>
+    <div class="sub">95% 区间 ${pct(current.win_interval[0])} ～ ${pct(current.win_interval[1])}</div>
     ${comment?`<div class="win-rate-comment">${comment}</div>`:''}</div>
    <div class="card metric"><small>胜 / 平 / 负</small><strong>${current.wins} <span class="muted">/ ${current.draws} / ${current.losses}</span></strong>
     <div class="sub">${current.n} 场有效完整比赛</div></div>
