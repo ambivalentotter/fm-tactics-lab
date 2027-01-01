@@ -2,6 +2,42 @@
 
 Versions named `v1216-fork.N` belong to this fork. All others are releases of the [original project](https://github.com/lqf0624/fm-tactics-lab/releases) by lqf0624 and its contributors.
 
+## [v1216-fork.17](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.17) · 2027-01-01
+
+Based on v1216 of the original project.
+
+### 中文
+
+- 新增「战术列表」：要测试的战术和对手都在一个列表中，可一次导入多个 FMF 文件，关闭程序后保留。
+- 比较 2 至 48 套战术，按 xG 差排名，给出 95% 区间和对每个对手的表格。A/B 对比可保存包含球员、定位球和指令的完整方案。
+- 新增「战术战绩」：一套战术在所有实验中对其他每套战术的成绩。实验列表可按战术和对手筛选。
+- 「实验室」成为单独页面。「寻找最佳战术」可依次处理最多八套战术，可在球场图上选择球员和位置，并可用最后一轮给原版和新版排名。结果明确时验证提前结束，剩余比赛可以补打。
+- 「位置与角色」实验室默认每个新位置只测试一个角色，所需场次更少。
+- 实验可以排队或同时运行。底栏显示速度和剩余时间。
+- 每套战术都按游戏自己的规则检查，并一次列出全部问题。不再需要密钥文件。
+- 一次导入或导出一队的全部定位球。
+- 比赛日志自动无损压缩。旧实验可在「数据目录」中压缩。
+- 主窗口中的赛季模拟、详细分析、实验室的约束与权重、随机选择存档对手、不用引擎读取公开格式的战术文件，以及打开和清理数据目录，来自 [ytytujru](https://github.com/ytytujru) 的 [PR #33](https://github.com/lqf0624/fm-tactics-lab/pull/33)，并在本分支中修改。
+- 界面更简洁：一条底栏，每个概念一个名称。程序不设置任何进程的优先级或处理器关联。
+
+v1216 和第 16 版的实验可以在本版本打开。第 16 版未完成的实验可以继续，并沿用开始时的规则。第 16 版无法下载压缩后实验的日志，也无法继续这些实验；如果用它继续已暂停的实验，该实验会被标记为失败。v1216 不显示用本版本完成的实验。只在 Windows 的 Steam 27.2.1 上用真实比赛测试过。尚未在游戏中打开导出的全部定位球文件。
+
+### English
+
+- New tactic list: tactics to test and opponents in one list. Import many FMF files at once. The list is kept between sessions.
+- Compare 2 to 48 tactics, ranked by xG difference, with 95% ranges and a table per opponent. A/B now saves a whole setup, including players, set pieces and instructions.
+- New tactic record: how one tactic fared against every other, over all experiments. The list of experiments can be filtered by tactic and opponent.
+- The labs have their own page. Find best tactic takes up to eight tactics in a row, lets you choose players and positions on the pitch, and can rank the originals and the new versions in a final round. The proof ends early when the answer is clear; the rest can be played.
+- The position lab tests one role at each new position by default, which takes fewer matches.
+- Experiments can wait in a queue or run side by side. The bottom bar shows the speed and the time left.
+- Every tactic is checked against the game's own rules, and all problems are listed at once. No key file is needed any more.
+- Import and export all set pieces of a team in one file.
+- Match logs are compressed without loss. Older experiments can be compressed under Data folder.
+- Seasons in the main window, detailed analysis, limits and weights in the labs, a random choice of save opponents, reading open tactic files without the engine, and opening and cleaning the data folder come from [PR #33](https://github.com/lqf0624/fm-tactics-lab/pull/33) by [ytytujru](https://github.com/ytytujru), with changes in this fork.
+- Calmer interface: one bottom bar, one name for each thing. The app sets no process priority or processor affinity.
+
+Experiments made with v1216 or version 16 open in this version. Unfinished ones of version 16 can be continued and keep the rules they began with. Version 16 cannot download the logs of compressed experiments or continue them, and marks a paused one as failed if you try. v1216 does not show experiments made with this version. Tested with real matches on Windows with Steam 27.2.1 only. An exported file with all set pieces has not been opened in the game yet.
+
 ## [v1216-fork.16](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.16) · 2026-12-31
 
 Based on v1216 of the original project.

@@ -130,7 +130,8 @@ class ReleaseTests(unittest.TestCase):
                              {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CONTRIBUTING.md',
                               'THIRD_PARTY_NOTICES.md', 'docs/DEVELOPMENT.md',
                               'docs/SIMULATION_FIDELITY.md', 'docs/STATISTICS.md',
-                              'docs/STATISTICS.en.md', 'docs/TROUBLESHOOTING.md'})
+                              'docs/STATISTICS.en.md', 'docs/TROUBLESHOOTING.md',
+                              'docs/GUIDE.md', 'docs/GUIDE.en.md'})
 
     @unittest.skipUnless(os.name == 'nt', 'desktop adapters use Win32')
     def test_supported_builds_select_distinct_hosts(self):

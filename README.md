@@ -30,22 +30,32 @@ You need Windows x64, WebView2, the Microsoft Visual C++ x64 runtime and an inst
 
 - **Complete English**, with the game's own names for roles, positions and instructions.
 - **Faster batches.** Engines stay open between matches, and each finished match is saved once.
-- **Match conditions.** Play as underdog, evenly matched or favourite, home and away, against several tactics with exact shares.
-- **Clearer A/B results.** xG, goals and points for both tactics, with a 95% range for the xG difference, in total, per team quality and per opponent.
+- **Tactic list.** All tactics to test and to play against in one list, kept between sessions. Import many FMF files at once.
+- **Comparisons** of 2 to 48 tactics against the same opponents, or of your team with a saved setup (A/B), with xG, goals, points and 95% ranges.
+- **Tactic record.** How one tactic fared against every other, over all your experiments.
+- **Match conditions.** Underdog, evenly matched or favourite, home and away, with exact shares for several opponents.
 - **Labs that plan their own matches** and say which changes are proven and which are not.
-- **Find best tactic**, a search over the changes you allow, checked on fresh matches.
-- **Pause and resume**, also after the app was closed.
+- **Find best tactic** for up to eight tactics in a row: a search over the changes you allow, checked on fresh matches.
+- **Season** of your club from a save, round by round, with cards, injuries, condition and morale.
+- **Queue.** Experiments wait their turn or run side by side. Pause and resume, also after the app was closed.
+- **Rules check.** Every tactic is checked against the game's own rules, and every problem is named.
+- **Set pieces:** import and export all set pieces of a team in one file.
+- **Compressed match logs**, without losing a byte.
 - **Fixes** for role duties, sample line-ups, stuck or cancelled experiments, damaged match files and players moved to the other side.
 
-Experiments made with v1216 open in this version. v1216 does not show experiments made with this version.
+Experiments made with v1216 or an earlier version of this fork open in this version. v1216 does not show experiments made with this version. Version 16 of this fork cannot download the logs of compressed experiments or continue them, and marks a paused one as failed if you try. This version compresses its own experiments automatically, and older ones only when you ask for it.
 
 ## Compare two tactics
 
-1. Choose **Free simulation**. Import your tactic with **Import Home Match tactic FMF**, or edit the board. Import an opponent for the away side, or tick **Opponent mix** to play several.
-2. Select **Save current as reference A**.
-3. Change the tactic, or import another one. This is B.
-4. Tick **Run A/B comparison**, set **Matches per scenario**, and choose **Team quality** and **Venue** if you want them.
+1. Choose **Free simulation**. On the tactics board, click the button beside **Matches** in the bottom bar and choose **Tactic list**.
+2. Import the FMF files with **Import FMF**, or add the tactics on the board.
+3. Tick **Test** for the two tactics and **Opponent** for the tactics they should play.
+4. Set **Matches** for each tactic. **Options** has team quality and venue.
 5. Select **Run matches**. The results are under **Experiment results**.
+
+![Tactic list with the boxes Test and Opponent](docs/screenshots/tactic-list.png)
+
+To compare more than the tactic, for example players or set pieces, choose **Home v Away** in the same window and save the present setup as A. Everything else is described in the [user guide](docs/GUIDE.en.md).
 
 Luck decides much of a single match: the xG difference varies by about 1.3 from match to match. With 1,000 matches per tactic the 95% range is about ±0.11 xG, and most single changes are worth less than that. If the range includes 0, the matches do not show which tactic is better.
 
@@ -53,15 +63,17 @@ Luck decides much of a single match: the xG difference varies by about 1.3 from 
 
 ## Labs
 
-Select **Lab** on the tactics board to test player attributes, roles, team instructions, player instructions, or positions with roles.
+The **Lab** page tests roles, positions with roles, player instructions, team instructions or player attributes, one change at a time.
 
 ![Team Instruction Lab with opponents, team quality and the expected number of matches](docs/screenshots/labs.png)
 
-With **Automatic** sampling you choose the smallest effect that matters to you and the confidence. The lab tests many changes in the same matches, then plays the promising ones again on fresh matches and stops when the answer is clear. The form shows the expected number of matches before you start. **Set match counts manually** keeps fixed counts.
+With **Automatic** sampling you choose the smallest effect that matters to you and the confidence. The lab tests many changes in the same matches, then plays the promising ones again on fresh matches and stops when the answer is clear. The form shows the expected number of matches before you start. **Set match counts manually** keeps fixed counts. You can mark options that exceed your limits for goals conceded, draws or cards; this changes nothing in what counts as proven.
 
 ## Find best tactic
 
-Choose which players may change, and what: roles, or with **Experimental** also positions, player instructions, team instructions and mentality. A search plays 2,500, 5,000 or 10,000 matches. Its last part plays the tactic it found against your own on fresh matches and reports the gain with a 95% range. The result can be saved as an FMF file for the game.
+Choose which players may change, and what: roles, or with **Experimental** also positions, player instructions, team instructions and mentality. A search plays 2,500, 5,000 or 10,000 matches. Its last part plays the tactic it found against your own on fresh matches and reports the measured gain with a 95% range. This part ends early when the answer is clear; you can have the rest played for a narrower range.
+
+Several tactics are searched one after another. An optional final round ranks the originals and the new versions against the same opponents. Results can be saved as FMF files for the game.
 
 ![Find best tactic with the players who may change](docs/screenshots/best-tactic.png)
 
@@ -71,17 +83,17 @@ How the labs and the search work, with formulas and limits: [Statistics](docs/ST
 
 **Save match mode** reads an FM27 save, so that you can play your real squad and tactic against clubs from your league or the five major leagues. The opponents use a preset that fits their head coach.
 
-**Save tactics** lists the coaches of any loaded league with their preferred tactics, which you can export or add to the opponent mix. For opponents in your league the original engine can also generate their real AI tactics, at home and away.
+**Save tactics** lists the coaches of any loaded league with their preferred tactics, which you can export or add to the tactic list as opponents. For opponents in your league the original engine can also generate their real AI tactics, at home and away.
 
-### Single-club seasons
+### Season
 
-The original project includes a season simulator for one club. Open PowerShell in the folder with the EXE and run:
+With your team loaded from a save, **Season** in the save area plays its whole league season round by round, up to 50 seasons at once. Cards, injuries, condition and morale of each match decide the next line-up. The card rules of the five major leagues are built in. A second tactic can be used for away matches or against strong opponents, and its effect on the points can be measured on the same calendar and seeds. Points are your team's own; there is no league table.
+
+The season window of the original project is still included. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-16.exe --season
+.\FM27-Tactics-Lab-v1216-fork-17.exe --season
 ```
-
-Choose a save from before your first league match. It follows the club through the league schedule and writes a report to the data folder. The season window is in Chinese.
 
 ## How it works
 
@@ -93,6 +105,7 @@ Experiments, tactics and logs stay on your PC. The default data folder is `%LOCA
 
 ## Documents
 
+- [User guide](docs/GUIDE.en.md)
 - [Changelog](CHANGELOG.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Statistics](docs/STATISTICS.en.md)
@@ -108,7 +121,7 @@ Contributors to the original project:
 - [SeverusZh](https://github.com/SeverusZh): tactic pool, save tactic library and real AI tactics ([PR 2](https://github.com/lqf0624/fm-tactics-lab/pull/2), [PR 3](https://github.com/lqf0624/fm-tactics-lab/pull/3))
 - [speedfire-xp](https://github.com/speedfire-xp): Epic Games Store support ([PR 13](https://github.com/lqf0624/fm-tactics-lab/pull/13))
 - [Rankf](https://github.com/Rankf): role attribute research and single-club seasons ([PR 18](https://github.com/lqf0624/fm-tactics-lab/pull/18), [PR 27](https://github.com/lqf0624/fm-tactics-lab/pull/27))
-- [ytytujru](https://github.com/ytytujru): player identity in saves and five-league testing ([PR 19](https://github.com/lqf0624/fm-tactics-lab/pull/19))
+- [ytytujru](https://github.com/ytytujru): player identity in saves and five-league testing ([PR 19](https://github.com/lqf0624/fm-tactics-lab/pull/19)); seasons in the main window, detailed analysis, limits and weights in the labs, and reading tactic files without the engine ([PR 33](https://github.com/lqf0624/fm-tactics-lab/pull/33), included in this fork)
 - [seva324](https://github.com/seva324): Xbox PC / Game Pass support ([PR 24](https://github.com/lqf0624/fm-tactics-lab/pull/24))
 - [jtstothard](https://github.com/jtstothard): Steam 27.2.0 support ([PR 30](https://github.com/lqf0624/fm-tactics-lab/pull/30))
 
