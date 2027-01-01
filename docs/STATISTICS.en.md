@@ -7,15 +7,25 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 | Part | Source |
 | --- | --- |
 | Whole-match comparison (A/B) | `src/tactics_ui/experiment-results.js` |
+| Comparison of several tactics | `src/desktop_compare.py` |
 | Labs, manual match counts | `src/desktop_tactical_analysis.py` |
 | Labs, automatic plan | `src/desktop_sampling_plan.py` |
-| Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py` |
+| Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py`, `src/desktop_series.py` |
 
 ## Whole-match comparison
 
 - With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
 - In an opponent mix every tactic gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
+
+## Comparison of several tactics
+
+- Every tactic plays every opponent at every chosen venue and team quality equally often. Its net xG is the mean over these contexts, each weighted alike, also when some have more matches. The error comes from the spread inside each context, with Satterthwaite's degrees of freedom.
+- When the tested tactics are also the opponents, with equal teams and both venues, "A at home to B" is the same match as "B away to A". It is played once and counts for both. The error of a difference allows for the matches two tactics share.
+- A tactic is called behind when it is below the leader by a one-sided t test. All tests together have a 5% chance of calling the truly best tactic behind: 4% for the matches first planned, divided by the number of other tactics and by the rounds, and half of what is left for each later addition of matches. No test uses more than 2.5%.
+- The range of a difference to the leader uses the same limit, because the leader was picked for being highest. So it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. The leader's own net xG is on average somewhat too high for the same reason.
+- "Drop weak tactics early" tests after a quarter and after half of the matches. Tactics that are behind leave, and their remaining matches go to the others, so the total stays the same.
+- Simulated with 2 to 24 tactics, equal and unequal, with and without dropping, shared matches and up to six additions: the best tactic was called behind in at most 4.1% of cases at any look, and the ranges to the leader covered the true difference in 94% to 99.8%. After additions that were chosen by the result the ranges are approximate.
 
 ## Labs: manual match counts
 
@@ -104,6 +114,12 @@ A fifth of the matches, at least about 384, or about 960 after a rating, is kept
 There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the user may stop after any look.
 
 If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. With two proofs, a tactic that gains nothing is called better in about 3.2% of cases, against 2.5% with one.
+
+### 3. Several starting tactics
+
+The search and its proof run once for each tactic, one after the other, each on its own. Every gain is measured against that tactic's own original, so gains do not rank the tactics.
+
+The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. That the searches chose the new versions therefore does not bias it. It plays the same opponents as the searches, so its ranking holds for these opponents.
 
 ## Seeds
 
