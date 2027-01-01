@@ -130,7 +130,7 @@ Open **战术板** (Tactics Board):
 - Edit **有球阶段** (In Possession) and **无球阶段** (Out of Possession) separately; both phases share the starting lineup.
 - Drag shirts to swap players while keeping roles, duties and instructions attached to their positions. Moving to an empty position prompts for confirmation if any settings need to change.
 - Adjust mentality, passing, pressing and other team instructions.
-- Configure or import set-piece routines separately in **定位球与职责** (Set Pieces and Responsibilities).
+- Configure or import set-piece routines separately in **定位球与职责** (Set Pieces and Responsibilities). **Import all set pieces** loads a file saved with all set pieces in the game and shows what will be replaced first. **Undo import** brings the previous routines back. Takers stay as they are.
 - **Opponent mix**: tick the option beside Run matches to import FMF files and set each tactic's share. Every tactic plays its exact share of the matches, spread evenly over the seeds. Save tactics can add tactics without switching the mix on. Without the tick the current opponent tactic is used, and the mix is kept.
 
 Imported tactics remain editable. With an opponent mix, the opposing starters get full familiarity with the positions of the tactic they play.
@@ -211,7 +211,7 @@ On the verified Steam FM27 27.1.1, 27.2.0 and 27.2.1 builds, **Export detailed m
 The export includes shot xG and coordinates, passes, possession changes, and disciplinary records. Each event has a match identifier and an engine tick when available. Unknown fields are left empty.
 
 - **Full setup JSON:** save both sides and reopen the setup for later experiments.
-- **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls.
+- **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls, for one routine or all of them.
 - **Match CSV:** save individual results for analysis.
 - **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs.
 - **Tray menu:** open the local results directory or exit the desktop tool.

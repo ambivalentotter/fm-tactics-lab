@@ -19,11 +19,56 @@ function spPriorityView(){
  return `<div class="card"><div class="card-head"><div><h2>定位球角色球员优先级</h2><div class="subtitle">任务分给哪名球员，由该类候选顺序与原生可用性判断决定</div></div></div><div class="card-body">${field('角色类别',select(SP().categories,spRole,'id="sp-role"'))}<p class="notice">空名单使用原生能力评分。原生分配仍会排除不在场、已承担前序角色或正在主罚的球员。</p>${list.map((p,i)=>`<div class="captain-row"><span>${i+1}</span><strong>${esc(displayName(t.players[p]))}</strong><span class="muted tiny">${t.lineup.includes(p)?'首发':'替补'}</span><button class="button small" data-sp-player-move="${i}" data-delta="-1" ${i?'':'disabled'}>↑</button><button class="button small" data-sp-player-move="${i}" data-delta="1" ${i===list.length-1?'disabled':''}>↓</button><button class="button small ghost" data-sp-player-remove="${i}">移除</button></div>`).join('')||'<p class="muted">按原生能力评分自动分配</p>'}<div class="captain-add">${select([{id:'',label:'加入候选球员…'},...t.players.map((p,i)=>({id:i,label:displayName(p)})).filter(p=>!list.includes(p.id))],'','id="sp-player-add"')}<button class="button small ghost" id="sp-player-clear">恢复自动分配</button></div></div></div>`;
 }
 function spThrows(){return `<div class="card"><div class="card-head"><h2>界外球策略</h2></div><div class="card-body"><div class="sp-selector">${['后场','中场','前场'].map((label,i)=>field(label,select(i===2?[{id:0,label:'短距离界外球'},{id:1,label:'长距离界外球'}]:[{id:0,label:'保持球权'},{id:1,label:'沿边线推进'}],spTeam().throw_styles[i],`data-sp-throw="${i}"`))).join('')}</div><p class="notice">前场界外球的接应和进攻跑动在“进攻界外球”套路中编辑。这里改变原生策略，实际掷球仍受主罚人能力、场上空间和比赛状态影响。</p></div></div>`}
+// All set pieces of a team in one file, as the game's set piece screen saves them.
+const spSetUndo=[null,null];
+const spSetUndoable=()=>{const kept=spSetUndo[side];return kept?.team===team().name&&JSON.stringify(spTeam().routines)!==kept.routines;};
+function spSetActions(){return `<div class="sp-actions">${spSetUndoable()?'<button class="button small ghost" id="sp-set-undo">撤销导入</button>':''}<button class="button small" id="sp-set-export">导出全部定位球</button><button class="button primary small" id="sp-set-import">导入全部定位球</button><input id="sp-set-file" type="file" accept=".fmf" hidden></div>`;}
+function spSetSummary(result,name){
+ const label=type=>esc(SP().types.find(t=>t.id===type).label),names=list=>list.map(esc).join('<br>');
+ const changed=result.types.filter(t=>!t.same),same=result.types.filter(t=>t.same);
+ return `<h2>导入全部定位球 · ${esc(name)}</h2>${changed.length?`<div class="sp-set-table"><table><thead><tr><th>比赛情形</th><th>当前套路</th><th>换成文件中的</th></tr></thead><tbody>${changed.map(t=>`<tr><td>${label(t.type)}</td><td>${names(t.before)}</td><td>${names(t.after)}</td></tr>`).join('')}</tbody></table></div>`:'<p>文件中的套路与当前相同，无需更改。</p>'}
+  ${changed.length&&same.length?`<p>与当前相同：${same.map(t=>label(t.type)).join('、')}</p>`:''}${result.missing.length?`<p class="sp-set-missing">文件中没有，保持不变：${result.missing.map(label).join('、')}</p>`:''}
+  <p class="tiny muted">主罚人、队长、角色球员优先级和界外球策略保持不变。</p>
+  <div class="dialog-actions"><button type="button" class="button" value="cancel">${changed.length?'取消':'关闭'}</button>${changed.length?'<button type="button" class="button primary" value="apply">全部替换</button>':''}</div>`;
+}
+async function importSetPieceSet(file){
+ // The open dialog keeps the board from being edited until the answer is used or dropped.
+ const target=side,t=team(),before=JSON.stringify(t.setpieces.routines),dialog=document.createElement('dialog');
+ dialog.className='save-dialog sp-set-dialog';dialog.setAttribute('aria-label','导入全部定位球');
+ const show=html=>{dialog.innerHTML=html;dialog.querySelectorAll('button').forEach(b=>b.onclick=()=>dialog.close(b.value));};
+ const closed=new Promise(resolve=>dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue);});
+ const close='<div class="dialog-actions"><button type="button" class="button" value="cancel">关闭</button></div>';
+ show(`<h2>导入全部定位球 · ${esc(t.name)}</h2><p>正在读取文件…</p><div class="dialog-actions"><button type="button" class="button" value="cancel">取消</button></div>`);
+ document.body.append(dialog);dialog.showModal();
+ let result;
+ try{
+  if(file.size>4*1024*1024)throw Error('套路文件过大');
+  const bytes=new Uint8Array(await file.arrayBuffer());let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  result=await api('/api/setpieces/read',{side:target,scenario:state,file_base64:btoa(binary)});
+  if(dialog.open)show(spSetSummary(result,t.name));
+ }catch(error){if(dialog.open)show(`<h2>未导入</h2><p>${esc(error.message)}</p>${close}`);}
+ if(await closed!=='apply')return;
+ const now=state.teams[target];
+ if(now.name!==t.name||JSON.stringify(now.setpieces.routines)!==before){toast('球队或定位球在此期间已变化，未导入。请重新导入。');return;}
+ spSetUndo[target]={team:now.name,routines:before};
+ Object.assign(now.setpieces.routines,result.routines);
+ save();render();toast('已导入全部定位球，可用“撤销导入”恢复。');
+}
+function undoSetPieceSet(){
+ if(!spSetUndoable())return;
+ spTeam().routines=JSON.parse(spSetUndo[side].routines);spSetUndo[side]=null;
+ save();render();toast('已恢复导入前的定位球套路');
+}
+async function exportSetPieceSet(button){
+ try{button.disabled=true;button.textContent='写入并核验…';const name=team().tactic_name||window.FM27I18n.translate(team().name),result=await api('/api/setpieces/export',{side,scenario:state,name});downloadBinary(result);toast(result.report.notice);}
+ catch(error){toast('定位球导出失败：'+error.message);}finally{button.disabled=false;button.textContent='导出全部定位球';}
+}
 const spOldView=setPiecesView;setPiecesView=function(){
  spVariant=Math.min(spVariant,spTeam().routines[spType].length-1);
  if(spTab==='takers')return spOldView().replace('<div class="card">',spNavigation()+'<div class="card">').replace(/<p class="notice">本场使用样本原版定位球套路。[\s\S]*?<\/p>/,'');
  const content=spTab==='routines'?spRoutines().replace('<div class="sp-actions">','<div class="sp-actions"><button class="button small" id="sp-export-fmf">导出本套 FMF</button><button class="button small" id="sp-export">保存 JSON</button><button class="button small" id="sp-import">导入本定位球 FMF / JSON</button><button class="button primary small" id="sp-test" data-starts>单独测试本套</button><label class="tiny">发球后窗口 <select id="sp-window"><option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option></select></label><input id="sp-file" type="file" accept=".fmf,.json,application/json" hidden>'):spTab==='priorities'?spPriorityView():spThrows();
- return `${toolbar()}${spNavigation()}${content}`;
+ return `${toolbar()}${spTab==='routines'?`<div class="sp-top">${spNavigation()}${spSetActions()}</div>`:spNavigation()}${content}`;
 };
 const spOldBind=bind;bind=function(){spOldBind();if(view!=='setpieces')return;
  const done=()=>{save();render()};
@@ -36,6 +81,12 @@ const spOldBind=bind;bind=function(){spOldBind();if(view!=='setpieces')return;
  if($('#sp-export'))$('#sp-export').onclick=()=>download(`fm27-routine-${spType}.json`,{schema:'fm27-setpiece-routine-v1',type:spType,routine:spCurrent()});
  if($('#sp-test'))$('#sp-test').onclick=runSetpieceEpisode;
  if($('#sp-export-fmf'))$('#sp-export-fmf').onclick=async()=>{const button=$('#sp-export-fmf');try{button.disabled=true;button.textContent='写入并核验…';const result=await api('/api/export-setpiece',{side,scenario:state,type:spType,variant:spVariant});downloadBinary(result);toast(result.report.notice);}catch(e){toast('定位球导出失败：'+e.message)}finally{button.disabled=false;button.textContent='导出本套 FMF';}};
+ if($('#sp-set-import')){
+  $('#sp-set-import').onclick=()=>$('#sp-set-file').click();
+  $('#sp-set-file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)return importSetPieceSet(file);};
+  $('#sp-set-export').onclick=e=>exportSetPieceSet(e.currentTarget);
+ }
+ if($('#sp-set-undo'))$('#sp-set-undo').onclick=undoSetPieceSet;
  if($('#sp-import'))$('#sp-import').onclick=()=>$('#sp-file').click();
  if($('#sp-file'))$('#sp-file').onchange=async e=>{try{
   const file=e.target.files[0];if(!file)return;if(file.size>4*1024*1024)throw Error('套路文件过大');if(/\.fmf$/i.test(file.name)){const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));const result=await api('/api/import-fmf',{side,scenario:state,setpiece_target:{type:spType,variant:spVariant},file_base64:btoa(binary)});state=result.scenario;done();toast(result.report.notice);return;}const data=JSON.parse(await file.text());
