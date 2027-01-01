@@ -147,7 +147,7 @@ function compareReport(job){
  return head+compareVerdict(job)+`<div class="combined-tools">${filter}${reference}</div>${comparePartNote(job,compareShown(job).table)}${tacticTableHtml(model)}
  ${more?`<div class="combined-tools compare-more"><label>每套再赛 <input type="number" min="1" max="100000" step="1" value="${settings.plan.each*settings.contexts.length}" data-compare-matches> 场</label>
  <button type="button" class="button small" data-starts="more" data-compare-more ${view.ticked.size?'':'disabled'}><span>勾选的战术继续比赛（${view.ticked.size}）</span></button></div>`:''}
- ${compareQualityTable(job)}<h4>各对手净 xG</h4>${compareGrid(job)}${plan}${labConditionsSummary(settings)}</div></section>`;
+ ${compareQualityTable(job)}${settings.opponent_names.length>1?`<h4>各对手净 xG</h4>${compareGrid(job)}`:''}${plan}${labConditionsSummary(settings)}</div></section>`;
 }
 function compareCsv(job){
  const settings=job.tactical_screen,table=job.tactical_report,quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
