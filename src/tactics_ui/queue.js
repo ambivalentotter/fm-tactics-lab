@@ -1,5 +1,5 @@
 'use strict';
-// The queue: one line above the bottom bar that unfolds to the experiments playing, waiting and paused.
+// The queue: one line above the bottom bar, there while it holds something, that unfolds to the experiments playing, waiting and paused.
 // What plays is asked for here. The results page changes only when its own experiment does, or when the owner opens another.
 let queueState={at_once:1,held:false,experiments:[]},queueTimer,queueDrawn='',queueDragged=null,queueChoice=localStorage.getItem('fm27-queue'),queueReads=0;
 const queueRows=state=>queueState.experiments.filter(row=>row.state===state);
@@ -11,7 +11,7 @@ function queueSummary(){
  if(count('playing'))parts.push(`正在进行 ${count('playing')} 项`);
  if(count('waiting'))parts.push(queueState.held?`等待 ${count('waiting')} 项（队列已停止）`:`等待 ${count('waiting')} 项`);
  if(count('paused'))parts.push(`已暂停 ${count('paused')} 项`);
- return parts.length?parts:['空'];
+ return parts;
 }
 // A single experiment is in the bar already, so the list unfolds by itself only when there is more to see and room for it.
 function queueOpen(){
@@ -37,9 +37,10 @@ function queueRow(row,index,rows){
 function drawQueue(){
  const rows=queueState.experiments,open=queueOpen(),list=$('#queue-list');
  const put=(element,text)=>{if(element&&element.dataset.text!==text){element.dataset.text=text;element.textContent=text;}};
+ $('#queue').hidden=!rows.length;
  const summary=queueSummary().map(text=>`<span>${text}</span>`).join(' · ');
  if($('#queue-summary').dataset.text!==summary)$('#queue-summary').dataset.text=$('#queue-summary').innerHTML=summary;
- $('#queue-toggle').setAttribute('aria-expanded',String(open));$('#queue-toggle').disabled=!rows.length;
+ $('#queue-toggle').setAttribute('aria-expanded',String(open));
  list.hidden=!open;
  $('#queue-hold').hidden=!queueRows('waiting').length;put($('#queue-hold'),queueState.held?'开始队列':'停止队列');
  $('#queue-hold').classList.toggle('primary',queueState.held);
@@ -155,8 +156,8 @@ async function queueAct(id,act,button){
  if(selectedJob?.id===id&&activeJob!==id&&!queueState.experiments.some(row=>row.id===id))await openJob(id);
 }
 {
- const section=document.createElement('section');section.id='queue';section.className='queue';section.setAttribute('aria-labelledby','queue-title');
- section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list" disabled><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status">空</span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
+ const section=document.createElement('section');section.id='queue';section.className='queue';section.hidden=true;section.setAttribute('aria-labelledby','queue-title');
+ section.innerHTML=`<div class="queue-head"><button type="button" id="queue-toggle" aria-expanded="false" aria-controls="queue-list"><i aria-hidden="true"></i><strong id="queue-title">队列</strong><span id="queue-summary" role="status"></span></button><button type="button" id="queue-hold" class="button small" hidden>停止队列</button><label title="同时进行的实验平分并行数，各自变慢，总速度大致不变。">同时运行<input id="queue-at-once" type="number" min="1" max="32" step="1" value="1"></label></div><ol id="queue-list" hidden></ol>`;
  $('.runbar').prepend(section);
  const list=$('#queue-list'),rowOf=event=>event.target.closest?.('[data-queue-id]');
  $('#queue-toggle').onclick=()=>{queueChoice=queueOpen()?'folded':'open';localStorage.setItem('fm27-queue',queueChoice);drawQueue();};

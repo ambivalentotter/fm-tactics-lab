@@ -343,6 +343,7 @@ async function run(options={}){
   tacticListDialog?.close();
   await startedExperiment(result.id);
  }catch(e){
+  tacticListDialog?.close(); // it would cover the message
   showActionError('未能开始比赛',e.message);
   $('#run-label').textContent='未能开始比赛';
   $('#run-detail').textContent=e.message;

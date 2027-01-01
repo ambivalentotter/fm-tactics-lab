@@ -109,8 +109,8 @@ test('the bar shows the one that plays; with several it sums them up and leaves 
 });
 test('one line when folded; the list is drawn again only when its rows change',async()=>{
  const p=page();await p.run('readQueue()');
- assert.deepEqual([summary(p),p.list.hidden,p.$('#queue-toggle').disabled],['空',true,true]);
- p.server.set(playing('a'));await p.run('readQueue()');assert.equal(p.list.hidden,true);
+ assert.deepEqual([p.$('#queue').hidden,p.list.hidden],[true,true]);
+ p.server.set(playing('a'));await p.run('readQueue()');assert.deepEqual([p.$('#queue').hidden,p.list.hidden],[false,true]);
  p.server.set(playing('a'),waiting('b'),waiting('c'),paused('d'));await p.run('readQueue()');
  assert.deepEqual([summary(p),p.list.hidden],['正在进行 1 项 · 等待 2 项 · 已暂停 1 项',false]);
  const writes=p.list.writes;
