@@ -190,7 +190,7 @@ class FalseShareTests(unittest.TestCase):
         rng = random.Random(3)
         claims, *_ = self.run_retest(value, lambda cell: rng.gauss(0, 4 if cell == (0,) else .5), (0, 1), stop=2)
         noisy, quiet = claims
-        self.assertGreater(noisy['estimates'][0][1], 3 * quiet['estimates'][0][1])
+        self.assertGreater(noisy['estimates'][0].error, 3 * quiet['estimates'][0].error)
 
     def test_maximum_allows_for_a_wider_spread(self):
         value = settings([2, 2, 3], target=.3)
@@ -502,7 +502,7 @@ class ExperimentTests(unittest.TestCase):
     def test_running_estimate_uses_the_measured_spread(self):
         rng = random.Random(8)
         cells = {cell: {i: rng.gauss(0, 2.) for i in range(400)} for cell in ((0,), ())}
-        live = plan.running_estimate(dict(cells={(0,): 1, (): -1}, sign=0), cells, 1.)
+        live = plan.running_estimate(settings([1]), dict(cells={(0,): 1, (): -1}, sign=0), cells)
         self.assertAlmostEqual(live['error'], 2. * (2 / 400) ** .5, delta=.015)
         self.assertAlmostEqual(live['high'] - live['low'], 2 * 1.96 * live['error'], delta=1e-4)
 

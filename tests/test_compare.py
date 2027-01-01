@@ -177,11 +177,11 @@ class Plan(unittest.TestCase):
         self.assertEqual(estimates(compare.split(made, lambda: runs, table, 'underdog')), [None] * 3)
 
     def test_a_part_of_a_table_judged_by_net_xg_is_judged_by_it_too(self):
-        made = settings(3, 4, each=25)
+        made = settings(3, 4, shared=False, each=25)
         runs, table = play(made, lambda *_: 0)
         for row in table['tactics']:
             del row['estimate']    # as finished before version 19
-        part = compare.split(made, lambda: runs, table, None, 'H')
+        part = compare.split(made, lambda: runs, table, None)
         self.assertEqual(estimates(part), [None] * 3)
         # The range of a difference is that of net xG: with separate matches the variances add up.
         self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
@@ -292,12 +292,12 @@ class Plan(unittest.TestCase):
                 away = made['contexts'][cell[1]]['side']
                 row = compare._result(run, away)
                 for tactic, context, turned in plan.played[cell[0] * plan.contexts + cell[1]]:
-                    found.setdefault(tactic, {}).setdefault((context, 0, 'even'), []).append(compare._measures(row, turned))
-            ready = [{key: compare.points.summary(rows) for key, rows in found[tactic].items()} for tactic in range(4)]
+                    found.setdefault(tactic, {}).setdefault((context, 0, 'even'), []).append(compare._measures(compare.points.now(), row, turned))
+            ready = [{key: compare.points.now().summary(rows) for key, rows in found[tactic].items()} for tactic in range(4)]
             for tactic in range(4):
                 if tactic == leader:
                     continue
-                gap, low, high = compare.points.of_pair(ready[leader], ready[tactic])
+                gap, low, high = compare.points.now().of_pair(ready[leader], ready[tactic])
                 self.assertAlmostEqual(estimates(table)[tactic], gap, 3)
                 variance, freedom = table['pairs'][max(tactic, leader)][min(tactic, leader)]
                 if not shared:

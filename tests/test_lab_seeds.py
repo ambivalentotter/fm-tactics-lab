@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+import unittest.mock
 
 from server_inputs import app
 import desktop_tactical_analysis as tactical
@@ -58,6 +59,30 @@ class LabSeedTests(unittest.TestCase):
             self.assertFalse(mine & first_seeds(theirs), changes)
         target, _, _ = prepared('automatic', target=.22)
         self.assertNotEqual(target['seed_start'], details['seed_start'])
+
+    def test_a_lab_saves_the_figures_it_is_judged_by_and_they_do_not_move_its_matches(self):
+        for plan in ('automatic', 'manual'):
+            details, _, seeds = prepared(plan)
+            self.assertEqual(details['figures'], app.desktop_points.saved())
+            with unittest.mock.patch.dict(app.desktop_points.FIGURES, version=99):
+                other, _, theirs = prepared(plan)
+            self.assertEqual(other['figures']['version'], 99)
+            self.assertEqual((seeds, details.get('seed_start')), (theirs, other.get('seed_start')))
+
+    def test_a_target_out_of_reach_names_the_smallest_one_that_fits(self):
+        wide = dict(slots=list(range(11)), phases=[0, 1], confidence=.99)
+        data = dict(scenario=SCENARIO, kind='role', side=0, home_away=True, opponents='current', groups=[], plan='automatic',
+                    target=.03, direction='improve', interactions='flag', **wide)
+        estimate = app.tactical_screen_plan(data, copy.deepcopy(SCENARIO))[2]
+        self.assertGreater(estimate['typical'], 100000)
+        smallest = float(estimate['problem'].rsplit(' ', 1)[1])
+        targets = app.CATALOG['lab_targets']['targets']
+        fits, below = (app.tactical_screen_plan({**data, 'target': target}, copy.deepcopy(SCENARIO))[2]
+                       for target in (smallest, targets[targets.index(smallest) - 1]))
+        self.assertNotIn('problem', fits)
+        self.assertIn('problem', below)
+        with self.assertRaisesRegex(ValueError, '最小可用差异'):
+            prepared('automatic', target=.03, **wide)
 
     def test_a_manual_experiment_has_seeds_of_its_own(self):
         details, mode, seeds = prepared('manual')
