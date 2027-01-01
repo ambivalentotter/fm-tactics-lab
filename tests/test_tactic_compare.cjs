@@ -113,6 +113,9 @@ c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
  let shown=text(c.tacticalReport(whole));assert.doesNotMatch(shown,reason);assert.doesNotMatch(shown,rests);
  Object.assign(c.compareView(whole),{filter:{quality:'even'},part:{filter:{quality:'even'},table:job().tactical_report}});
  shown=text(c.tacticalReport(whole));assert.match(shown,reason);assert.match(shown,rests);assert.match(shown,/Press 估计积分最高。/);
+ // The same while matches are still played.
+ Object.assign(whole,{status:'running'});whole.tactical_report.stage='play';
+ shown=text(c.tacticalReport(whole));assert.match(shown,/Press 目前估计积分领先。/);assert.match(shown,reason);assert.match(shown,rests);
 }
 // The line under the tables gives the matches played: the plan at first, then what each tactic has, with both ends.
 {
