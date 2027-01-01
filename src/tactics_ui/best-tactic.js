@@ -18,12 +18,13 @@ function bestChange(...options){
 }
 // The changes of a tactic as the user reads them; reports saved before there were swaps list options only.
 const bestChanges=found=>found.changes??found.options.map(option=>[option]);
-// The proof against each opponent, and at each team quality if there are several; home and away count together.
+// The proof against each opponent, and at each team quality if there are several; home and away count together. The
+// server estimates the points of such a row (desktop_best_tactic.proof_look); reports saved before it did have none.
 function bestOpponents(blocks,contexts){
  const rows=new Map();
- for(const {context,matches,...figures} of blocks){
+ for(const {context,matches,estimate=null,...figures} of blocks){
   const {opponent,matchup,base}=contexts[context],key=base??JSON.stringify([opponent,matchup]);
-  if(!rows.has(key))rows.set(key,{opponent,matchup,matches:0,own:0,new:0,gain:0});
+  if(!rows.has(key))rows.set(key,{opponent,matchup,estimate,matches:0,own:0,new:0,gain:0});
   const row=rows.get(key),all=row.matches+matches;
   for(const name of ['own','new','gain'])row[name]=all?(row[name]*row.matches+figures[name]*matches)/all:0;
   row.matches=all;
@@ -94,9 +95,9 @@ function bestReport(job){
  <tbody>${bestChanges(best).map(change=>bestChange(...change.map(index=>settings.options[index]))).join('')}</tbody></table></div>`:'';
  const buttons=[best?.options.length?`<button type="button" class="button${proven?' primary':''}" data-best-save="${job.id}">${proven?'保存新战术':unproven?'导出试过的战术':'导出此战术'}</button>`:'',
   running&&measured&&(!again||second)?`<button type="button" class="button" data-best-stop="${job.id}">停止并保留此结果</button>`:''].join('');
- const against=measured?bestOpponents(proof.blocks,settings.contexts):[],several=new Set(against.map(row=>row.matchup)).size>1;
- const blocks=against.length>1?`<details data-fold-key="best-blocks"><summary>各对手净 xG</summary><div class="table-scroll"><table><thead><tr><th>对手</th>${several?'<th>球队实力</th>':''}<th>原战术净 xG</th><th>新战术净 xG</th><th>差异</th><th>场数</th></tr></thead>
- <tbody>${against.map(row=>`<tr><td>${row.opponent==='当前对手'?row.opponent:`<span translate="no">${esc(row.opponent??'')}</span>`}</td>${several?`<td>${labMatchupNames[row.matchup]}</td>`:''}<td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestSigned(row.gain)}</td><td>${bestCount(row.matches)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+ const against=measured?bestOpponents(proof.blocks,settings.contexts):[],several=new Set(against.map(row=>row.matchup)).size>1,estimated=against.some(row=>row.estimate);
+ const blocks=against.length>1?`<details data-fold-key="best-blocks"><summary>各对手的结果</summary><div class="table-scroll"><table><thead><tr><th>对手</th>${several?'<th>球队实力</th>':''}${estimated?'<th title="估计积分需要每套至少 100 场">估计积分差</th><th>95% 区间</th>':''}<th>净 xG 差</th><th>原战术净 xG</th><th>新战术净 xG</th><th>每套场数</th></tr></thead>
+ <tbody>${against.map(row=>`<tr><td>${row.opponent==='当前对手'?row.opponent:`<span translate="no">${esc(row.opponent??'')}</span>`}</td>${several?`<td>${labMatchupNames[row.matchup]}</td>`:''}${!estimated?'':row.estimate?`<td>${bestSigned(row.estimate[0])}</td><td>${bestSigned(row.estimate[1])} ～ ${bestSigned(row.estimate[2])}</td>`:'<td>—</td><td>—</td>'}<td>${bestSigned(row.gain)}</td><td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestCount(row.matches/2)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
  const history=table.history?.length?`<details data-fold-key="best-history"><summary>搜索过程</summary><div class="table-scroll"><table><thead><tr><th>轮次</th><th>搜索场数</th><th>改动数</th></tr></thead>
  <tbody>${table.history.map(row=>`<tr><td>${row.round}</td><td>${bestCount(row.matches)}</td><td>${bestChanges(row).length}</td></tr>`).join('')}</tbody></table></div></details>`:'';
  // Only the matches of a further search or a second proof are added ones; the rest of a proof belongs to the plan.
