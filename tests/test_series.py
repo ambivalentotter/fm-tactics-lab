@@ -226,6 +226,23 @@ class Chain(SearchCase):
                 self.work()
                 self.check_final()
 
+    def test_a_final_round_that_was_due_when_the_app_closed_follows_after_the_restart(self):
+        self.begin()
+        with patch.object(series, 'settled', lambda *_: None):
+            self.work()
+        self.assertIsNone(self.view()['last'])
+        self.start()
+        self.last_made()
+        self.work()
+        self.check_final()
+        # Deleted by the user, it does not come back.
+        self.post('/api/jobs/delete', {'id': self.jobs()[2]['id']})
+        with patch.object(series, 'follow') as follow:
+            self.start()
+            time.sleep(.3)
+        follow.assert_not_called()
+        self.assertIsNone(self.view()['last'])
+
     def test_what_cannot_be_started(self):
         made = entries(3)
         for more, words in ((dict(tactics=made[:1], choices=[{}]), '2–8'), (dict(final=None), '2–8'), (dict(budget=300), '2–8'),

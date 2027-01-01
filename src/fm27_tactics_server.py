@@ -2957,6 +2957,7 @@ def initialize_service():
     POOL.restore(queued)
     with LOCK:unfinished=[job['_dir'] for job in JOBS.values() if job.get('pack_logs') and packing_allowed(job)]
     if unfinished:PACKING.finish_later(unfinished)
+    threading.Thread(target=desktop_series.restored,args=(sys.modules[__name__],),name='fm27-series',daemon=True).start()
     if late:threading.Thread(target=lambda:[load(folder) for folder in late],name='fm27-history',daemon=True).start()
 
 

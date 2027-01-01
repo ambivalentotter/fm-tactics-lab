@@ -72,7 +72,8 @@ def start(app, data):
     key, jobs = secrets.token_hex(6), []
     try:
         for place, (name, request) in enumerate(requests):
-            jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False)))
+            jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False,
+                                                   **({'due': True} if final and not place else {}))))
             if not place:
                 from desktop_storage import write_text_atomic
                 write_text_atomic(jobs[0]['_dir'] / REQUEST, [json.dumps({**shared, 'tactics': listed}, ensure_ascii=False)])
@@ -176,8 +177,13 @@ def _final(app, searches, workers=None):
                 distinct.append(entry)
         series = dict(searches[0]['series'], place=searches[0]['series']['count'], tactic=desktop_locale.localize('最后一轮'), last=True)
         series.pop('problem', None)
-        return created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
+        series.pop('due', None)
+        made = created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
                              'workers': workers or request.get('workers')}, series)
+        with app.LOCK:
+            if searches[0]['series'].pop('due', None):
+                app.persist(searches[0])
+        return made
     finally:
         searches[0].pop('_final', None)
 
@@ -216,6 +222,15 @@ def follow(app, key):
             if not blocked():
                 searches[0]['series']['problem'] = str(error)
                 app.persist(searches[0])
+
+
+def restored(app):
+    """After a start of the app: final rounds that it was closed before. 'due' is there until the round is made,
+    so one that the user deleted is not played again."""
+    with app.LOCK:
+        keys = [job['series']['id'] for job in app.JOBS.values() if (job.get('series') or {}).get('due') and 'problem' not in job['series']]
+    for key in keys:
+        follow(app, key)
 
 
 def row(job):
