@@ -168,6 +168,10 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   assert.match(view.text,/Check 2 of 4[^]*5,000 matches in all: 4,040 to search, 960 to prove/);assert.doesNotMatch(view.text,/ended early|including those added/);
   view=shown('complete',{...base,stage:'done',matches:5000,total:5000,open_total:false,proof:{...proof(4,'unclear',.1,-.1,.3),early:null},result:{verdict:'unclear',offer:null}},{more:['rest']});
   assert.match(view.text,/Not proven[^]*5,000 matches in all/);assert.doesNotMatch(view.text,/ended early|Play the rest/);
+  // The whole proof takes back what an earlier check had proven: the page says so, and only then.
+  const taken=(verdict,earlier,status='complete',stage='done')=>shown(status,{...base,stage,matches:5000,total:5000,open_total:false,proof:{...proof(stage==='done'?4:3,verdict,.1,-.1,.3),early:null,earlier},result:{verdict,offer:null}},{more:['rest']}).text;
+  assert.match(taken('unclear','better'),/Not proven: keep your tactic[^]*\nAn earlier check had proven it better; the whole proof does not\.\n/);
+  for(const text of [taken('better','better'),taken('unclear','unclear'),taken('unclear',null),taken('unclear','better','running','proof')])assert.doesNotMatch(text,/earlier check/);
   // The second proof, ended early as well; the added matches are counted as played.
   const first=proof(4,'unclear',.1,-.2,.4);
   view=shown('complete',{...base,stage:'done',matches:5600,total:5600,open_total:false,proof:first,again:{...proof(1,'better',.5,.1,.9),matches:{own:300,new:300},early:'clear'},

@@ -1240,6 +1240,7 @@ window.FM27EnglishMessages = {
  "已证实更差：请保留原战术。测得差异 {}（95% 区间 {} ～ {}）。": "Proven worse: keep your tactic. Measured difference {} (95% range {} to {}).",
  "验证提前结束：已赛 {} / {} 场，结果已经明确。因此区间较宽，真实差异可能小于测得的数值。": "The proof ended early, after {} of {} matches, because the answer was clear. That is why the range is wide, and the true difference may be smaller than measured.",
  "验证提前结束：已赛 {} / {} 场，新战术没有领先。因此区间较宽。": "The proof ended early, after {} of {} matches, because the new tactic was not ahead. That is why the range is wide.",
+ "较早的一次检查曾证实它更好；完整的验证没有证实。": "An earlier check had proven it better; the whole proof does not.",
  "打满验证：再赛 {} 场": "Play the rest of the proof: {} more matches",
  "将进行这次验证剩下的 {} 场比赛。之后以最后的区间为准，结论也可能改变。现在开始吗？": "This plays the {} matches left of the proof. The range after the last one then counts, and the answer may change. Start now?",
  "用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。": "For a better idea of how large the difference is. The range after the last match then counts, and the answer may change.",

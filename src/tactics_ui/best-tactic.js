@@ -50,7 +50,7 @@ function bestReport(job){
    :proof.verdict==='better'?`<p class="best-verdict better">已证实更好：新战术每场净 xG 比原战术高 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}），共 ${matches} 场新比赛。</p>`:running&&!done?`<p class="best-verdict unclear">验证进行中。目前测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`
    :`<p class="best-verdict ${proof.verdict}">${proof.verdict==='worse'?`已证实更差：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`:`未能证实：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`}</p>`)
    +`<p class="tiny muted">原战术净 xG ${bestSigned(proof.own)} · 新战术净 xG ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`
-   +early+(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
+   +early+(done&&proof.earlier==='better'&&proof.verdict!=='better'?'<p>较早的一次检查曾证实它更好；完整的验证没有证实。</p>':'')+(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
    +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
  }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';

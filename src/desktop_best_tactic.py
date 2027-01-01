@@ -409,14 +409,20 @@ def proof_look(settings, options, proof, look, again=0):
                 verdict='better' if gain > reach else 'worse' if gain < -reach else 'unclear')
 
 
-def _rest_added(settings, second):
-    return ('again_rest' if second else 'rest') in (settings.get('more') or [])
+def _whole(settings, second):
+    """Whether the proof is played to its last look whatever the looks before it say.
+
+    A second proof only ever follows a whole first one. Version 16 does not know the rule and plays every
+    first proof in full, so a second proof in the settings says as much as the rest does.
+    """
+    more = settings.get('more') or []
+    return 'again_rest' in more if second else 'rest' in more or 'proof' in more
 
 
-def _ends(settings, result, second):
-    """Why the proof ends at this look with matches left ('clear' or 'behind'), or None."""
+def _ends(settings, result):
+    """Why the rule ends a proof at this look with matches left ('clear' or 'behind'), or None."""
     stop = settings['plan'].get('stop')
-    if not stop or _rest_added(settings, second):
+    if not stop:
         return None
     if result['look'] in stop['clear'] and result['verdict'] != 'unclear':
         return 'clear'
@@ -426,7 +432,7 @@ def _ends(settings, result, second):
 def _may_end(settings, result, second=False):
     """Whether a look after this one could still end the proof early."""
     stop = settings['plan'].get('stop')
-    return bool(stop) and not _rest_added(settings, second) and result['look'] < max(stop['clear'] + stop['behind'])
+    return bool(stop) and not _whole(settings, second) and result['look'] < max(stop['clear'] + stop['behind'])
 
 
 def _proof(settings, options, proof, again=0):
@@ -435,12 +441,15 @@ def _proof(settings, options, proof, again=0):
     Nothing is needed any more once a look ends the proof; ``early`` then says why. Matches are asked for
     one look at a time, so none is being played when a look is judged. Should there be records beyond it
     all the same, they count for nothing until the rest is played.
+
+    ``earlier``: where the rest was played, the verdict of the look at which the proof had ended.
     """
     plan, contexts = settings['plan'], len(settings['contexts'])
     start, begin, size = ((_layout(settings)['again'], plan['per_block'], again) if again else
                           (plan['search'], 0, plan['per_block']))
     result = dict(look=0, looks=LOOKS, matches=dict(own=0, new=0), gain=None, low=None, high=None,
-                  own=None, new=None, blocks=[], verdict='unclear', early=None)
+                  own=None, new=None, blocks=[], verdict='unclear', early=None, earlier=None)
+    earlier = None
     labels = {(tactic, context): _label(settings, 'T', tactic, context)
               for tactic in ((), options) for context in range(contexts)}
     for look in range(1, LOOKS + 1):
@@ -450,8 +459,11 @@ def _proof(settings, options, proof, again=0):
         if needs:
             return result, needs
         result = proof_look(settings, options, proof, look, again)
-        result['early'] = _ends(settings, result, bool(again))
-        if result['early']:
+        reason = _ends(settings, result)
+        if reason and _whole(settings, bool(again)):
+            earlier, reason = earlier or result['verdict'], None
+        result.update(early=reason, earlier=earlier)
+        if reason:
             break
     return result, []
 
