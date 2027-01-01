@@ -211,7 +211,8 @@ class Chain(SearchCase):
         for busy, name in (('active', 'settled'), ('real_active', 'settled'), ('active', 'improved')):
             # It begins before the round is prepared, or while it is.
             def begins(*args, real=dict(settled=settled, improved=improved)[name]):
-                setattr(library, busy, {'key': 'x'})
+                if args[1]['series']['place'] == 1:  # with the last search; generating earlier holds up the searches themselves
+                    setattr(library, busy, {'key': 'x'})
                 return real(*args)
             with self.subTest(busy=busy, at=name), patch.object(library, 'active', None), patch.object(library, 'real_active', None), \
                     patch.object(series, 'AGAIN', .05):
