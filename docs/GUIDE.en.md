@@ -76,7 +76,7 @@ The results page stays on the experiment you opened while others start, play and
 
 ### Comparing tactics
 
-Tick two or more tactics to test in the tactic list and run. For two tactics the results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side. Three or more tactics are ranked by xG difference, with the 95% range of each difference and a table per opponent; more matches can be added for the ones you tick.
+Tick two or more tactics to test in the tactic list and run. For two tactics the results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side. Three or more tactics are ranked by xG difference, with the 95% range of each difference; more matches can be added for the ones you tick. A table below gives the xG difference by opponent: one row per opponent, one column per tested tactic. Click a heading to sort the opponents by that tactic's value or by name, click again to reverse the order, and a third time for the original order.
 
 ### Comparing with a saved setup (A/B)
 

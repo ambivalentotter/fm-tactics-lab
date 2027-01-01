@@ -243,9 +243,11 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .compare-results .combined-tools :is(select,input){width:auto;max-width:260px;margin:0}.compare-more input{max-width:110px}
 .compare-grid{margin-block-end:12px}.compare-grid table{width:auto;font-variant-numeric:tabular-nums}
 .compare-grid :is(th,td){padding:5px 8px;text-align:right;white-space:nowrap;border:1px solid var(--border)}
-.compare-grid th:first-child{position:sticky;z-index:1;left:0;max-width:220px;overflow:hidden;background:var(--panel,#22242d);text-align:left;text-overflow:ellipsis}
-.compare-grid thead th:not(:first-child){height:110px;padding:6px 4px;vertical-align:bottom}
-.compare-grid thead th>span{display:inline-block;max-height:110px;overflow:hidden;writing-mode:vertical-rl;transform:rotate(180deg);text-overflow:ellipsis}
+.compare-grid th:first-child{position:sticky;z-index:1;left:0;max-width:260px;background:var(--panel,#22242d);text-align:left;white-space:normal;overflow-wrap:break-word}
+.compare-results .compare-grid th:first-child{min-width:150px}
+.compare-grid thead th{vertical-align:bottom;line-height:1.3}
+/* A long name of a tactic takes up to three lines and has the rest in its tooltip. */
+.compare-grid .sort-header{align-items:flex-end}.compare-grid .sort-header .compare-name{display:-webkit-box;max-width:110px;overflow:hidden;font-size:1em;opacity:1;white-space:normal;overflow-wrap:break-word;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .compare-grid tbody th{font-weight:400;letter-spacing:0;color:inherit;font-size:12px}
 .compare-results table{min-width:0}.compare-results :is(th,td:first-child){min-width:0}
 .compare-results td small{display:inline}
