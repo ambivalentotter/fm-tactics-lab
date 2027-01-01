@@ -23,6 +23,7 @@ On the **Tactics board**:
 - Edit the two phases, in possession and out of possession, separately; both phases share the starting lineup.
 - Drag shirts to swap players while roles, duties and instructions stay at their positions. Moving to an empty position asks for confirmation if settings have to change.
 - Adjust mentality, passing, pressing and other team instructions.
+- **Opposition instructions** says whether to close down, mark, tackle and show onto a foot, for single opponents or for positions.
 - Set up or import set pieces on **Set pieces and responsibilities**. **Import all set pieces** loads a file saved with all set pieces in the game and shows what will be replaced first. **Undo import** brings the previous routines back. Takers stay as they are. One routine can be tested on its own; **Keep to compare** remembers it for the next test.
 - **Add to Tactics** in a team's row puts its tactic into the tactic list, see [What to run](#what-to-run).
 
@@ -327,10 +328,10 @@ On **Save tactics**, read a save and pick any league loaded in it. The page list
 
 With a team loaded from a save, "Season" in the save area plays its whole league season round by round, 1 to 50 seasons at once. If the save has no complete schedule, one is made up, with the opponents in random order and a number of rest days you choose. Cards, injuries, condition and morale of each match decide the next line-up; each of these can be switched off. The card rules of the Premier League, La Liga, Serie A, the Bundesliga and Ligue 1 are built in; set your own if you like, or only the ban for a straight red card. A second tactic can be used for away matches, against the strongest opponents, or against teams better than yours; on request every season is also played without it, on the same calendar and seeds, and the difference in points is given with its 95% range. These are points won in the simulated seasons, not estimated points. A season runs like any experiment, with pause, resume and cancel. Points are the team's own; there is no league table.
 
-The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run:
+The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run this command, with the version in the name of your file in place of `VERSION`:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-17.exe --season
+.\FM27-Tactics-Lab-VERSION.exe --season
 ```
 
 It recognises the Premier League and La Liga, writes an HTML report to `seasons` in the data folder, and can be calibrated with saves of an ongoing career. Its labels are in Chinese.
