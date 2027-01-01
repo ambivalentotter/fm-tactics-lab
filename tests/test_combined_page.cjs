@@ -1,38 +1,135 @@
-// The combined results tab: rows, ranges, unfolded lines, sorting and export, on made-up rows.
+// The record of a tactic: choosing, rows, total, circumstances, filters, sorting, export and English, on made-up figures.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
-const jobs=[{id:'a',name:'First',created:0,completed:10,status:'complete'},{id:'b',name:'Second',created:0,completed:5,status:'paused'},
- {id:'c',name:'Busy',created:0,completed:5,status:'running'},{id:'d',name:'Corners',created:0,completed:5,status:'complete',experiment_type:'setpiece_episode'}];
-const c=vm.createContext({history:jobs,view:'results',resultExperimentShown:()=>true,resultFilters:{tactics:[],opponents:[]},resultFiltering:()=>false,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
- labMatchupNames:{even:'势均力敌'},resultsView:()=>'<div>one</div>',bind:()=>{},$:()=>null,$$:()=>[]});
+const jobs=['a','b'].map(id=>({id,name:`Test ${id}`,created:0,completed:10,status:'complete'}));
+const asked=[],elements={};
+let answer={};
+const c=vm.createContext({history:jobs,view:'results',resultFilters:{key:'old'},esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
+ FM27I18n:{language:'en',translate:x=>x,label:x=>x},labMatchupNames:{underdog:'劣势',even:'势均力敌',favourite:'优势'},
+ resultsView:()=>'<div>one</div>',bind:()=>{},render:()=>{},document:{},setTimeout:()=>{},api:async(url,data)=>{asked.push([url,JSON.parse(JSON.stringify(data))]);return answer;},
+ $:name=>elements[name]??null,$$:()=>[]});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
- +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
- +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))
- +read('tactic-table.js')+read('combined-results.js')+';globalThis.state=combined',c);
-assert.match(c.resultsView(),/data-results-tab="combined"[^>]*>合并结果<\/button><\/div><div>one<\/div>/);
-c.state.shown=true;
-// Running experiments and set-piece tests are not offered.
+ +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('combined-results.js')
+ +';Object.assign(globalThis,{state:combined,load:combinedLoad,csv:combinedCsv})',c);
+const {state}=c;
+const figures=(n,won,drawn,net,more={})=>({n,won,drawn,lost:n-won-drawn,points:(3*won+drawn)/n,points_range:[1,2],xg:1+net,xga:1,net,net_range:[net-.2,net+.2],...more});
+const named=(id,name,more={})=>({id,name,also:[],variant:0,differs:[],whole:true,...more});
+const clean=html=>assert.doesNotMatch(html,/NaN|undefined|null|\[object/);
+
+// The tab: nothing is asked for before it is opened.
+assert.match(c.resultsView(),/data-results-tab="combined"[^>]*>战术战绩<\/button><\/div><div>one<\/div>/);
+assert.equal(asked.length,0);
+state.shown=true;
 let html=c.resultsView();
-assert.doesNotMatch(html,/>one<|Busy|Corners/);assert.match(html,/First[\s\S]*Second/);assert.match(html,/id="combined-run" disabled/);
-const figures=(n,net)=>({n,xg:1+net,xga:1,net,variance:.01,freedom:9,gf:2,ga:1,points:1.5});
-const row=(id,name,net,whole=true)=>({id,name,also:[],variant:0,differs:[],whole,matches:10,tests:2,circumstances:2,
- figures:figures(10,net),difference:null});
-const data={rows:[row('x','Press',.5),row('y','Block',.8,false)],hidden:0,unlisted:7,read:45,used:40,experiments:2,
- excluded:{conflict:3,duplicate:2},reference:null};
-c.state.data=data;
+assert.match(html,/正在读取…/);assert.match(html,/先选择一套战术/);clean(html);
+state.progress={done:1,total:3,name:'Test b'};
+assert.match(c.resultsView(),/正在读取实验 2 \/ 3/);state.progress=null;
+
+// The list: equal names are numbered and say what differs and where they were played.
+state.tactics=[{...named('x','Press',{also:['Press v2']}),matches:40,experiments:2},
+ {...named('y','Block',{variant:1}),matches:30,experiments:1,jobs:['a']},
+ {...named('z','Block',{variant:2,differs:['team'],whole:false}),matches:3,experiments:3,jobs:['a','b','gone']}];
+state.left={version:4};
+// Only tactics with more than 200 matches are listed until the limit is lowered.
+assert.match(c.resultsView(),/id="combined-above"[^>]*value="200"/);assert.match(c.resultsView(),/没有超过 200 场的战术/);
+state.tactics[0].matches=201;assert.equal(c.resultsView().match(/data-combined-tactic=/g).length,1);state.tactics[0].matches=200;
+assert.doesNotMatch(c.resultsView(),/data-combined-tactic=/);state.tactics[0].matches=40;
+state.above=30;assert.equal(c.resultsView().match(/data-combined-tactic=/g).length,1);state.above=0;
 html=c.resultsView();
-assert.match(html,/两份记录结果不同（全部不计）<\/span> <span>3 场/);assert.match(html,/另有 7 套只作为修改版/);
-assert.match(html,/请选基准战术/);assert.match(html,/只作为修改版出现过<\/small>/);assert.doesNotMatch(html,/NaN|undefined|null|净 xG 差/);
-data.reference='x';
-data.rows[1].difference={value:.3,variance:.01,freedom:9,pairs:4,shared:1};
-data.rows[1].lines={quality:[{label:'even',...figures(5,.1),difference:null}],opponent:[{label:'United',...figures(5,.2),difference:null}],
- experiment:[{label:'b',n:10},{label:'gone',n:1}]};
-c.state.table.open.add('y');
+assert.match(html,/Press<\/b>[\s\S]*另用名称：<span translate="no">Press v2[\s\S]*40 场[\s\S]*2 个实验/);
+assert.match(html,/Block #2<\/b>[\s\S]*与同名第一套不同：球队指令[\s\S]*Test a, Test b \+1[\s\S]*只作为修改版出现过/);
+assert.match(html,/未计入[\s\S]*此版本无法还原[^]*4 场/);clean(html);
+for(const [search,want] of [['press',1],['v2 pre',1],['block',2],['nothing',0]]){
+ state.search=search;assert.equal((c.resultsView().match(/data-combined-tactic=/g)||[]).length,want,search);
+}
+assert.match(c.resultsView(),/没有符合的战术/);state.search='';
+const long=state.tactics;
+state.tactics=Array.from({length:130},(_,index)=>({...named(`t${index}`,`T${index}`),matches:1,experiments:1}));
+assert.match(c.resultsView(),/另有 30 套，请输入名称/);state.tactics=long;
+
+// The record.
+const quality={field:'quality',values:[{value:'underdog',n:10},{value:'favourite',n:30}]};
+const setup={field:'setup',values:[{value:'1',n:30},{value:'21',n:10}],experiments:{1:['a'],21:['b']}};
+const record={...named('x','Press'),experiments:[{id:'a',n:30},{id:'b',n:10}],chosen:['a','b'],
+ circumstances:[quality,{field:'venue',values:[{value:'home',n:20},{value:'away',n:20}]},
+  {field:'familiarity',values:[{value:'',n:10},{value:'70:50',n:30}]},{field:'importance',values:[{value:'',n:1},{value:'13',n:39}]},setup],
+ where:{},rows:[{...named('y','Block',{variant:1}),itself:false,...figures(30,15,5,.5)},{...named('x','Press'),itself:true,...figures(9,3,3,0)},
+  {...named('q',''),itself:false,...figures(1,0,0,-1.5,{points_range:null,net_range:null})}],
+ total:{...figures(40,18,8,.3),mix:[quality]},hidden:{tactics:0,matches:0},changed:0,duplicates:0,conflicts:0};
+state.tactic='x';state.record=record;
+html=c.resultsView();clean(html);
+// The total is the last row, whatever the order, and says what it covers and what it is made of.
+const body=html.slice(html.indexOf('<tbody>'));
+assert.ok(body.indexOf('combined-total')>body.indexOf('未命名战术'));
+assert.match(body,/合计：表中 3 套战术[\s\S]*球队实力： <span>劣势<\/span> 25\.0% · <span>优势<\/span> 75\.0%/);
+assert.match(body,/Block #1[\s\S]*?<td class="ab-first">30<\/td><td>15<\/td><td>5<\/td><td>10<\/td>\s*<td class="ab-first">1\.67<\/td><td>1\.00 ～ 2\.00<\/td>\s*<td class="ab-first ab-delta up">\+0\.50<\/td><td>\+0\.30 ～ \+0\.70/);
+assert.match(body,/Press<\/span> <span class="tag">同一战术/);assert.match(body,/未命名战术[\s\S]*?<td>—<\/td>/);
+assert.match(html,/<option value="70:50">本方 70，对手 50<\/option>/);assert.match(html,/<option value="13">13<\/option>/);assert.match(html,/<option value="1">组合 1<\/option>/);
+assert.doesNotMatch(html,/修改版的比赛|已隐藏|只计一次|对比对象|type="radio" name="pick/);
+const order=()=>[...c.resultsView().matchAll(/<\/i><span translate="no">([^<]+)/g)].map(row=>row[1]).join();
+assert.equal(order(),'Block #1,Press,未命名战术');
+for(const [key,direction,want] of [['net',1,'未命名战术,Press,Block #1'],['points_range',-1,'Block #1,Press,未命名战术'],['name',1,'Block #1,Press,未命名战术'],['won',1,'未命名战术,Press,Block #1']]){
+ state.sort={key,direction};assert.equal(order(),want,key);
+ assert.equal(c.resultsView().split('combined-total')[1].match(/data-combined-open/g).length,1,key);
+}
+state.sort={key:'n',direction:-1};
+// An open row shows the same figures by circumstances.
+state.open.add('y');
+record.rows[0].lines={quality:[{value:'underdog',...figures(10,2,2,-.4)},{value:'',...figures(20,13,3,.9)}],venue:[{value:'away',...figures(30,15,5,.5)}],
+ setup:[{value:'1',...figures(30,15,5,.5)},{value:'21',...figures(1,1,0,1)}],experiment:[{value:'a',...figures(30,15,5,.5)}]};
+html=c.resultsView();clean(html);
+assert.match(html,/>劣势<\/th><td class="ab-first">10<\/td><td>2<\/td><td>2<\/td><td>6<\/td>[\s\S]*ab-delta down">-0\.40/);
+assert.match(html,/按编辑内容/);assert.match(html,/在客场/);assert.match(html,/组合 1 <small translate="no">Test a/);assert.match(html,/其他组合/);
+// What is left out is said, with the total's rule.
+record.experiments[0].changed=20;assert.match(c.resultsView(),/30 场<\/small><small>10 场计入/);
+state.minimum=5;state.changed=true;
+Object.assign(record,{hidden:{tactics:2,matches:7},changed:95,duplicates:3,conflicts:2,where:{quality:'underdog'}});
 html=c.resultsView();
-assert.match(html,/净 xG 差/);assert.match(html,/都打过的情境/);assert.match(html,/>基准</);
-assert.match(html,/势均力敌/);assert.match(html,/United/);assert.match(html,/Second/);assert.match(html,/gone/);
-assert.doesNotMatch(html,/NaN|undefined|null/);
-c.state.data=null;c.state.progress={done:1,total:3,name:'Second'};
-assert.match(c.resultsView(),/正在读取实验 2 \/ 3/);
-console.log('Combined results tab verified');
+assert.match(html,/已隐藏 2 套少于 5 场的对手战术（7 场），合计不含它们。/);assert.match(html,/修改版的 95 场比赛/);assert.match(html,/3 场在多个实验中重复/);assert.match(html,/2 份记录/);
+assert.match(html,/<option value="underdog" selected>/);assert.match(html,/id="combined-changed" checked/);
+// Long records are drawn in parts; the total still counts every row of the table.
+const rows=record.rows;
+record.rows=Array.from({length:450},(_,index)=>({...named(`r${index}`,`R${index}`),itself:false,...figures(1,1,0,1)}));
+html=c.resultsView();
+assert.equal(html.match(/data-combined-open/g).length,201);assert.match(html,/合计：表中 450 套战术/);assert.match(html,/再显示 200 套/);
+record.rows=rows;
+// The export has the total and every row in the order shown.
+const csv=c.csv().split('\r\n');
+assert.equal(csv.length,5);assert.match(csv[4],/^"合计：表中 3 套战术","40","18","8","14","1.55"/);assert.match(csv[1],/^"Block #1","30"/);assert.match(csv[3],/"-1.5","","",/);
+// Nothing left by the filters, and no experiment ticked.
+record.total=null;assert.match(c.resultsView(),/没有符合筛选条件的比赛/);
+record.chosen=[];assert.match(c.resultsView(),/没有勾选实验/);
+
+(async()=>{
+ // What is asked: unticked experiments leave the others, and only for the tactic they belong to.
+ state.without.add('b');state.where={quality:'underdog'};
+ answer={ready:2,record:{...record,where:{}}};
+ await c.load('#x');
+ const [url,data]=asked.at(-1);
+ assert.equal(url,'/api/combined');
+ assert.deepEqual([data.tactic,data.ids,data.changed,data.minimum,data.where,data.open,data.list],['x',['a'],true,5,{quality:'underdog'},['y'],false]);
+ assert.deepEqual(Object.keys(state.where),[]);
+ state.without.clear();await c.load('');assert.equal(asked.at(-1)[1].ids,null);
+ // While experiments are still being read, what there is stays on the page.
+ answer={preparing:{done:0,total:1,name:'n'}};await c.load('');
+ assert.ok(state.record&&state.progress);
+ answer={ready:3,tactics:long,left:{},record:null};await c.load('',{list:true});
+ assert.equal(state.progress,null);assert.equal(c.resultFilters.key,null);assert.equal(state.tactics.length,3);
+
+ // English: every text of the page has its message.
+ const source=vm.createContext({window:{},console});
+ for(const name of ['i18n-en.js','i18n-messages.js'])vm.runInContext(read(name),source);
+ const messages=source.window.FM27EnglishMessages,words=source.window.FM27English;
+ state.record=record;record.total={...figures(40,18,8,.3),mix:[quality]};record.chosen=['a'];state.progress={done:1,total:3,name:'x',matches:9,match:1,unit:'tactics'};
+ state.tactics=long;state.left={record:1,inputs:1,version:1,unverified:1,noxg:1,unreadable:1};
+ // A tactic that the limit hides stays chosen.
+ state.above=200;assert.match(c.resultsView(),/没有超过 200 场的战术[^]*对每套战术的战绩/);
+ const limited=c.resultsView();state.above=0;
+ const text=(limited+c.resultsView()).replace(/<(\w+)[^>]*translate="no"[^>]*>[^<]*<\/\1>/g,'');
+ const patterns=Object.keys(messages).filter(key=>key.includes('{}')).map(key=>RegExp('^'+key.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*?')+'$'));
+ const pieces=[...text.matchAll(/>([^<]+)</g),...text.matchAll(/(?:placeholder|aria-label|title)="([^"]+)"/g)].map(piece=>piece[1].trim()).filter(piece=>/[\u3400-\u9fff]/.test(piece));
+ assert.ok(pieces.length>50);
+ for(const piece of pieces)assert.ok(piece in messages||piece in words||piece.replace(/：$/,'') in messages||piece.replace(/：$/,'') in words||patterns.some(pattern=>pattern.test(piece)),`no English for: ${piece}`);
+ console.log('Record of a tactic verified');
+})().catch(error=>{console.error(error);process.exit(1);});

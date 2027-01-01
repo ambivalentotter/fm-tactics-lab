@@ -1,8 +1,8 @@
 'use strict';
 
-// Results page: filters by tactic and by opponent. They narrow the list of experiments, the combined
-// tab's rows and the opponent rows of the result tables. Names and fingerprints come from the server's
-// index, which reads only small files.
+// Results page: filters by tactic and by opponent. They narrow the list of experiments and the
+// opponent rows of the result tables. The record of a tactic has a choice of its own. Names and
+// fingerprints come from the server's index, which reads only small files.
 const resultFilters={tactics:[],opponents:[],index:null,key:null};
 const resultFiltering=()=>resultFilters.tactics.length+resultFilters.opponents.length>0;
 const resultOpponentShown=name=>!resultFilters.opponents.length||resultFilters.opponents.some(chosen=>chosen.name===name);
@@ -49,7 +49,6 @@ async function resultFilterLoad(){
  if(view==='results')render();
 }
 function resultFilterChanged(){
- if(combined.data)combinedLoad();
  render();
 }
 const resultFilterBind=bind;
@@ -72,4 +71,4 @@ bind=function(){
  if(clear)clear.onclick=()=>{resultFilters.tactics=[];resultFilters.opponents=[];resultFilterChanged();};
 };
 const resultFilterView=resultsView;
-resultsView=function(){return (history.length?resultFilterBar():'')+resultFilterView();};
+resultsView=function(){return (history.length&&!combined.shown?resultFilterBar():'')+resultFilterView();};
