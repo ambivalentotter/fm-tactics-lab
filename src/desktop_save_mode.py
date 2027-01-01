@@ -922,7 +922,7 @@ class SaveLibrary:
         log = folder/(name+'.jsonl')
         if log.exists():log=folder/(name+'_'+secrets.token_hex(4)+'.jsonl')
         result = subprocess.run([str(self.app.native_host()),*args,'--output',str(log)],
-            cwd=self.app.ROOT,env=env,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+            cwd=self.app.ROOT,env=env,capture_output=True,timeout=self.app.desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
         rows=self.app.desktop_engine.readable_rows(log)
         parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),{})
         discovered=(discover_tactic_boundary and result.returncode==173 and parsed.get('accepted') and
