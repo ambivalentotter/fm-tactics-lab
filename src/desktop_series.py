@@ -8,6 +8,7 @@ of its own, as an ordinary comparison.
 import copy
 import json
 import secrets
+import threading
 
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
@@ -17,6 +18,7 @@ import fm27_tactic_pool
 MOST = 8
 FINAL = {2500: 500, 5000: 1000, 10000: 2000}  # matches per tactic in the final round, by search depth
 CHOICES = ('kinds', 'phases', 'slots', 'positions', 'experimental')  # what each tactic sets for itself
+AGAIN = 1  # seconds
 REQUEST = 'series.json'  # in the first search's folder: what the final round needs
 STOPPED = ('paused', 'cancelled', 'interrupted', 'error')
 
@@ -185,19 +187,35 @@ def settled(app, job):
     series = job.get('series')
     if not series or series['last'] or not series['final'] or job['status'] != 'complete':
         return
+    follow(app, series['id'])
+
+
+def follow(app, key):
+    """Start the final round of a series if every search is complete."""
+    def blocked():
+        # Reading a save or generating tactics refuses every start. Nothing tells when it ends, so look again.
+        if not (app.SAVE_LIBRARY.active or app.SAVE_LIBRARY.real_active):
+            return False
+        timer = threading.Timer(AGAIN, follow, (app, key))
+        timer.daemon = True
+        timer.start()
+        return True
+
     with app.LOCK:
-        searches, last = found(app, series['id'])
+        jobs = members(app, key)
+        searches = [job for job in jobs if not job['series']['last']]
         # Two searches may end at the same moment; one of them makes the final round.
-        if (last or len(searches) < series['count'] or any(other['status'] != 'complete' for other in searches)
-                or searches[0].get('_final')):
+        if (not searches or len(searches) < len(jobs) or len(searches) < searches[0]['series']['count']
+                or any(job['status'] != 'complete' for job in searches) or searches[0].get('_final') or blocked()):
             return
         searches[0]['_final'] = True
     try:
         _final(app, searches)
     except Exception as error:
         with app.LOCK:
-            searches[0]['series']['problem'] = str(error)
-            app.persist(searches[0])
+            if not blocked():
+                searches[0]['series']['problem'] = str(error)
+                app.persist(searches[0])
 
 
 def row(job):
