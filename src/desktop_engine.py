@@ -7,9 +7,15 @@ import msvcrt
 import os
 from pathlib import Path
 import subprocess
+import threading
 from xml.etree import ElementTree
 
 LEASES = []
+# An engine reads the whole game library before it starts. Beside running matches that took more than half a minute,
+# so only a wait that no working engine reaches counts as a fault.
+CHECK_LIMIT = 600
+PATIENCE = 10  # seconds a start waits for the check; after that it goes on and the check runs behind it
+CHECK = None
 NATIVE_ADAPTER_VARIANTS = {'steam_27_2_1': 'steam', 'steam_27_2_0': 'steam', 'steam_27_1_1': 'steam',
                            'epic_27_1': 'epic', 'epic': 'epic', 'xbox_27_1_1': 'xbox'}
 
@@ -155,9 +161,44 @@ def lease(path):
     LEASES.append(stream)
 
 
+class Check(threading.Thread):
+    """One check of an installation, which the caller need not wait for."""
+    def __init__(self, root, installation):
+        super().__init__(name='fm27-engine-check', daemon=True)
+        self.root, self.installation, self.known, self.status, self.error = root, installation, {}, None, None
+        self.start()
+
+    def run(self):
+        try:
+            self.status = checked(self.root, self.installation, self.known.update)
+        except BaseException as error:
+            self.error = error
+
+    def result(self, patience=None):
+        self.join(patience)
+        if self.is_alive():
+            return {**self.known, 'compatible': False, 'can_simulate': False, 'reason': 'checking', 'message': '正在检查比赛引擎'}
+        if self.error:
+            raise self.error
+        return self.status
+
+
 def initialize(root, installation=None):
-    status = check_installation(root, installation)
-    if not status['can_simulate'] and os.environ.get('FM27_DESKTOP_DATA'):
+    """The state of the engine. ``reason`` is ``checking`` if that takes longer; ``settled`` then waits for it."""
+    global CHECK
+    if CHECK is None or not CHECK.is_alive():
+        CHECK = Check(root, installation)
+    return CHECK.result(PATIENCE)
+
+
+def settled():
+    """The state after the check that is running, or after the last one."""
+    return CHECK and CHECK.result()
+
+
+def checked(root, installation, known):
+    status = check_installation(root, installation, known)
+    if not status['can_simulate'] and status['reason'] != 'check_timed_out' and os.environ.get('FM27_DESKTOP_DATA'):
         # A store may put a changed file in place with the old size and time. The next check reads every file again.
         try:
             (Path(os.environ['FM27_DESKTOP_DATA'])/'engine_file_hashes.json').unlink(missing_ok=True)
@@ -166,7 +207,7 @@ def initialize(root, installation=None):
     return status
 
 
-def check_installation(root, installation=None):
+def check_installation(root, installation=None, known=lambda status: None):
     close_leases()
     os.environ.pop('FM27_EXPECTED_DLL_SHA256', None)
     if installation is not None:
@@ -224,11 +265,12 @@ def check_installation(root, installation=None):
         executable = adapter/'FM27Simulator.exe'
         env = os.environ.copy()
         env['FM27_EXPECTED_DLL_SHA256'] = actual
+        known(status)
         diagnostic_error=None
         exit_code=None
         try:
             checked = subprocess.run([str(executable),'--check-image',str(dll)],
-                                     env=env, capture_output=True, timeout=30,
+                                     env=env, capture_output=True, timeout=CHECK_LIMIT,
                                      creationflags=subprocess.CREATE_NO_WINDOW)
             exit_code=checked.returncode
             rows=[]
@@ -236,7 +278,11 @@ def check_installation(root, installation=None):
                 try: rows.append(json.loads(line))
                 except ValueError: pass
             diagnostic_error=checked.stderr.decode('utf8',errors='replace')[:2000]
-        except (OSError,subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired as error:
+            close_leases()
+            return {**status,'reason':'check_timed_out','diagnostic_error':str(error),
+                    'message':f'比赛引擎检查在 {CHECK_LIMIT//60} 分钟后仍未完成'}
+        except OSError as error:
             rows=[];diagnostic_error=str(error)
         validation = next((r for r in rows if r.get('event')=='native_engine_compatibility'),None)
         if validation and not (validation.get('compatible') or validation.get('trial_allowed')):
