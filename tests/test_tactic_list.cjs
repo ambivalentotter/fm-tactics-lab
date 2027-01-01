@@ -1,4 +1,4 @@
-// The tactic list: order, the line, the two boxes, twins and the opponent mix. The page itself is tried in a browser.
+// The tactic list: order, the line, the two boxes, twins, the opponents of the scenario and the bar's button. The page itself is tried in a browser.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-list.js'),'utf8');
 const logic=source.slice(0,source.indexOf('function tacticListChanged()'))
@@ -10,7 +10,7 @@ const tactic=(mentality=++number)=>({tactic_name:'x',mentality,instructions:{1:1
 // The file in the data folder, as the server keeps it.
 const pause=()=>new Promise(resolve=>setTimeout(resolve,5));
 async function page(server={rows:null},browser={},pool=[]){
- const c={structuredClone,crypto:{randomUUID:()=>'id'+ ++number},toasts:[],save(){},FM27I18n:{translate:text=>text},
+ const c={structuredClone,crypto:{randomUUID:()=>'id'+ ++number},toasts:[],save(){},saveMode:'free',FM27I18n:{translate:text=>text,label:text=>text},
   localStorage:{getItem:key=>browser[key]??null,removeItem:key=>{delete browser[key];}},state:{away_tactic_pool:{enabled:true,entries:pool}},
   api:async(path,data)=>{
    assert.equal(path,'/api/tactic-list');await pause();
@@ -63,20 +63,20 @@ d.row('P').opponent=true;d.row('Q').opponent=false;d.row('R').weight=3;
 // Many changes at once are saved one after the other, the last one last.
 server.saves=0;d.storeTactics();d.storeTactics();d.row('Q').name='New';d.storeTactics();await d.storeTactics();
 assert.ok(server.saves<=2);d.writeTacticPool();
-// The ticked opponents are the opponent mix, wherever they stand.
+// The ticked opponents are those of the scenario, wherever they stand.
 assert.equal(d.state.away_tactic_pool.entries.map(entry=>entry.name).join(''),'PR');
 assert.deepEqual(Object.keys(d.state.away_tactic_pool.entries[0]),['name','weight','tactic']);
 const kept=page=>[page.names(false),page.names(true),page.boxes('P'),page.boxes('New'),page.boxes('R'),page.row('R').weight];
 const again=await page({rows:server.rows},{},structuredClone(d.state.away_tactic_pool.entries));
 assert.deepEqual(kept(again),['P','NewR','TO','','O',3]);
-// Even when the browser lost the board and its opponent mix.
+// Even when the browser lost the board and its opponents.
 const lost=await page({rows:server.rows});
 assert.deepEqual(kept(lost),kept(again));assert.equal(lost.state.away_tactic_pool.entries.length,2);
-// An opponent added elsewhere joins below the line; one taken out of the mix elsewhere loses the tick.
+// An opponent added elsewhere joins below the line; one taken out elsewhere loses the tick.
 again.state.away_tactic_pool.entries=[{name:'N',weight:3,tactic:tactic()},again.state.away_tactic_pool.entries[1]];
 again.readTacticPool();
 assert.deepEqual([again.names(true),again.taking('opponent'),again.boxes('P'),again.row('N').weight],['NewRN','RN','T',3]);
-// The first start with a list: the opponents of the mix on the board are in it.
+// The first start with a list: the opponents of the stored scenario are in it.
 const first=await page({rows:null},{},[{name:'M',weight:1,tactic:tactic()}]);
 assert.deepEqual([first.names(true),first.boxes('M')],['M','O']);
 // A list still in the browser moves into the file; rows that cannot be used are left out.
@@ -87,5 +87,20 @@ assert.equal(moved.rows.length,3);assert.deepEqual(browser,{});
 const broken={rows:server.rows,fails:true},e=await page(broken);
 e.addTactic('X',tactic());broken.fails=false;await e.storeTactics();
 assert.equal(broken.saves,undefined);assert.equal(e.toasts.length,1);
+// Opponents switched off in a scenario come without a tick; save match mode leaves the list alone.
+const off=await page();off.state.away_tactic_pool={enabled:false,entries:[{name:'S',weight:1,tactic:tactic()}]};off.readTacticPool();
+assert.deepEqual([off.names(true),off.boxes('S')],['S','']);off.writeTacticPool();assert.equal(off.state.away_tactic_pool.enabled,false);
+off.saveMode='save';off.state.away_tactic_pool.entries=[{name:'V',weight:1,tactic:tactic()}];off.readTacticPool();assert.equal(off.names(true),'S');
+// The bar's button says what the next run plays, and the board says when that is not what it shows.
+const button={innerHTML:''},bar=source.slice(source.indexOf('function showTacticsButton'),source.indexOf('// After every change'))+source.slice(source.indexOf('function boardNote'),source.indexOf('function showBoardNote'));
+const b=vm.createContext({saveMode:'free',view:'tactics',labKind:'best',tacticListDialog:null,tacticsButton:button,ticks:{},tacticsTaking:box=>Array(b_(box))});
+function b_(box){return b.ticks[box]||0;}
+vm.runInContext(bar,b);
+const says=(test,opponent)=>{b.ticks={test,opponent};b.showTacticsButton();return button.innerHTML.replace(/<[^>]*>/g,'');};
+assert.deepEqual([says(0,0),says(0,11),says(4,0),says(4,11)],['战术：战术板上的两队','战术：主队，11 个对手','战术：4 套测试，对客队','战术：4 套测试，11 个对手']);
+assert.match(b.boardNote(),/勾选的战术和对手，而不是战术板上的战术/);says(0,2);assert.match(b.boardNote(),/代替客队战术/);says(1,0);assert.match(b.boardNote(),/代替主队战术/);says(0,0);assert.equal(b.boardNote(),'');
+// A lab for one change tests the team on the board: there only the opponents count.
+Object.assign(b,{view:'lab',labKind:'role'});assert.equal(says(4,11),'战术：11 个对手');
+b.saveMode='save';says(4,11);assert.equal(button.hidden,true);assert.equal(b.boardNote(),'');
 console.log('Tactic list verified');
 })().catch(error=>{console.error(error);process.exit(1);});

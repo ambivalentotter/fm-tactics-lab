@@ -42,9 +42,7 @@ details.team-bulk-controls { margin-top: 16px; }
 details.team-bulk-controls > summary { cursor: pointer; font-weight: 600; }
 
 /* Board: the reference tactic under Restore sample. */
-.toolbar:has(.reference-a) { align-items: flex-start; }
-.toolbar-right:has(.reference-a) { flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
-.reference-a { display: grid; justify-items: end; gap: 2px; }
+
 .reference-kept { display: flex; align-items: center; gap: 6px; max-width: 200px; font-size: 12px; line-height: 18px; }
 .reference-kept small { flex: none; color: var(--muted); }
 .reference-kept b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -52,10 +50,7 @@ details.team-bulk-controls > summary { cursor: pointer; font-weight: 600; }
 .phase-board:not(.active-phase) .pitch { cursor: pointer; }
 
 /* Lab page. */
-.lab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
-.lab-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px; }
-.lab-card h2 { margin: 0; font-size: 15px; }
-.lab-card p { flex: 1; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+
 
 /* Bottom bar: one row, two at most on a narrow window; the other settings open above it. */
 footer.runbar { display: block; padding: 9px 16px 11px; }
@@ -73,13 +68,12 @@ footer.runbar { display: block; padding: 9px 16px 11px; }
 .runbar .run-quality, .runbar #run-matchup { font-size: 12px; }
 #count { inline-size: 62px; }
 #workers, .run-main #worker-budget { inline-size: 56px; padding-inline: 7px; }
-#random-manage { max-inline-size: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#random-manage, #run-options-toggle { padding-inline: 9px; }
+#run-options-toggle{ padding-inline: 9px; }
 #run span { display: none; }
 .run-more .run-settings { flex: 1 1 15rem; gap: 8px; flex-wrap: nowrap; min-inline-size: 0; }
 .run-more label:has(#compare) { flex: 1 1 15rem; flex-wrap: nowrap; min-inline-size: 0; }
 /* What the next run will be: on one line, shortened when there is no room; the full text is its tooltip. */
-.run-more :is(#match-settings-summary, #run-comparison-summary) { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-more #match-settings-summary{ flex: 1 1 0; min-inline-size: 0; max-inline-size: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* State, speed and time left always show; only the detail after them gives way. */
 .runbar .run-description { display: flex; flex: 1 0 auto; align-items: center; gap: 8px; min-inline-size: 0; white-space: nowrap; }
 .runbar .run-description > * { flex: none; margin: 0; }
@@ -138,3 +132,5 @@ footer.runbar { display: block; padding: 9px 16px 11px; }
 .stat-compact .ab-table :is(th, td):not(:first-child) { text-align: right; }
 .stat-compact .ab-table thead th[colspan] { text-align: center; }
 .stat-quality { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.guide :is(p, li) { color: #cfcad6; }
+#lab-pane .empty h2 { color: var(--text); }

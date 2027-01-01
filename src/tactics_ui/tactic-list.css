@@ -1,10 +1,11 @@
 /* The tactic list: one list that scrolls under its headings, and the line, which stays in sight. */
-.tactic-list-dialog[open]{display:flex;flex-direction:column;gap:10px;box-sizing:border-box;width:min(1100px,96vw);max-width:96vw;height:min(900px,94dvh);max-height:94dvh;padding:18px 20px;overflow:hidden}
+/* It stands above the bar and leaves the page and the bar in use. */
+.tactic-list-dialog[open]{position:fixed;z-index:45;inset:auto 16px calc(var(--runbar-height,60px) + 10px) auto;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;width:min(1120px,calc(100vw - 32px));max-width:none;height:min(760px,calc(100dvh - var(--runbar-height,60px) - 24px));max-height:none;margin:0;padding:14px 18px;overflow:hidden;box-shadow:0 12px 50px #000c}
 .tactic-list-top,.tactic-chosen,.tactic-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.tactic-list-top{flex:none}.tactic-chosen[hidden]{display:none}
 .tactic-add{margin-left:auto}.tactic-chosen .tiny{color:var(--muted)}
 .tactic-list-top input[type=search]{flex:0 1 190px;min-width:110px;padding:5px 9px}
 .tactic-rows{flex:1 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--border);border-radius:8px;background:#ffffff04}
-.tactic-columns,.tactic-row{display:grid;grid-template-columns:16px 84px 104px minmax(0,1fr) 92px 92px 110px 56px;align-items:center;gap:8px;padding:0 10px}
+.tactic-columns,.tactic-row{display:grid;grid-template-columns:16px 116px 116px 54px minmax(0,1fr) 84px 104px 100px 56px;align-items:center;gap:8px;padding:0 10px}
 .tactic-columns{position:sticky;z-index:2;top:0;box-sizing:border-box;height:32px;border-bottom:1px solid var(--border);background:var(--panel,#22242d);color:var(--muted);font-size:11px}
 .save-dialog .tactic-columns label,.save-dialog .tactic-box{display:flex;align-items:center;justify-content:flex-start;gap:6px;margin:0;cursor:pointer}.tactic-columns b{color:var(--text)}
 .save-dialog .tactic-box{align-self:stretch}
@@ -16,7 +17,7 @@
 .tactic-grip{color:var(--muted);font-style:normal;cursor:grab}.tactic-title{display:flex;align-items:baseline;gap:8px;min-width:0}
 .tactic-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tactic-twin{flex:0 1 auto;overflow:hidden;color:#e6bd6a;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
 .tactic-shape,.tactic-mentality{overflow:hidden;color:#cfcdd8;font-size:12px;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.tactic-reading{grid-column:5/8;color:var(--muted);font-size:12px}
+.tactic-reading{grid-column:6/9;color:var(--muted);font-size:12px}
 .tactic-tools{display:flex;justify-content:flex-end;gap:2px}.tactic-tools button{width:26px;height:24px;border-radius:5px;color:var(--muted)}.tactic-tools button:hover{background:#ffffff18;color:var(--text)}
 .tactic-rename{min-width:0;padding:3px 6px}
 .tactic-empty{margin:0;padding:14px 18px;color:var(--muted);font-size:13px}
@@ -26,7 +27,13 @@
 .tactic-list-dialog.dragging,.tactic-list-dialog.dragging *{cursor:grabbing!important}
 .tactic-ghost{position:absolute;z-index:3;padding:5px 10px;border-radius:6px;background:#8128d7;color:#fff;font-size:12px;pointer-events:none;white-space:nowrap;box-shadow:0 4px 14px #0008}
 .tactic-list-dialog.files-over{outline:3px dashed #b57cff;outline-offset:-8px}
+.tactic-box small{overflow:hidden;color:#cfcdd8;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}.tactic-box small.over,.tactic-run .over{color:#ffb86b}
+.tactic-share input{box-sizing:border-box;width:46px;height:22px;margin:0;padding:1px 4px;font-size:11px}
+.tactic-run{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 16px;padding-block-start:9px;border-block-start:1px solid var(--border)}
+.tactic-run p{display:flex;flex:1 1 460px;flex-wrap:wrap;gap:1px 16px;margin:0;color:var(--muted)}.tactic-run b{color:var(--text)}
+.save-dialog .tactic-run label{display:flex;flex:none;align-items:center;gap:6px;margin:0}.tactic-run label[hidden]{display:none}.tactic-run input{width:auto;margin:0;accent-color:var(--accent)}
+.tactic-status:empty{display:none}
 .tactic-status{display:flex;flex:none;flex-wrap:wrap;gap:4px 14px;min-height:1.5em;max-height:5em;margin:0;overflow:auto;color:var(--muted)}
-@media(max-width:700px){.tactic-list-dialog[open]{padding:12px}.tactic-columns,.tactic-row{grid-template-columns:14px 56px 88px minmax(0,1fr) 60px 60px 50px;gap:6px}.tactic-mentality,.tactic-columns span:nth-last-child(2){display:none}.tactic-reading{grid-column:5/7}}
+@media(max-width:700px){.tactic-list-dialog[open]{padding:12px}.tactic-columns,.tactic-row{grid-template-columns:14px 62px 62px 44px minmax(0,1fr) 60px 60px 50px;gap:6px}.tactic-mentality,.tactic-columns span:nth-last-child(2),.tactic-box small{display:none}.tactic-reading{grid-column:6/8}}
 /* With a selection the top line keeps its height, so the rows stay where they are. */
-@media(max-width:1120px){.tactic-chosen:not([hidden])+.tactic-add :is([data-tactic-do=board],[data-tactic-do=reference]){display:none}}
+@media(max-width:1120px){.tactic-chosen:not([hidden])+.tactic-add :is([data-tactic-do=home],[data-tactic-do=away]){display:none}}

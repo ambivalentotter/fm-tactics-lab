@@ -1,33 +1,44 @@
-// The comparison of several tactics: what the form sends, the ranking, the grid, more matches and the export.
+// What Run plays from the tactic list, and the comparison of several tactics: the ranking, the grid, more matches and the export.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
-const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),form=read('tactic-experiment.js');
-const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'}};
+const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),form=read('tactic-experiment.js'),pool=read('tactic-pool.js');
+const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'},'#count':{value:'100',checkValidity:()=>true},'#run-venues':{value:'both'},'#quick-score-mode':{checked:false},'#execution-enabled':{checked:false},'.runbar':{addEventListener(){}}};
 const tactic=name=>({tactic_name:'x',mentality:name.length,instructions:{},phases:[]});
 const rows=['One','Two','Three'].map(name=>({name,tactic:tactic(name)}));
 const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
  labMatchupNames:{even:'实力相当',underdog:'弱队'},labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:key=>fields[key]??null,$$:()=>[],view:'other',
- localStorage:{getItem:()=>null},history:[],openTacticList(){},poolData:()=>({profile:'p',entries:['old']}),clone:value=>structuredClone(value),
+ localStorage:{getItem:()=>null},history:[],openTacticList(){},poolDefaults:()=>({profile:'p'}),runQualities:()=>c.qualities,qualities:['even','underdog'],saveMode:'free',tacticListDialog:null,clone:value=>structuredClone(value),
  state:{rules:'lab',teams:[{name:'A',players:[1],native_source_plan:'signed',tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
 c.tacticsTaking=box=>c.ticked[box];
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
- +form.slice(0,form.indexOf('function tacticTestForm('))+';this.choose=value=>{tacticTest={...tacticTest,...value};};',c);
+ +pool.slice(pool.indexOf('function poolAllocate'),pool.indexOf('\n}',pool.indexOf('function poolAllocate'))+2)+form+';this.choose=value=>{tacticTest={...tacticTest,...value};};',c);
 const plain=value=>JSON.parse(JSON.stringify(value));
 
-// What the form sends: every ticked tactic once, and the ticked opponents as the mix.
-c.choose({matches:100,qualities:['even','underdog'],both:true,drop:true});
-let sent=plain(c.tacticTestPayload());
-assert.deepEqual([sent.plan,sent.tactics.map(row=>row.name),sent.scenario.away_tactic_pool.entries.map(row=>row.name),sent.scenario.away_tactic_pool.enabled],['compare',['One','Two','Three'],['Two','Three'],true]);
-assert.deepEqual([sent.matches,sent.drop,sent.home_away,sent.players,sent.matchups,sent.first_seed,sent.workers],[100,true,true,'automatic',['even','underdog'],42,4]);
-c.choose({qualities:[]});assert.equal(c.tacticTestPayload().players,'edited');
-// Two tactics: the board's A/B comparison. The first is the reference, and the board's own tactic is left as it is.
-c.ticked.test=rows.slice(0,2);c.choose({qualities:['even','underdog']});
-const pair=plain(c.tacticPairPayload());
-assert.deepEqual([pair.reference.teams[0].tactic_name,pair.scenario.teams[0].tactic_name,pair.count,pair.home_away,pair.matchups],['One','Two',25,true,['even','underdog']]);
-assert.deepEqual([pair.scenario.teams[0].players,pair.scenario.teams[0].native_source_plan,pair.reference.scenario],[[1],undefined,undefined]);
-assert.equal(pair.plan,undefined);assert.equal(c.state.teams[0].tactic_name,'board');assert.equal(c.state.away_tactic_pool,undefined);
+// Nothing ticked: the two teams on the board, as they are.
+const run=()=>{const [url,body]=c.tacticRun({scenario:c.clone(c.state),count:100,workers:4,seed_mode:'fixed',first_seed:42,matchups:['even','underdog'],home_away:true});return [url,plain(body)];};
+c.ticked={test:[],opponent:[]};
+let [url,sent]=run();assert.deepEqual([url,sent.scenario.teams[0].tactic_name,sent.reference,sent.count],['/api/run','board',undefined,100]);
+// One ticked tactic is worn by the home team; its players stay. An unsigned tactic does not keep the board's signature.
+c.ticked.test=rows.slice(0,1);[url,sent]=run();
+assert.deepEqual([url,sent.scenario.teams[0].tactic_name,sent.scenario.teams[0].players,sent.scenario.teams[0].native_source_plan,sent.reference],['/api/run','One',[1],undefined,undefined]);
+assert.equal(c.state.teams[0].tactic_name,'board');
+// Two: both play the same seeds; the one higher in the list comes first.
+c.ticked.test=rows.slice(0,2);[url,sent]=run();
+assert.deepEqual([url,sent.reference.teams[0].tactic_name,sent.scenario.teams[0].tactic_name],['/api/run','One','Two']);
+// Three or more: one comparison of all of them, against the ticked opponents or the away team of the board.
+c.ticked.test=rows;c.choose({drop:true});[url,sent]=run();
+assert.deepEqual([url,sent.plan,sent.tactics.map(row=>row.name),sent.opponents,sent.scenario.away_tactic_pool.enabled],['/api/run-tactical-screen','compare',['One','Two','Three'],['current'],false]);
+c.ticked.opponent=rows.slice(1);[url,sent]=run();
+assert.deepEqual([sent.opponents,sent.scenario.away_tactic_pool.entries.map(row=>row.name),sent.scenario.away_tactic_pool.enabled],['pool',['Two','Three'],true]);
+assert.deepEqual([sent.matches,sent.drop,sent.home_away,sent.players,sent.matchups,sent.first_seed,sent.workers],[400,true,true,'automatic',['even','underdog'],42,4]);
+// The counts beside the ticks: one or two tactics follow the shares, more meet every opponent equally often.
+const size=(tests,weights,count=100)=>{c.ticked={test:rows.slice(0,tests),opponent:weights.map(weight=>({...rows[0],weight}))};fields['#count'].value=String(count);const {against,matches,total}=c.tacticRunSize();return plain([against,matches,total]);};
+c.qualities=[];fields['#run-venues'].value='';
+assert.deepEqual(size(0,[]),[[100],100,100]);assert.deepEqual(size(1,[3,1]),[[75,25],100,100]);assert.deepEqual(size(2,[3,1]),[[75,25],100,200]);
+assert.deepEqual(size(3,[3,1]),[[50,50],100,300]);assert.deepEqual(size(1,[1,1,1],2),[[1,1,0],2,2]);assert.deepEqual(size(3,[1,1,1],2),[[2,2,2],6,18]);
+c.qualities=['even','underdog'];fields['#run-venues'].value='both';assert.deepEqual(size(1,[3,1]),[[300,100],400,400]);
 
 // The results: three tactics against two opponents, one of them a tested tactic.
 const columns=['matches','net','variance','freedom','xg','xga','gf','ga','points'],figures=(net,matches=40,variance=.01)=>[matches,net,variance,30,1.5+net,1.5,2,1,1.4];

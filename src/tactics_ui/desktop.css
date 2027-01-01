@@ -2,20 +2,13 @@
 :root .segmented button.active{background:#8128d7;color:#fff;border-color:#a565ff}.rail nav button.active{background:#47305d;color:#fff}#toast{background:#463058;color:#fff}
 :root .history .button{background:#2c2836;color:#ded4ec;border:1px solid #655777}.history .button.active{background:#693a91;color:#fff;border-color:#bb86ec}.history .button:hover{background:#493458}.result-layout button[data-run-detail]{color:#d9b4ff}.results-error{background:#432a35;color:#ffd9df;border-color:#a85b6b}
 .match-statistics{margin:20px 0}.stat-sides{display:flex;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid #44404d}.stat-comparison{display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;padding:12px 2px;border-bottom:1px solid #36333e}.stat-comparison span{text-align:center;color:#c4bacd}.stat-comparison strong:last-child{text-align:right}.failure-details{margin:20px 0}.failure-details small{color:#c8a9b1}
-.event-distribution{margin:20px 0}.event-distribution summary{cursor:pointer;padding:10px 0}.event-goal{display:flex;align-items:start;gap:12px;padding:14px 0;border-bottom:1px solid #45414b}.player-events h3{margin:16px 0 10px}.tag.card-yellow{background:#66500c;color:#ffe791}.tag.card-red{background:#6e263b;color:#ffb9c9}.episode-metrics{display:flex;gap:28px;flex-wrap:wrap}.episode-metrics strong{display:block;font-size:26px}.episode-metrics small{color:#b5adbd}.sp-actions{flex-wrap:wrap}.header-actions{flex-wrap:wrap;justify-content:flex-end}
+.event-distribution{margin:20px 0}.event-distribution summary{cursor:pointer;padding:10px 0}.event-goal{display:flex;align-items:start;gap:12px;padding:14px 0;border-bottom:1px solid #45414b}.player-events h3{margin:16px 0 10px}.tag.card-yellow{background:#66500c;color:#ffe791}.tag.card-red{background:#6e263b;color:#ffb9c9}.episode-metrics{display:flex;gap:28px;flex-wrap:wrap}.episode-metrics strong{display:block;font-size:26px}.episode-metrics small{color:#b5adbd}.sp-actions{flex-wrap:wrap}.sp-actions label{display:inline-flex;align-items:center;gap:6px}.header-actions{flex-wrap:wrap;justify-content:flex-end}
 .table-scroll th{background:#292a33;color:#d5d1df}
 .loaded-tactic-name{display:block;font-size:17px;margin:7px 0 14px;overflow-wrap:anywhere}.team-load-actions{display:flex;gap:8px;flex-wrap:wrap}
 .team-bulk-controls{padding:20px;border-bottom:1px solid #4b4158;background:#282231}.team-bulk-controls h3{margin:0 0 8px}.team-bulk-controls p{line-height:1.7;margin:8px 0}.team-bulk-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:14px 0}.team-bulk-actions .field{margin:0;min-width:170px}.team-bulk-actions input{width:140px}.team-bulk-actions button{white-space:normal;min-height:40px}.team-bulk-actions button:disabled{opacity:.45;cursor:default}
 :root .team-bulk-actions .button:hover{background:#4b385b;color:#fff;border-color:#a565ff}:root .player-item.active{background:#40304e;color:#fff}
+.run-inputs{flex-wrap:wrap;justify-content:flex-end}
 
-
-.random-options{position:fixed;right:24px;bottom:calc(var(--runbar-height,100px) + 12px);width:min(760px,calc(100vw - 210px));max-height:min(460px,55vh);overflow:auto;z-index:45;box-shadow:0 12px 40px #0008;border:1px solid #6d577e;border-radius:10px;background:var(--bg)}
-.random-options[hidden],#random-manage[hidden]{display:none!important}
-.random-options .card{margin:0;border:0;border-radius:0}.random-options .card+.card{border-top:1px solid var(--border)}
-.random-options .card-head{padding:14px 18px}.random-options .card-body{padding:14px 18px}.random-options .pool-head{align-items:start;gap:12px;flex-wrap:wrap}
-.random-options .empty{padding:18px}.random-options .empty .symbol{display:none}.random-options .empty h2{font-size:16px;color:var(--text)}.random-options .pool-table td:first-child{white-space:normal;overflow-wrap:anywhere}
-.run-inputs{flex-wrap:wrap;justify-content:flex-end}#random-manage{white-space:nowrap}
-@media(max-width:850px){.random-options{right:12px;width:calc(100vw - 94px)}}
 
 .action-error:not([hidden]), .duty-notice:not([hidden]) { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin: 12px 24px; }
 .action-error p, .duty-notice p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }

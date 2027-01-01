@@ -133,7 +133,7 @@ async function environment(system,browser){
   resultsView:()=>'',tacticsView:()=>'',bind:()=>{},poll:async()=>{},esc:String,$:()=>null});
  const pool=fs.readFileSync(path.join(ui,'tactic-pool.js'),'utf8');
  vm.runInContext(pool.slice(pool.indexOf('const labMatchupNames'),pool.indexOf('function labConditions(')),report);
- vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRandomPosition')),report);
+ vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRunbarHeight')),report);
  const results=fs.readFileSync(path.join(ui,'experiment-results.js'),'utf8');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),report);
  vm.runInContext(fs.readFileSync(path.join(ui,'attribute-analysis.js'),'utf8'),report);

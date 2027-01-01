@@ -1,97 +1,88 @@
 'use strict';
-// The experiment with the ticked tactics, at the foot of the tactic list. Two tested tactics are an A/B
-// comparison as on the board: the first is the reference A. More are compared with one another.
+// What Run plays from the tactic list. No tactic ticked as tested: the home team on the board. One: that tactic.
+// Two: both on the same seeds. Three or more: a comparison of all of them. Without a ticked opponent every one
+// of them meets the away team on the board.
 const tacticTestKey='fm27-tactic-experiment';
-const tacticTestStart={matches:400,qualities:['even'],both:true,drop:false};
-let tacticTest={...tacticTestStart};
+let tacticTest={drop:false};
 try{tacticTest={...tacticTest,...JSON.parse(localStorage.getItem(tacticTestKey)||'{}')};}catch(_){}
 const tacticEntry=row=>({name:row.name,weight:1,tactic:row.tactic});
-function tacticTestPayload(){
- const {matches,qualities,both,drop}=tacticTest,scenario=clone(state);
- scenario.away_tactic_pool={...poolData(),enabled:true,entries:tacticsTaking('opponent').map(tacticEntry)};
- return {plan:'compare',scenario,tactics:tacticsTaking('test').map(tacticEntry),opponents:'pool',matches,drop,home_away:both,
-  players:qualities.length?'automatic':'edited',matchups:qualities,
-  seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value)};
+// The team on the board with the tactic of a row.
+function wearingTactic(scenario,row){
+ const team={...scenario.teams[0],...clone(row.tactic),tactic_name:row.name};
+ if(!row.tactic.native_source_plan)delete team.native_source_plan;
+ return {...scenario,teams:[team,scenario.teams[1]]};
 }
-// The same as choosing reference A, tactic B and the opponent mix on the board.
-function tacticPairPayload(){
- const {matches,qualities,both}=tacticTest,parts=(qualities.length||1)*(both?2:1),{scenario,seed_mode,first_seed,workers}=tacticTestPayload();
- const wearing=row=>{const team={...scenario.teams[0],...clone(row.tactic),tactic_name:row.name};if(!row.tactic.native_source_plan)delete team.native_source_plan;return {...scenario,teams:[team,scenario.teams[1]]};};
- const [a,b]=tacticsTaking('test').map(wearing);
- return {scenario:b,reference:a,count:Math.max(1,Math.round(matches/parts)),seed_mode,first_seed,workers,
-  ...(qualities.length?{matchups:qualities}:{}),...(both?{home_away:true}:{})};
+// The ticked opponents in the scenario, with equal shares: where this is used, every opponent plays equally often.
+function withOpponents(scenario){
+ const entries=tacticsTaking('opponent').map(tacticEntry);
+ return {...scenario,away_tactic_pool:{...poolDefaults(),enabled:entries.length>0,entries}};
 }
-function tacticTestForm(dialog){
- const form=document.createElement('form');form.className='tactic-experiment';
- form.innerHTML=`<label>每套战术 <input type="number" min="1" max="100000" step="1" data-test-matches> 场</label>
-  <fieldset><legend>球队实力</legend>${catalog.lab_matchups.map(row=>`<label title="${labMatchupLabel(row)}"><input type="checkbox" data-test-quality="${row.id}">${labMatchupNames[row.id]}</label>`).join('')}</fieldset>
-  <label><input type="checkbox" data-test-both>主客场各测</label>
-  <label title="明显落后的战术在四分之一和一半的比赛后停止，省下的比赛分给其他战术。"><input type="checkbox" data-test-drop>提前淘汰落后的战术</label>
-  <button type="button" class="button" data-test-best title="为每套勾选的测试战术分别寻找更好的版本">寻找最佳战术…</button><button type="submit" class="button primary" disabled>开始比较</button>
-  <p class="tiny" data-test-estimate role="status"></p>`;
- dialog.querySelector('[data-tactic-status]').before(form);
- const get=name=>form.querySelector(`[data-test-${name}]`),submit=form.querySelector('[type=submit]');
- const boxes=[...form.querySelectorAll('[data-test-quality]')];
- let timer,number=0,starting=false;
- get('matches').value=tacticTest.matches;get('both').checked=tacticTest.both;get('drop').checked=tacticTest.drop;
- boxes.forEach(box=>{box.checked=tacticTest.qualities.includes(box.dataset.testQuality);});
- const say=(...lines)=>{get('estimate').innerHTML=lines.filter(Boolean).map(line=>`<span>${line}</span>`).join(' ');};
- function show(result){
-  say(`${result.tactics} 套测试战术 × ${result.opponents} 个对手 · 每套 ${compareCount(result.matches)} 场 · 共 ${compareCount(result.total)} 场`,
-   `两套战术之差的 95% 区间：约 ±${result.range.toFixed(2)} 净 xG`,
-   result.shared&&'两套测试战术之间的比赛只进行一次，双方都计入。',
-   '所有战术都使用战术板上球队的定位球、主罚人选和对位指令。',
-   !tacticTest.qualities.length&&'使用编辑后的球队，并修正位置熟练度。',
-   result.problem&&`<b class="over">${esc(result.problem)}</b>`);
-  submit.disabled=!!result.problem;
+const chosenOpponents=()=>tacticsTaking('opponent').length?'pool':['current'];
+// The size of the next run: the matches of each tested tactic, and of each against every opponent.
+function tacticRunSize(){
+ const tests=tacticsTaking('test'),opponents=tacticsTaking('opponent'),many=tests.length>2,count=Number($('#count').value)||0;
+ const parts=(runQualities().length||1)*($('#run-venues').value?2:1);
+ const each=!opponents.length?[many?Math.max(2,count):count]:many?opponents.map(()=>Math.max(2,Math.round(count/opponents.length))):poolAllocate(opponents.map(row=>row.weight||1),count);
+ const against=each.map(matches=>matches*parts),matches=against.reduce((sum,value)=>sum+value,0);
+ const known=many&&tacticRunKnown.key===tacticRunKey()?tacticRunKnown:null;
+ return {tests,opponents,many,against,matches,total:known?.result?.total??matches*Math.max(1,tests.length),known};
+}
+function tacticRun(data){
+ const tests=tacticsTaking('test');
+ if(tests.length<3){
+  const scenario=data.scenario;
+  if(tests.length)data.scenario=wearingTactic(scenario,tests.at(-1));
+  // The one higher in the list is the one the other is measured against.
+  if(tests.length>1)data.reference=wearingTactic(scenario,tests[0]);
+  return ['/api/run',data];
  }
- function estimate(wait=300){
-  clearTimeout(timer);
-  const current=++number,tested=tacticsTaking('test'),opponents=tacticsTaking('opponent');
-  submit.disabled=true;
-  get('drop').disabled=tested.length<3;
-  const problem=saveMode==='save'?'存档模式下不能比较列表中的战术，请切换到自由模式':tested.length<2?'请勾选至少两套测试战术':!opponents.length?'请勾选至少一个对手':
-   !form.checkValidity()?'请输入每套战术的有效场数':'';
-  if(problem){say(problem);return;}
-  if(tested.length===2){
-   const {count}=tacticPairPayload(),matches=count*(tacticTest.qualities.length||1)*(tacticTest.both?2:1);
-   show({tactics:2,opponents:opponents.length,matches,total:2*matches,range:1.96*1.35*Math.sqrt(2/matches)});
-   return;
-  }
-  timer=setTimeout(async()=>{
-   if(get('estimate').textContent==='')say('正在计算场次数');
-   try{
-    const result=await api('/api/tactical-screen/estimate',tacticTestPayload());
-    if(current===number&&dialog.open)show(result);
-   }catch(error){if(current===number&&dialog.open)say(esc(error.message));}
-  },wait);
- }
- form.oninput=()=>{
-  tacticTest={matches:Number(get('matches').value)||tacticTest.matches,both:get('both').checked,drop:get('drop').checked,
-   qualities:boxes.filter(box=>box.checked).map(box=>box.dataset.testQuality)};
-  localStorage.setItem(tacticTestKey,JSON.stringify(tacticTest));
-  estimate();
- };
- get('best').onclick=()=>openBestSeries(text=>{tacticListView.status=`<b>${text}</b>`;drawTacticList();});
- form.onsubmit=async event=>{
-  event.preventDefault();
-  if(submit.disabled||starting)return;
-  starting=true;submit.disabled=true;say('正在准备组合战术');
+ const {scenario,matchups=[],home_away=false,workers,seed_mode,first_seed}=data;
+ return ['/api/run-tactical-screen',{plan:'compare',scenario:withOpponents(scenario),tactics:tests.map(tacticEntry),opponents:chosenOpponents(),
+  matches:tacticRunSize().matches,drop:tacticTest.drop,home_away,players:matchups.length?'automatic':'edited',matchups,workers,seed_mode,...(first_seed===undefined?{}:{first_seed})}];
+}
+
+// For three or more tactics the server knows the size best: matches between two tested tactics can count for both.
+let tacticRunKnown={},tacticRunTimer;
+function tacticRunKey(){
+ return JSON.stringify([tacticsTaking('test').map(row=>row.id),tacticsTaking('opponent').map(row=>row.id),$('#count').value,runQualities(),$('#run-venues').value,tacticTest.drop,
+  $('#execution-enabled').checked&&$$('[data-execution-component]').map(input=>input.value)]);
+}
+function estimateTacticRun(){
+ clearTimeout(tacticRunTimer);
+ if(!state||saveMode==='save'||tacticsTaking('test').length<3||!$('#count').checkValidity()||tacticRunKnown.key===tacticRunKey())return;
+ tacticRunTimer=setTimeout(async()=>{
+  const key=tacticRunKey();let known;
   try{
-   const pair=tacticsTaking('test').length===2;
-   const response=await api(pair?'/api/run':'/api/run-tactical-screen',pair?tacticPairPayload():tacticTestPayload());
-   dialog.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
-  }catch(error){say(esc(error.message));submit.disabled=false;}
-  starting=false;
- };
- estimate(0);
- return estimate;
+   const [,body]=tacticRun({scenario:clone(state),seed_mode:'random',workers:1,...runConditions()});
+   const result=await api('/api/tactical-screen/estimate',body);known={key,result,problem:result.problem};
+  }catch(error){known={key,problem:error.message};}
+  if(key!==tacticRunKey())return;
+  tacticRunKnown=known;updateSaveTotal();drawTacticList();
+ },350);
 }
-const openTacticListPrevious=openTacticList;
-openTacticList=function({changed}={}){
- if(tacticListDialog)return tacticListDialog;
- let redo=()=>{};
- const dialog=openTacticListPrevious({changed:()=>{redo();changed?.();}});
- redo=tacticTestForm(dialog);
- return dialog;
-};
+// The foot of the list: what the ticks and the bar come to.
+function drawTacticRun(size){
+ const dialog=tacticListDialog;if(!dialog)return;
+ const {tests,opponents,many,against,matches,total,known}=size,lines=[],idle=against.filter(value=>!value).length;
+ const qualities=runQualities(),range=tests.length>1?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
+ lines.push(!tests.length&&!opponents.length?`<b>共 ${compareCount(total)} 场</b>`:`<b>${Math.max(1,tests.length)} 套测试战术 × ${Math.max(1,opponents.length)} 个对手 · 每套 ${compareCount(matches)} 场 · 共 ${compareCount(total)} 场</b>`);
+ if(!tests.length)lines.push('没有勾选测试战术：由战术板上的主队出场。');
+ if(!opponents.length)lines.push('没有勾选对手：对手是战术板上的客队。');
+ lines.push(`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'不变'} · ${$('#run-venues').value?'主场和客场':'主场'}</span> <span>（在底部“选项”中更改）</span>`);
+ if(range)lines.push(`两套战术之差的 95% 区间：约 ±${range.toFixed(2)} 净 xG`);
+ if(tests.length)lines.push('所有战术都使用战术板上球队的定位球、主罚人选和对位指令。');
+ if(many&&!$('#quick-score-mode').checked)lines.push('三套或更多战术总是以快速模式进行。');
+ if(many&&!qualities.length)lines.push('使用编辑后的球队，并修正位置熟练度。');
+ if(known?.result?.shared)lines.push('两套测试战术之间的比赛只进行一次，双方都计入。');
+ if(idle&&!many)lines.push(`<span class="over">场数太少：${idle} 个对手没有比赛</span>`);
+ if(known?.problem)lines.push(`<span class="over">${esc(known.problem)}</span>`);
+ dialog.querySelector('[data-tactic-run]').innerHTML=lines.map(line=>`<span>${line}</span>`).join(' ');
+ dialog.querySelector('[data-tactic-early]').hidden=!many;
+}
+function bindTacticRun(dialog){
+ const early=dialog.querySelector('[data-tactic-early] input');
+ early.checked=tacticTest.drop;
+ early.onchange=()=>{tacticTest.drop=early.checked;localStorage.setItem(tacticTestKey,JSON.stringify(tacticTest));estimateTacticRun();drawTacticList();};
+}
+// The bar's matches, team quality and venues are part of the same run. After the bar's own handlers.
+for(const type of ['input','change'])$('.runbar').addEventListener(type,()=>setTimeout(()=>{if(state&&saveMode!=='save'){estimateTacticRun();drawTacticList();}}));

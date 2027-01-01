@@ -10,9 +10,7 @@ function attributeCheckedSlots(container) {
 }
 
 async function openAttributeScreen() {
- const dialog = document.createElement('dialog');
- dialog.className = 'save-dialog attribute-dialog';
- dialog.setAttribute('aria-labelledby','attribute-dialog-title');
+ const dialog = labPane('attribute-dialog card');
  const career=saveMode==='save';
  const saveId=saveInfo?.id, clubId=saveClub;
  let selected=career?saveOpponents.filter(row=>saveChosen.has(row.key)&&row.available):[];
@@ -21,8 +19,7 @@ async function openAttributeScreen() {
  }
  const sides = editableTeamSides();
  const initialSide=sides.includes(side)?side:sides[0];
- dialog.innerHTML = `<h2 id="attribute-dialog-title">实验室</h2>${labTabs('attribute')}
-  <p>逐项调整属性，用同种子比赛比较，再用新种子复测。</p>
+ dialog.innerHTML = `<p class="tiny muted">${labAbout.attribute}</p>
   <form class="attribute-form">
    <label class="attribute-team-picker">分析球队 ${select(sides.map(id => ({id, label: state.teams[id].name})), initialSide, 'data-screen-side')}</label>
    <fieldset class="attribute-slot-picker"><legend>分析范围</legend>
@@ -54,7 +51,7 @@ async function openAttributeScreen() {
    <p class="tiny muted">总收益榜和每点榜各取候选后去重。收益线用于总收益；每点筛选线为收益线除以计划提升点数。</p>
    </div></details>
    <p data-screen-estimate class="tiny muted"></p><p data-screen-status role="status"></p>
-   <div class="dialog-actions"><button type="button" class="button" data-screen-reset>重置</button><button type="button" class="button" data-screen-close>关闭</button>
+   <div class="dialog-actions"><button type="button" class="button" data-screen-reset>重置</button>
     <button type="submit" class="button primary">开始分析</button></div>
   </form>`;
  const get = name => dialog.querySelector(`[data-screen-${name}]`);
@@ -152,7 +149,6 @@ async function openAttributeScreen() {
  get('validation-mode').onchange=get('levels').oninput=estimate;
  get('profile-mode').onchange=()=>{get('levels-row').hidden=get('profile-mode').value!=='standard';estimate();};
  get('candidates').oninput = () => { get('recommendations').max=get('candidates').value; estimate(); };
- get('close').onclick = () => dialog.close();
  bindLabTabs(dialog);
  let keptSlots;
  const memory=labMemory('attribute',dialog,'screen',{conditions,career:career&&saveId+'/'+clubId,opponents:{get:()=>selected,set:rows=>{selected=rows;}},skip:['seed','all','slot'],
@@ -199,14 +195,12 @@ async function openAttributeScreen() {
    button.disabled = false;
   }
  };
- document.body.append(dialog);
  dialog.showModal();
  memory.restore();
  if(keptSlots||Number(get('side').value)!==initialSide)renderSlots(state.teams[Number(get('side').value)],keptSlots);
  get('levels-row').hidden=get('profile-mode').value!=='standard';get('recommendations').max=get('candidates').value;
  showOpponents();
  estimate();
- focusLabTab(dialog);
 }
 
 function attributeResearchReport(job) {

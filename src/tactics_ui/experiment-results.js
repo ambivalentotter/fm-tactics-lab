@@ -43,7 +43,7 @@ function tacticSnapshotLabel(job, group){
  const snapshot=job.tactic_snapshots?.[group];
  const legacy=job.experiment_type==='save_opponents'?null:job.variant_names?.[group];
  const name=snapshot?.name||legacy;
- const label=!isComparison(job)?'':group==='A'?'对照 A':'本次 B';
+ const label=!isComparison(job)?'':group==='A'?'战术 A':'战术 B';
  const title=name?`<strong translate="no">${esc(name)}</strong>`:
   `<strong>${snapshot?'手动战术':'旧记录无战术名称'}</strong>`;
  return `<div class="tactic-snapshot">${label?`<small>${label}</small>`:''}${title}${
@@ -217,7 +217,7 @@ function abBreakdown(matches,rows,title,name,sortable,unfold){
    +(open?lines(row).map(([label,part])=>`<tr class="ab-sub"><th scope="row">${label}</th>${cells(part)}</tr>`).join(''):'');
  };
  const total={key:sortable?'total':'quality-total',part:matches,...abRow(matches)};
- return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="4" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">对照 A</th><th colspan="${abColumns.length}" class="ab-first">本次 B</th></tr>
+ return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="4" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">战术 A</th><th colspan="${abColumns.length}" class="ab-first">战术 B</th></tr>
   <tr>${header('d.points','积分',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${header('d.xgd','净 xG',`title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
   <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row),row.part.length?unfold:null)).join('')}</tbody>${rows.length>1?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
 }
@@ -248,9 +248,9 @@ function abReport(job){
  const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
  const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
- return `<section class="card ab-report"><div class="card-head"><h3>A/B 对比</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
+ return `<section class="card ab-report"><div class="card-head"><h3>两套战术对比</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
   <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead('战术')}<tbody>
-  ${row('a','对照 A')}${row('b','本次 B')}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.pointsRange)}">${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>
+  ${row('a','战术 A')}${row('b','战术 B')}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.pointsRange)}">${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>
   ${tables}${tables&&!job.tactic_pool?.enabled?'':abOpponentTable(job,matches)}</section>`;
 }
 // Every figure comes from what the engine reports for a team in every mode: score, xG, shots, shots on
@@ -294,7 +294,7 @@ function matchStatistics(job){
   const delta=compare&&values[0]!=null&&values[1]!=null?values[1]-values[0]:null;
   return values.map((value,index)=>`<td${first(index)}>${statText(value,kind)}</td>`).join('')+(compare?`<td>${statText(delta,kind,true)}</td>`:'');
  }).join('')}</tr>`;
- const names=['己方','对手'],labels='<th class="ab-first">对照 A</th><th>本次 B</th><th>B − A</th>';
+ const names=['己方','对手'],labels='<th class="ab-first">战术 A</th><th>战术 B</th><th>B − A</th>';
  const head=compare?`<tr><th rowspan="2">场均</th>${names.map(name=>`<th colspan="3" class="ab-first">${name}</th>`).join('')}</tr><tr>${labels}${labels}</tr>`
   :`<tr><th>场均</th>${names.map(name=>`<th class="ab-first">${name}</th>`).join('')}</tr>`;
  const choice=qualities.length>1?`<label class="stat-quality">球队实力 ${select([{id:'',label:'合计'},...qualities.map(({id})=>({id,label:labMatchupNames[id]}))],chosen,'data-stat-quality')}</label>`:'';

@@ -4,7 +4,7 @@
 
 **Test your tactics locally with the original FM27 match engine.**
 
-> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venue and opponent mix, a sampling plan for the labs, Find best tactic, and pausing. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
+> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venues, a list of tactics to test and to play against, a sampling plan for the labs, Find best tactic, and pausing. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
 
 Configure both squads in Free Simulation or import an FM27 career save to play opponents from the same league. Compare scores, xG, shots, possession and passing statistics across complete matches.
 
@@ -18,11 +18,11 @@ Edit possession and out-of-possession formations, team instructions and player r
 
 The screenshots show Free Simulation with the included example players. The interface is in Chinese.
 
-Save tactics: read a career save, browse any loaded league's coaches by primary and secondary preference preset, then export or add them to the opponent mix.
+Save tactics: read a career save, browse any loaded league's coaches by primary and secondary preference preset, then export them or add them to the tactic list as opponents.
 
 ![Save tactics page](docs/screenshots/save-tactics.png)
 
-Opponent mix: play against several tactics with exact shares, from local FMF files or the save tactic library.
+Tactic list: tick the tactics to test and their opponents, from local FMF files, the board or the save tactic library. Two or more tactics are compared.
 
 ![Away tactic pool page](docs/screenshots/away-pool.png)
 
@@ -96,7 +96,7 @@ The unified Windows EXE now supports the original match engine from Xbox PC / Ga
 
 The Tauri app uses pipes for backend requests. Its default data folder is `%LOCALAPPDATA%\FM27TacticsDesktop`. You can choose another folder at startup or in Settings.
 
-Open **Attribute Lab** from the **Lab** page to test individual attribute increases for selected starters. It pairs matches on the same seeds and uses a fresh seed set to validate shortlisted changes. In career-save mode, open **Select save opponents** inside Attribute Lab to filter clubs by league and mix up to 120 available opponents from the five major leagues in one batch. In Free Simulation, use the current opponent or the opponent mix. Compare xG difference and effect per attribute point, then export an HTML report. The role-attribute research originated in [PR #18](https://github.com/lqf0624/fm-tactics-lab/pull/18).
+Open **Attribute Lab** from the **Lab** page to test individual attribute increases for selected starters. It pairs matches on the same seeds and uses a fresh seed set to validate shortlisted changes. In career-save mode, open **Select save opponents** inside Attribute Lab to filter clubs by league and mix up to 120 available opponents from the five major leagues in one batch. In Free Simulation, the opponents are those ticked in the tactic list, or the other team on the board. Compare xG difference and effect per attribute point, then export an HTML report. The role-attribute research originated in [PR #18](https://github.com/lqf0624/fm-tactics-lab/pull/18).
 
 ## Career-save matches
 
@@ -108,9 +108,9 @@ Opponent tactics use a built-in preset selected from the head coach's saved styl
 
 ## Save tactics
 
-On **存档战术** (Save Tactics), read a save, then pick any loaded league in the game world to list every opponent head coach's preferences, excluding your club. Each coach produces up to two original game presets: one for his primary preferred formation and one for his secondary formation (tactic 1 and 2; a single preset remains when the secondary preference is missing or identical). Export the league's tactics into a local folder or add them to the opponent mix in one click; pool imports are not deduplicated, so the same tactic may be added more than once. Exported files follow `club-coach-第1套战术.fmf` / `club-coach-第2套战术.fmf` (the tactic suffix is Chinese). League and country names are read from the local FM27 game database and follow the interface language (Chinese or English); each league is listed once, using the active or nearest schedule, and unavailable names fall back to league numbers. Exported files are preset approximations, not the actual match-day tactics.
+On **存档战术** (Save Tactics), read a save, then pick any loaded league in the game world to list every opponent head coach's preferences, excluding your club. Each coach produces up to two original game presets: one for his primary preferred formation and one for his secondary formation (tactic 1 and 2; a single preset remains when the secondary preference is missing or identical). Export the league's tactics into a local folder or add them to the tactic list as opponents in one click. Exported files follow `club-coach-第1套战术.fmf` / `club-coach-第2套战术.fmf` (the tactic suffix is Chinese). League and country names are read from the local FM27 game database and follow the interface language (Chinese or English); each league is listed once, using the active or nearest schedule, and unavailable names fall back to league numbers. Exported files are preset approximations, not the actual match-day tactics.
 
-Opponents in your current league can also batch-generate **real AI tactics**: for each club the tool reads its current head coach, current squad and your own coach, runs the original engine's zero-tick match preparation, and reads back the AI-generated two-phase plan (mentality, team instructions, roles and duties, player instructions and phase mapping). Every opponent produces two plans - tactic 1 for the opponent at home and tactic 2 for the opponent away - and they replace the two list columns (shown as `club home tactic` / `club away tactic`). Generation shows a progress bar, caches finished variants and only fills missing clubs and contexts on later full runs, while a single-club button rebuilds both of that club's plans; the cache is bound to the generation engine identity, so a changed original engine or native adapter invalidates it and regenerates. Export as `club-coach-主场战术.fmf` or `club-coach-客场战术.fmf` or import straight into the opponent mix; export and pool import merge generated plans with still-available manager presets per club and variant, keep presets for clubs without generated plans and report them as omitted. This is the original AI's output in a controlled preview context (current save squad, fixed preview seed 0 and the tool's default player-side template), not a recording of a finished match; a real fixture is generated by the in-game AI from its own squad and context, and this tool never recalculates per match - the opponent mix stores this fixed plan. Clubs whose coach profile falls outside the engine's supported range keep their presets and show the failure reason.
+Opponents in your current league can also batch-generate **real AI tactics**: for each club the tool reads its current head coach, current squad and your own coach, runs the original engine's zero-tick match preparation, and reads back the AI-generated two-phase plan (mentality, team instructions, roles and duties, player instructions and phase mapping). Every opponent produces two plans - tactic 1 for the opponent at home and tactic 2 for the opponent away - and they replace the two list columns (shown as `club home tactic` / `club away tactic`). Generation shows a progress bar, caches finished variants and only fills missing clubs and contexts on later full runs, while a single-club button rebuilds both of that club's plans; the cache is bound to the generation engine identity, so a changed original engine or native adapter invalidates it and regenerates. Export as `club-coach-主场战术.fmf` or `club-coach-客场战术.fmf` or add them straight to the tactic list as opponents; export and list merge generated plans with still-available manager presets per club and variant, keep presets for clubs without generated plans and report them as omitted. This is the original AI's output in a controlled preview context (current save squad, fixed preview seed 0 and the tool's default player-side template), not a recording of a finished match; a real fixture is generated by the in-game AI from its own squad and context, and this tool never recalculates per match - the tactic list stores this fixed plan. Clubs whose coach profile falls outside the engine's supported range keep their presets and show the failure reason.
 
 ![Batch real AI tactic generation progress](docs/screenshots/save-tactics-progress.png)
 
@@ -131,20 +131,28 @@ Open **战术板** (Tactics Board):
 - Drag shirts to swap players while keeping roles, duties and instructions attached to their positions. Moving to an empty position prompts for confirmation if any settings need to change.
 - Adjust mentality, passing, pressing and other team instructions.
 - Configure or import set-piece routines separately in **定位球与职责** (Set Pieces and Responsibilities).
-- **Opponent mix**: tick the option beside Run matches to import FMF files and set each tactic's share. Every tactic plays its exact share of the matches, spread evenly over the seeds. Save tactics can add tactics without switching the mix on. Without the tick the current opponent tactic is used, and the mix is kept.
+- **Add to Tactics** in a team's row puts its tactic into the tactic list, described below.
 
-Imported tactics remain editable. With an opponent mix, the opposing starters get full familiarity with the positions of the tactic they play.
+Imported tactics remain editable.
+
+**Tactic list**: the **Tactics** button in the bottom bar opens one list for everything you test and play against, and shows what the next run plays. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Order, names and ticks are kept between sessions.
+
+- Nothing ticked: the two teams on the board play. With opponents ticked only, the home team on the board plays against them.
+- One or two tactics to test: each opponent gets its exact share of the matches, set in **Share** and spread evenly over the seeds. Two tactics play the same seeds.
+- Three or more: all of them are compared in fast mode, with the same number of matches against every opponent. **Drop weak tactics early** stops those clearly behind and gives their matches to the others.
+
+Every tactic is played by the team on the board, with its set pieces, takers and opposition instructions. The opposing starters get full familiarity with the positions of the tactic they play.
 
 **Team quality and venue**: instead of the edited squads, a run can use uniform squads in which the tested team is the underdog, even or the favourite, one or several at a time. Every setup can be played both home and away. **Set all position familiarity** gives every player of a team full familiarity with his position in one step. Team quality and venue are in **Options** at the bottom.
 
 ### 3. Run matches
 
-At the bottom, set the matches per variant, then select **运行比赛** (Run Matches). The bar is the same on every page: matches, opponent mix, fast mode, and workers or memory budget. Match conditions, seeds, the A/B comparison, the experiment name and the event log are behind **选项** (Options); the changed ones are listed beside the button. The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup. **Pause** in the bottom bar stops the engines and keeps every finished match; **Resume** plays the rest.
+At the bottom, set the matches per tactic, then select **运行比赛** (Run Matches). The bar is the same on every page: matches, tactics, fast mode, and workers or memory budget. Match conditions, seeds, the experiment name and the event log are behind **选项** (Options); the changed ones are listed beside the button. The recommended worker count is the number of logical processors, or fewer when memory is short (384 MiB per worker, with 2 GiB kept free). Start with a small batch to check your setup. **Pause** in the bottom bar stops the engines and keeps every finished match; **Resume** plays the rest.
 
 | Setting | Purpose |
 | --- | --- |
 | 起始种子 — Starting seed | Controls the batch's seed sequence for later comparison |
-| 每方案场数 — Matches per variant | Number of matches for each setup |
+| 场数 — Matches | Number of matches for each tactic |
 | 并行数 — Workers | Number of concurrent native workers |
 | 快速模式 — Quick mode | Complete detailed matches, scores and team statistics, with reduced player-event collection |
 | 完整模式 — Full mode | Also collects and checks scorer, assist and card details |
@@ -163,13 +171,13 @@ Example: six completed matches per variant, showing the comparison, xG, shots, p
 
 ## Example: does stronger pressing help?
 
-1. Load your original tactic, confirm both squads and set pieces, and save it as the reference.
-2. Increase pressing while keeping the other inputs unchanged.
-3. Enable **与已保存战术对比** (Compare with Saved Tactic), choose the seed and batch size, then run.
+1. Load your original tactic, confirm both squads and set pieces, and click **Add to Tactics** in the home team's row.
+2. Increase pressing while keeping the other inputs unchanged, and click **Add to Tactics** again.
+3. Open **Tactics** at the bottom, tick both as tests, choose the seed and the number of matches, then run.
 4. Compare goals for and against, xG, shots and possession.
 5. Try another seed sequence or opponent setup, or swap home and away, to examine stability.
 
-With 100 matches per variant, the tool runs 100 reference matches and 100 edited matches: 200 in total. The saved reference contains the entire setup, so changing one thing at a time makes the comparison easier to interpret.
+With 100 matches per tactic, each tactic plays 100: 200 in total. Changing one thing at a time makes the comparison easier to interpret.
 
 ## Reading the numbers
 
@@ -182,17 +190,23 @@ With 100 matches per variant, the tool runs 100 reference matches and 100 edited
 
 For example, after increasing possession, check whether the side also creates more or better shooting opportunities.
 
-### Comparison with the saved tactic
+### Comparing tactics
 
-Click **Save current as reference A** at the top right of the tactics board, change the tactic, then tick **Run A/B comparison** in **Options**. The name of reference A is shown beside the button, and it can be removed there. The results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side.
+Tick two or more tactics to test in the tactic list and run. For two tactics the results page lists points and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A, in total, per team quality and per opponent. Everything else is under **More statistics**, your team and the opponent side by side. Three or more tactics are ranked by xG difference, with the 95% range of each difference and a table per opponent; more matches can be added for the ones you tick. In save match mode, **Also test the tactic as imported** in **Options** plays the tactic you loaded from the save on the same seeds.
 
-### Role, instruction and position labs
+### Testing one change at a time
 
-The **Lab** page in the left menu tests changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
+The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
 
 ### Find best tactic
 
-This mode searches for a better tactic among the changes you allow, then plays it against your own tactic on fresh matches. It reports the gain in xG with a 95% range. You can also start from several whole tactics. The result can be saved as an FMF file. The method is described in [Statistics](docs/STATISTICS.en.md).
+The first tab of the **Lab** page searches for a better tactic among the changes you allow, then plays it against your own tactic on fresh matches. It reports the measured gain in xG with a 95% range.
+
+1. **Which tactics**: the tactics ticked as tests in the tactic list, up to eight, or a tactic on the board when none is ticked.
+2. **What may change**: roles, positions, player instructions, team instructions and mentality, and which players. The two pitches show the team with and without the ball; click a player or drag a box around several. For positions, click the places where the selected players may play. ⇄ lets a player change places with a teammate.
+3. **Matches and start**: three search sizes. Several tactics are searched one after another. An optional final round then plays every original and new version against the same opponents. **Player quality** gives both teams standard players and shows their CA: underdog, evenly matched or favourite, one or several. With none ticked, the edited players on the board play. Every search can be played home and away.
+
+The running or latest experiment is one click away at the top of the page. The result can be saved as an FMF file. The method is described in [Statistics](docs/STATISTICS.en.md).
 
 ### Starting conditions
 
@@ -202,7 +216,7 @@ Both full squads start with condition and match sharpness at 100%, accumulated f
 
 Set tactical understanding, player buy-in and opposition information separately for each team on a 0–100 scale. The native engine calculates player ability contributions from each player's CA and suitability for both phase roles. The experiment is off by default. Career-save effectiveness values are not yet available.
 
-The opponent mix can be combined with experimental tactical execution. Each side retains its three manual scores, while the native engine computes ability contribution from the current roster CA and the two-phase roles of the tactic played. Execution matches use isolated processes and run more slowly than normal reused sessions. The mix changes tactics and retains the current opposing squad. Native-generated tactics remain incompatible with the mix.
+Opponents from the tactic list can be combined with experimental tactical execution. Each side retains its three manual scores, while the native engine computes ability contribution from the current roster CA and the two-phase roles of the tactic played. Execution matches use isolated processes and run more slowly than normal reused sessions. The opposing team changes its tactic and keeps its squad. Native-generated tactics cannot be combined with opponents from the list.
 
 ## Save and export
 

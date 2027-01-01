@@ -94,7 +94,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   assert.match(view.text,new RegExp('No proven improvement: keep your tactic\\. Measured difference '+figures+'\\.'));
   assert.doesNotMatch(view.html,/button primary/);assert.doesNotMatch(view.text,/beats yours|Save the new tactic|Changes in the new tactic|Search's estimate/);
   assert.match(view.html,/<details data-fold-key="best-tried"><summary>[^<]*<\/summary><div class="best-actions"><button type="button" class="button" data-best-save="j1">/);
-  assert.match(view.text,/The tactic that was tried\nExport the tactic that was tried\nChanges that were tried \(2\)/);
+  assert.match(view.text,/The tactic that was tried\nExport tried tactic\nChanges that were tried \(2\)/);
  }
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}});
  assert.match(view.text,/The new tactic beats yours by \+0\.35 xG difference per match \(95% range \+0\.05 to \+0\.65\), over 960 fresh matches\./);
@@ -130,10 +130,10 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Second proof · Check 1 of 4\nThe second proof is running and has no result yet\.\nThe first proof was unclear: measured difference \+0\.10 \(95% range -0\.20 to \+0\.40\), 480 matches each\. Only the second proof decides; the two are not combined\./);
  assert.doesNotMatch(view.html,/data-best-more/);
  // Until the second proof has decided, the tactic is one that was tried: no "new tactic", and nothing to stop and keep yet.
- assert.match(view.text,/Export the tactic that was tried\nChanges that were tried \(2\)/);
+ assert.match(view.text,/Export tried tactic\nChanges that were tried \(2\)/);
  assert.doesNotMatch(view.text,/Export this tactic|Changes in the new tactic|Stop and keep this result/);
  view=show('running',{stage:'again',round:6,rounds:6,best,history:[],proof:firstProof,again:proof(1,'unclear',.06,-.5,.6)});
- assert.match(view.text,/Second proof · Check 2 of 4\nProof in progress\. Measured difference so far \+0\.06[^]*Export the tactic that was tried\nStop and keep this result\nChanges that were tried \(2\)/);
+ assert.match(view.text,/Second proof · Check 2 of 4\nProof in progress\. Measured difference so far \+0\.06[^]*Export tried tactic\nStop and keep this result\nChanges that were tried \(2\)/);
  // Matches were just added: the old result stays, but the page does not call the analysis complete while it goes on.
  view=show('queued',{stage:'done',round:6,rounds:6,best,history:[],proof:firstProof,result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}});
  assert.match(view.text,/Find best tactic\nChecking the finished matches, then continuing\n/);assert.doesNotMatch(view.text,/Analysis complete/);assert.doesNotMatch(view.html,/data-best-more/);
@@ -176,15 +176,15 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.equal(context.jobProgress({completed:1200,total:5000,projected:5000,status:'running',tactical_screen:settings}),'1,200 / 5,000');
  console.log('Find best tactic report states and English text verified');
 })().catch(error=>{console.error(error);process.exit(1);});
-// Every lab dialog has the same six tabs, with the open one marked for sight and for assistive tools.
+// The Lab page has Find best tactic first and five labs for one change, with the open one marked for sight and for assistive tools.
 {
  const read=name=>fs.readFileSync(path.join(ui,name),'utf8'),source=read('tactical-analysis.js');
- const context=vm.createContext({tacticalLabNames:{role:'r',team:'t',player:'p',position:'o',best:'b'}});
- vm.runInContext(source.slice(source.indexOf('function labTabs'),source.indexOf('// change(kind)')),context);
+ const context=vm.createContext({});
+ vm.runInContext(source.slice(source.indexOf('const labTabNames'),source.indexOf('let labKind'))+source.slice(source.indexOf('function labTabs'),source.indexOf('// A lab')),context);
  const tabs=context.labTabs('attribute');
- assert.deepEqual([...tabs.matchAll(/data-lab-kind="(\w+)"/g)].map(match=>match[1]),['attribute','role','team','player','position','best']);
+ assert.deepEqual([...tabs.matchAll(/data-lab-kind="(\w+)"/g)].map(match=>match[1]),['best','role','position','player','team','attribute']);
  assert.equal((tabs.match(/aria-pressed="true"/g)||[]).length,1);
- for(const [file,call] of [['attribute-analysis.js',"labTabs('attribute')"],['best-tactic.js',"labTabs('best')"],['tactical-analysis.js','labTabs(initial)']]){
-  assert.ok(read(file).includes(call),file);assert.ok(/bindLabTabs\(dialog/.test(read(file)),file);
- }
+ // Every lab is drawn on the page, none in a window of its own.
+ for(const file of ['attribute-analysis.js','best-page.js','tactical-analysis.js'])assert.match(read(file),/labPane\('/,file);
+ assert.match(source,/kind==='attribute'\)openAttributeScreen\(\);else if\(kind==='best'\)openBestTactic\(\);else openTacticalLab\(kind\)/);
 }

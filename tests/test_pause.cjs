@@ -10,7 +10,7 @@ function page(jobs=[]){
   FM27I18n:{label:name=>name},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.total}`,
   api:async(url,data)=>{calls.push([url,data&&{...data}]);const reply=replies[url.split('?')[0]];if(reply instanceof Error)throw reply;return structuredClone(reply)}});
  vm.runInContext(`let view='tactics',activeJob=null,selectedJob={id:'other'},history=${JSON.stringify(jobs)},pollTimer,polledJob,loadingJob=null,loadingDuring=null;`
-  +part(app,'// The bottom bar shows','async function boot')+part(app,"$('#compare').onchange","$('#export').onclick"),Object.assign(c,{run(){}}));
+  +part(app,'// The bottom bar shows','async function boot')+part(app,"$('#run').onclick","$('#export').onclick"),Object.assign(c,{run(){}}));
  const bar=()=>({state:$('.runbar').dataset.state,label:$('#run-label').textContent,pause:!$('#pause').hidden&&$('#pause').style.visibility!=='hidden'?$('#pause').textContent:null,
   ready:!$('#pause').disabled,cancel:!$('#cancel').hidden,run:!$('#run').disabled});
  return {$,calls,toasts,replies,bar,run:code=>vm.runInContext(code,c)};

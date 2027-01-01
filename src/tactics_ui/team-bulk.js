@@ -47,7 +47,7 @@ function setTeamFamiliarity(sides){
 // Goalkeeper familiarity makes an outfield player far worse.
 function keeperFamiliarityStarters(scenarios){
  const found=new Set();
- // Opponents of a mix get automatic players when the run starts.
+ // Opponents from the tactic list get automatic players when the run starts.
  const mixed=scenarios[0].away_tactic_pool?.enabled;
  for(const scenario of scenarios)scenario.teams.slice(0,mixed?1:2).forEach(t=>{
   t.lineup.slice(1).forEach(i=>{if(t.players[i].attributes[0]>=10)found.add(t.players[i]);});
@@ -55,11 +55,11 @@ function keeperFamiliarityStarters(scenarios){
  return [...found];
 }
 function fixKeeperFamiliarity(){
- for(const p of keeperFamiliarityStarters([state,...(reference?[reference]:[])]))p.attributes[0]=1;
- save();if(reference)storeComparisonReference();
+ for(const p of keeperFamiliarityStarters([state]))p.attributes[0]=1;
+ save();
 }
 function confirmKeeperFamiliarity(){
- const count=keeperFamiliarityStarters([state,...($('#compare').checked&&reference?[reference]:[])]).length;
+ const count=keeperFamiliarityStarters([state]).length;
  if(saveMode==='save'||!count)return Promise.resolve(true);
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog');dialog.className='save-dialog keeper-familiarity-dialog';

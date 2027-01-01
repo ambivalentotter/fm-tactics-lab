@@ -9,7 +9,7 @@ const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2)
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
- +best.slice(best.indexOf('const bestKinds'),best.indexOf('function openBestTactic'))+source+';this.views=seriesViews;',c);
+ +best.slice(best.indexOf('const bestKinds'),best.indexOf('function bestChange'))+source+';this.views=seriesViews;',c);
 const plain=value=>JSON.parse(JSON.stringify(value));
 const shape=(...with_)=>({phases:with_.map(text=>text.split(' ').map(position=>({position})))});
 const four=shape('GK DR DCR DCL DL DMC MCR MCL AMR AML STC','GK DR DCR DCL DL DMC MCR MCL MR ML STC');

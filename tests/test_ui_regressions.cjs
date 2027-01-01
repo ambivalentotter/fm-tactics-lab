@@ -26,24 +26,40 @@ test('the active tactic uses the global list index and a manual choice survives 
  delete saveRoster.tactics[1].selected;
  assert.equal(c.storedTacticChoice(saveRoster,null),'');
 });
-test('a saved reference follows the experiment mode across restarts',async()=>{
- const legacy={teams:[{tactic_name:'Free tactic'}]};
- const saveReference={teams:[{tactic_name:'Imported plan',roster_source:{id:'save',club_uid:1}}]};
- const storage=new Map([['fm27-lab-reference-v1',JSON.stringify(legacy)],
-  ['fm27-career-original',JSON.stringify(saveReference.teams[0])]]);
- const c=context({saveMode:'save',saveLoaded:{save_id:'save',club_uid:1},state:legacy,
-  localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
-  restoreScenario:async value=>value,clone:structuredClone});
- vm.runInContext(fragment('app.js','function hasOldDuties','function save()'),c);c.restoreScenario=async value=>value;
- vm.runInContext(fragment('save-mode.js','function storeComparisonReference','function updateRunContext'),c);
- assert.equal((await c.restoreComparisonReference()).teams[0].tactic_name,'Imported plan');
- c.reference={teams:[{...saveReference.teams[0],tactic_name:'Custom A'}]};
- c.storeComparisonReference();
- assert.equal((await c.restoreComparisonReference()).teams[0].tactic_name,'Custom A');
- c.saveMode='free';
- assert.equal((await c.restoreComparisonReference()).teams[0].tactic_name,'Free tactic');
- c.saveMode='save';c.reference=null;c.storeComparisonReference();
- assert.equal(await c.restoreComparisonReference(),null);
+test('a stored reference A moves into the tactic list once, without a tick',async()=>{
+ const storage=new Map([['fm27-mode-reference-free',JSON.stringify({teams:[{tactic_name:'Old A',name:'Home'}]})],['fm27-lab-reference-v1',JSON.stringify({teams:[{tactic_name:'Older',name:'Home'}]})]]);
+ const rows=[];
+ const c=context({localStorage:{getItem:key=>storage.get(key)??null,removeItem:key=>storage.delete(key)},storedScenario:async key=>JSON.parse(storage.get(key)),
+  FM27I18n:{label:x=>x},tacticOfTeam:team=>({of:team.tactic_name}),storeTactics(){},
+  addTactic(name,tactic){const row={name,tactic,test:true};rows.push(row);return {row,added:true};}});
+ vm.runInContext(fragment('tactic-list.js','async function takeStoredReference','\n}')+'\n}',c);
+ await c.takeStoredReference();await c.takeStoredReference();
+ assert.deepEqual(JSON.parse(JSON.stringify(rows)),[{name:'Old A',tactic:{of:'Old A'},test:false}]);assert.equal(storage.size,0);
+});
+test('a kept set piece is compared in the place of the one tested, for its own situation only',()=>{
+ const c=context({side:0,spType:'corner',spVariant:1,esc:String,clone:structuredClone});
+ vm.runInContext(fragment('setpieces.js','let spKeptRoutine','function spKeptControl')+'globalThis.kept=()=>spKept();',c);
+ assert.equal(c.kept(),null);
+ vm.runInContext("spKeptRoutine={side:0,type:'corner',routine:{name:'Old'},compare:true}",c);
+ const scenario={teams:[{setpieces:{routines:{corner:[{name:'First'},{name:'New'}]}}}]};
+ const reference=c.spKeptScenario(scenario,c.kept());
+ assert.deepEqual(reference.teams[0].setpieces.routines.corner.map(row=>row.name),['First','Old']);
+ assert.equal(scenario.teams[0].setpieces.routines.corner[1].name,'New');
+ c.spType='throw';assert.equal(c.kept(),null);c.spType='corner';c.side=1;assert.equal(c.kept(),null);
+});
+test('the form of a lab is laid out in two steps, once, and Find best tactic keeps its own',()=>{
+ const element=mark=>({mark,className:'',children:[],matches:all=>all.includes(mark),append(...nodes){this.children=this.children.filter(node=>!nodes.includes(node));this.children.push(...nodes);}});
+ const form=element('form');form.classList={add(name){form.className=name;}};form.querySelector=()=>form.children.some(child=>child.className.includes('lab-step'))||null;
+ const parts=['[choice]','[data-lab-conditions]','[players]','.tactical-lab-toggles','.dialog-actions'].map(element);form.append(...parts);
+ const append=form.append;form.append=(...nodes)=>{form.children=[];append.apply(form,nodes);};
+ const c=context({document:{createElement:()=>element('section')}});
+ vm.runInContext(fragment('tactical-analysis.js','function labSteps','// change(kind)'),c);
+ const pane={querySelector:wanted=>{assert.equal(wanted,'form:not(.best-form)');return form;}};
+ c.labSteps(pane);c.labSteps(pane);
+ assert.equal(form.className,'lab-form');
+ assert.deepEqual(form.children.map(step=>[/<\/i>(.*)<\/h2>/.exec(step.innerHTML)[1],...step.children.map(part=>part.mark)]),
+  [['测试什么','[choice]','[players]'],['对手、场数与开始','[data-lab-conditions]','.tactical-lab-toggles','.dialog-actions']]);
+ c.labSteps({querySelector:()=>null});
 });
 test('result overview identifies both tactic snapshots and compares B with a compatible past experiment',()=>{
  const metrics=(rate,conceded)=>({n:100,wins:40,draws:20,losses:40,win_rate:rate,
@@ -59,8 +75,8 @@ test('result overview identifies both tactic snapshots and compares B with a com
  vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
  assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
  const html=c.experimentOverview(now);
- assert.match(html,/对照 A.*Same FMF/s);
- assert.match(html,/本次 B.*Same FMF/s);
+ assert.match(html,/战术 A.*Same FMF/s);
+ assert.match(html,/战术 B.*Same FMF/s);
  assert.match(html,/同名，战术设置有改动/);
  assert.match(html,/metric-delta up">\+3\.2 个百分点/);
  assert.match(html,/metric-delta up">-0\.20/);

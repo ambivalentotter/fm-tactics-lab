@@ -1,4 +1,4 @@
-// Lab dialogs keep their choices for the session: saved as the dialog closes, put back when it opens, cleared by Reset.
+// The labs keep their choices for the session: saved as a lab closes, put back when it opens, cleared by Reset.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('tactical-analysis.js');
@@ -9,7 +9,7 @@ function dialog(){
  const all=[menu('side','0',['0','1']),tick('both',true),menu('phase','0',['0','1','both']),field('discovery','8'),tick('kind',true,'role'),tick('kind',false,'team'),
   menu('slot','all',['all']),field('file','x',{type:'file'}),field('seed','7')];
  const d={all,closed:0,listeners:{},querySelectorAll:()=>all,querySelector:selector=>all.find(element=>selector==='[data-lab-'+element.attributes[1].name.slice(9)+']'),
-  close(){this.closed++},addEventListener(name,run){this.listeners[name]=run}};
+  close(){d.closed++},addEventListener(name,run){d.listeners[name]=run}};
  d.get=(name,key)=>all.find(element=>element.attributes[1].name==='data-lab-'+name&&(key===undefined||element.getAttribute()===key));
  return d;
 }
@@ -26,11 +26,11 @@ function open(career){
 // Nothing saved: opening changes nothing.
 let first=open();first.memory.restore();
 assert.equal(first.d.get('phase').value,'0');assert.equal(first.seen.conditions,null);
-// Choices are saved when the page closes the dialog, and when Esc does (the cancel event), once.
+// Choices are saved when the page closes the lab, once.
 first.d.get('side').value='1';first.d.get('both').checked=false;first.d.get('phase').value='both';first.d.get('discovery').value='20';first.d.get('kind','team').checked=true;first.d.get('seed').value='99';
-first.d.listeners.cancel();
+first.d.close();
 first.d.get('discovery').value='21';first.d.close();
-assert.equal(first.d.closed,1);
+assert.equal(first.d.closed,2);
 assert.equal(c.labChoices.lab.fields['discovery='],'20');
 assert.deepEqual(Object.keys(c.labChoices.lab.fields).sort(),['discovery=','kind=role','kind=team','phase=','slot=']);
 assert.deepEqual(JSON.parse(JSON.stringify(c.labChoices.shared)),{side:'1',both:false,conditions:{matchups:['even','favourite']}});
@@ -55,8 +55,8 @@ career=open('save/2');career.memory.restore();assert.deepEqual(career.seen.rows,
 // Reset forgets this dialog and the shared choices, closes without saving and opens again.
 let opened=0;second=open();second.d.get('discovery').value='50';second.memory.reset(()=>opened++);
 assert.deepEqual([opened,second.d.closed,'lab' in c.labChoices,'shared' in c.labChoices],[1,1,false,false]);
-// All three dialogs use it, each with a Reset button; the shared block can give and take its choices.
-for(const [file,key,prefix] of [['tactical-analysis.js','lab','lab'],['best-tactic.js','best','best'],['attribute-analysis.js','attribute','screen']]){
+// Both forms use it, each with a Reset button; the shared block can give and take its choices.
+for(const [file,key,prefix] of [['tactical-analysis.js','lab','lab'],['attribute-analysis.js','attribute','screen']]){
  const text=read(file);
  assert.ok(text.includes(`labMemory('${key}',dialog,'${prefix}'`),file);assert.ok(text.includes(`data-${prefix}-reset>重置</button>`),file);assert.ok(text.includes('memory.restore()'),file);
 }

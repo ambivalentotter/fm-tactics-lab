@@ -595,7 +595,7 @@ def create_save_job(data):
     if SAVE_LIBRARY.active: raise ValueError('请等待存档／对手解析完成')
     scenario=validate_scenario(data['scenario'])
     reference=validate_scenario(data['reference']) if data.get('reference') else None
-    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('对手战术组合仅支持自由推演，存档对战不可用')
+    if enabled_pool(scenario)or enabled_pool(reference):raise ValueError('战术列表中的对手仅支持自由推演，存档对战不可用')
     own=integer(data.get('club_uid'),0,0xffffffff,'己方球队')
     selected=data.get('opponents')
     if not isinstance(selected,list) or not 1<=len(selected)<=MAX_SAVE_OPPONENTS or len({v['key'] for v in selected})!=len(selected):
@@ -1071,6 +1071,10 @@ def comparison_plan(data, scenario):
     if type(home_away) is not bool or 'native_generation' in scenario:
         raise ValueError('请选择有效的主客场与复测方式')
     opponents = experiment_opponents(data, scenario, 0, home_away)
+    # As in an ordinary run, importance and execution count when they are set; otherwise they are the labs' own.
+    kept = {key: scenario[key] for key in ('match_importance', 'experimental_execution') if key in scenario}
+    if kept:
+        opponents = [(name, matchup, validate_scenario({**context, **kept})) for name, matchup, context in opponents]
     for _, _, context in opponents:
         for team in context['teams']:
             team.pop('squad', None)
@@ -2253,7 +2257,7 @@ class TacticsApi:
                 if path=='/api/run-episodes'and not event_details:raise ValueError('定位球片段需要事件明细；快速模式仅适用于整场比赛')
                 scenario=validate_scenario(data['scenario']);reference=validate_scenario(data['reference']) if data.get('reference')else None
                 if path=='/api/run-episodes'and(enabled_pool(scenario)or enabled_pool(reference)):
-                    raise ValueError('对手战术组合不支持定位球片段')
+                    raise ValueError('定位球片段不支持战术列表中的对手')
                 episode=None
                 if path=='/api/run-episodes':
                     if any('experimental_execution' in item for item in (scenario, reference) if item is not None):
@@ -2306,7 +2310,7 @@ class TacticsApi:
                 expanded={}
                 if pool:
                     if any('native_generation' in item for _,item in variants):
-                        raise ValueError('对手战术组合不能与电脑生成战术同时使用')
+                        raise ValueError('战术列表中的对手不能与电脑生成战术同时使用')
                     expanded={}
                     for group,item in groups:
                         for index in range(len(pool['entries'])):
@@ -2492,7 +2496,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'tactic-experiment.js', 'best-series.js', 'tactic-list.js', 'tactic-list.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
+        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):

@@ -266,6 +266,23 @@ class Experiment(HistoryCase):
         for home, away in turned:
             self.assertEqual(app.encode_scenario(planned.build(*home)), app.encode_scenario(planned.build(*away)))
 
+    def test_importance_and_execution_count_as_in_an_ordinary_run(self):
+        made, sent = entries(2), [{'understanding': 100, 'buy_in': 70, 'opposition': 70}, {'understanding': 30, 'buy_in': 60, 'opposition': 50}]
+
+        def plan(**more):
+            data = request(made, made)
+            data['scenario'].update(more)
+            _, details, *_ = app.prepare_tactical_screen(data, app.validate_scenario(data['scenario']))
+            return details.pop('_planned'), details
+
+        planned, details = plan(match_importance=8, experimental_execution=sent)
+        home, away = (planned.build(0, next(n for n, row in enumerate(details['contexts']) if row['reverse'] == turned)) for turned in (False, True))
+        self.assertEqual([home['match_importance'], away['match_importance']], [8, 8])
+        # The values stay with their team at both venues; unequal ones cannot be counted for both tactics.
+        self.assertEqual([home['experimental_execution'], away['experimental_execution']], [sent, sent[::-1]])
+        self.assertFalse(details['shared'])
+        self.assertTrue(plan(match_importance=8, experimental_execution=sent[:1] * 2)[1]['shared'])
+
     def test_a_comparison_from_start_to_more_matches_with_stops_and_restarts(self):
         made = entries(4)
         job = self.begin(tactics=made[:3], opponents=made[1:])

@@ -65,7 +65,7 @@ function eventDistribution(j){
   return ids.length<2?'':`<label>${label} ${select([{id:'',label:'全部'},...ids.map(id=>({id,label:names[id]}))],choice[name]||'',`data-distribution="${name}"`)}</label>`;
  };
  return `<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>球员与位置分布</summary><div class="card-body"><div class="distribution-menus">
-  ${menu('group','战术',{A:'对照 A',B:'本次 B'})}${menu('quality','球队实力',labMatchupNames)}${menu('venue','场地',{H:'主场',A:'客场'})}
+  ${menu('group','战术',{A:'战术 A',B:'战术 B'})}${menu('quality','球队实力',labMatchupNames)}${menu('venue','场地',{H:'主场',A:'客场'})}
   <label>显示 ${select([{id:'players',label:'按球员统计'},{id:'positions',label:'按位置统计'}],choice.by||'players','data-distribution="by"')}</label></div>
   <div data-distribution-body>${distributionBody(j)}</div></div></details>`;
 }
@@ -105,7 +105,7 @@ function saveEventLeaderboards(j){
   });
  }
  const content=entry.data
-  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],group==='A'?'对照 A':'本次 B')).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
+  ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],group==='A'?'战术 A':'战术 B')).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
   :entry.error?`<p>${esc(entry.error)} <button type="button" class="button small" data-retry-save-leaderboards>重试</button></p>`:'<p role="status">正在汇总进球和助攻…</p>';
  const scope=careerResultScope(j,true);
  return `<section class="card event-distribution save-leaderboards"><div class="card-head"><h3>整批球员进球与助攻${scope?' · '+scope:''}</h3></div><div class="card-body">${content}</div></section>`;
@@ -120,7 +120,7 @@ async function runSetpieceEpisode(){
  const button=$('#sp-test');try{
   if(!await confirmKeeperFamiliarity())return;
   const data={scenario:clone(state),side,type:spType,variant:spVariant,window_seconds:+$('#sp-window').value,...seedRequest(),workers:+$('#workers').value};
-  if($('#compare').checked){if(!reference)throw Error('请先保存对照战术');data.reference=clone(reference);}
+  const kept=spKept();if(kept?.compare)data.reference=spKeptScenario(data.scenario,kept);
   button.disabled=true;const j=await api('/api/run-episodes',data);activeJob=j.id;polledJob=null;selectedJob=null;view='results';await poll();
  }catch(e){toast(e.message);if(button)button.disabled=false;}
 }

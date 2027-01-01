@@ -8,18 +8,18 @@
  const bar=$('.runbar'),inputs=$('.run-inputs'),make=(tag,name)=>{const element=document.createElement(tag);element.className=name;return element;};
  const label=id=>$('#'+id).closest('label');
  const row=make('div','run-row'),main=make('div','run-main'),more=make('div','run-more'),actions=make('div','run-actions');
- main.append(label('count'),label('random-mode'),$('#random-manage'),label('quick-score-mode'),label('worker-mode'),label('workers'),label('worker-budget'));
- const compareHint=make('span','tiny muted');compareHint.textContent='先在战术板上保存对照 A';
+ main.append(label('count'),tacticsButton,label('quick-score-mode'),label('worker-mode'),label('workers'),label('worker-budget'));
  const groups=[
-  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),label('run-familiarity'),runSettings]],
+  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),label('run-familiarity'),label('compare'),runSettings]],
   ['种子',[label('seed-mode'),label('seed')]],
-  ['A/B 对照',[label('compare'),compareHint]],
   ['数据与记录',[label('experiment-name'),label('event-telemetry')]],
  ];
  groups.forEach(([name,controls],index)=>{
   const group=make('div','run-group'),title=make('span','run-group-name'),body=make('div','run-group-body');
   title.id='run-group-'+index;title.textContent=name;group.setAttribute('role','group');group.setAttribute('aria-labelledby',title.id);
   body.append(...controls);group.append(title,body);more.append(group);
+  // The labs have conditions of their own; the seeds are the bar's on every page.
+  if(name!=='种子')group.dataset.runOnly='';
  });
  conditionInputs.remove();
  more.id='run-more';
@@ -49,6 +49,7 @@
   const seed=$('#seed-mode').value==='random'?'随机种子':$('#seed').value!=='42'?`种子 ${$('#seed').value}`:'';
   const qualities=saveMode==='save'?[]:runQualities(),familiarity=$('#run-familiarity').value;
   const importance=$('#match-importance');
+  if(view==='lab')return [seed].filter(Boolean);
   return [
    qualities.length>2?'三种实力':qualities.map(id=>labMatchupNames[id]).join(' + '),
    saveMode!=='save'&&$('#run-venues').value?'主客场':'',
@@ -56,7 +57,7 @@
    !importance.disabled&&importance.value!=='13'?matchImportanceLabel():'',
    saveMode==='save'&&!careerTwoRounds?'单轮测试':'',
    seed,
-   $('#compare').checked?'A/B 对照':'',
+   careerCompares()?'同时测试导入时的战术':'',
    $('#experiment-name').value.trim()?'已命名':'',
    $('#event-telemetry').checked&&!$('#event-telemetry').disabled?'逐事件日志':'',
   ].filter(Boolean);
@@ -73,8 +74,8 @@
  const calmRender=render;
  render=function(){
   calmRender();
-  // A/B is offered once there is a tactic to compare with.
-  label('compare').hidden=!reference;compareHint.hidden=!!reference;
+  bar.dataset.view=view;
+  label('compare').hidden=saveMode!=='save';
   describe();
  };
 }

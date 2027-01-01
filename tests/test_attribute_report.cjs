@@ -30,7 +30,7 @@ const vm = require('node:vm');
  vm.createContext(context);
  const pool=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-pool.js'),'utf8');
  vm.runInContext(pool.slice(pool.indexOf('const labMatchupNames'),pool.indexOf('function labConditions(')),context);
- vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRandomPosition')),context);
+ vm.runInContext(pool.slice(pool.indexOf('const labOpponentName'),pool.indexOf('const updateRunbarHeight')),context);
  const results=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/experiment-results.js'),'utf8');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),context);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/tactics_ui/attribute-analysis.js'),'utf8'),context);

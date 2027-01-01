@@ -26,7 +26,7 @@ assert.equal(c.distributionRows(c.distributionVariants(twins),false).length,2);
 // One closed section with the totals; a selector only where there is a choice.
 const html=c.eventDistribution(job);
 assert.equal(html.match(/<table/g).length,1);assert.match(html,/^<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>/);
-assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.match(html,/场地/);assert.doesNotMatch(html,/对照 A/);
+assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.match(html,/场地/);assert.doesNotMatch(html,/战术 A/);
 assert.doesNotMatch(c.eventDistribution(twins),/球队实力|场地/);
 assert.equal(c.eventDistribution({id:'n',distributions:{}}),'');
 c.distributionChoice.set('x',{quality:'underdog',venue:'A'});
@@ -48,7 +48,7 @@ assert.match(overview({runs:runs('B',1,1,1).map((run,i)=>({...run,result:{score:
 assert.match(overview({runs:runs('B',.5)}),/还不能给出 95% 区间/);
 assert.doesNotMatch(overview({runs:[{variant:'B',seed:1,result:{score:[1,0]}}]}),/场均净 xG/);
 assert.doesNotMatch(overview({mode:'comparison',runs:[...runs('A',1,2),...runs('B',1,3)]}),/<small>场均净 xG/);
-assert.doesNotMatch(shown,/本次 B/);
+assert.doesNotMatch(shown,/战术 B/);
 
 // The state line keeps the count of failed matches, the error and the way to resume.
 const s=vm.createContext({resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:j=>j.completed+' / '+j.total,unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
@@ -60,17 +60,16 @@ assert.equal(state.match(/<strong>/g).length,1);
 // Every setting is in the bar, which is the same on every page; the page opens with both engine and data folder hidden.
 const calm=read('calm.js'),page=read('index.html'),app=read('app.js');
 for(const [,id] of page.slice(page.indexOf('class="run-inputs"')).split('id="run-progress"')[0].matchAll(/<(?:input|select|button)[^>]* id="([^"]+)"/g))assert.ok(calm.includes(`'${id}'`)||calm.includes(`'#${id}'`),id);
-for(const id of ['experiment-name','random-mode','random-manage','run-venues','run-familiarity','quick-score-mode','event-telemetry'])assert.ok(calm.includes(id),id);
+for(const id of ['experiment-name','run-venues','run-familiarity','quick-score-mode','event-telemetry'])assert.ok(calm.includes(id),id);
 assert.match(page,/id="engine-settings"[^>]* hidden/);
 // A match is marked only when its scorers or cards failed their check.
 vm.runInContext(app.match(/const unverifiedEvents=.*/)[0]+';globalThis.unverifiedEvents=unverifiedEvents',s);
 assert.deepEqual([{},{events:{scorers_verified_against_native_totals:true}},{events:{scorers_verified_against_native_totals:false}},{events:{cards_verified_against_native_totals:false}}].map(s.unverifiedEvents),[false,false,true,true]);
-// The reference is kept and taken off on the board; the bar only has the tick.
-assert.doesNotMatch(page,/save-reference/);
-const t=vm.createContext({esc:String,reference:null,comparisonTacticName:s=>s.teams[0].tactic_name});
-vm.runInContext(part(app,'function referenceControl','function render()'),t);
-assert.doesNotMatch(t.referenceControl(),/remove-reference/);
-t.reference={teams:[{tactic_name:'Old'}]};assert.match(t.referenceControl(),/save-reference.*Old.*remove-reference/);
+// One way to the tactics: the bar's button. No reference to save, no opponent mix beside it; its tick in Options is for save matches.
+const everything=fs.readdirSync(path.join(__dirname,'../src/tactics_ui')).filter(name=>/\.(js|html)$/.test(name)).map(read).join('\n');
+assert.doesNotMatch(everything,/save-reference|remove-reference|random-mode|random-manage|对手战术组合|保存当前为对照|A\/B 对照/);
+assert.match(calm,/main\.append\(label\('count'\),tacticsButton/);assert.match(calm,/label\('compare'\)\.hidden=saveMode!=='save'/);
+assert.match(page,/同时测试导入时的战术/);
 // A click on the other phase's board edits that phase, except on a player or at the end of a drag that began on one.
 const desktop=read('desktop.js'),board={dataset:{board:'1'}},target=slot=>({target:{closest:()=>slot||null}});
 const d=vm.createContext({board,$$:selector=>selector==='[data-board]'?[board]:[],render(){d.renders++;},renders:0});
@@ -82,6 +81,6 @@ board.onclick(target());assert.equal(d.renders,1);
 // The menu order, and every lab on the Lab page.
 assert.ok(page.indexOf('data-view="lab"')>0&&page.indexOf('data-view="lab"')<page.indexOf('data-view="results"'));
 const labs=read('tactical-analysis.js'),l=vm.createContext({teamSwitch:()=>''});
-vm.runInContext("var tacticalLabNames={role:'1',team:'2',player:'3',position:'4',best:'5'};"+part(labs,'const labAbout','const tacticalBindPrevious')+';globalThis.view=labView()',l);
-assert.equal(l.view.match(/data-lab-open/g).length,6);assert.doesNotMatch(l.view,/undefined/);
+vm.runInContext(part(labs,'const labTabNames','let labKind')+"let labKind='best';"+part(labs,'function labTabs','// A lab')+labs.match(/function labView\(\).*/)[0]+';globalThis.view=labView()',l);
+assert.equal(l.view.match(/data-lab-kind/g).length,6);assert.doesNotMatch(l.view,/undefined/);
 console.log('ok');

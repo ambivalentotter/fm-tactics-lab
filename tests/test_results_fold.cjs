@@ -65,15 +65,15 @@ const overview='<div class="metric-grid"><div class="card metric"></div><div cla
 const lab=(running=true)=>name('Lab')+conditions+batch+`<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>球队指令实验室</h3><div class="subtitle"></div></div></div><div class="card-body"></div></section>`
  +head+'<div class="notice"></div>'+matches+note;
 const pages={
- single:name('Single')+overview+conditions+batch+head+card('本次 B · 场均比赛数据','card-body','section','match-statistics')+matches+note,
- ab:name('AB with mix')+'<section class="card ab-report"><div class="card-head"><h3>A/B 对比</h3><strong class="ab-verdict">没有明确差别</strong></div><div class="table-scroll"></div></section>'
-  +`<details class="card ab-more" data-ab-details="more"><summary>更多统计</summary><div class="table-scroll"></div>${card('对手战术组合','table-scroll','div','pool-summary')}</details>`
+ single:name('Single')+overview+conditions+batch+head+card('战术 B · 场均比赛数据','card-body','section','match-statistics')+matches+note,
+ ab:name('AB with mix')+'<section class="card ab-report"><div class="card-head"><h3>两套战术对比</h3><strong class="ab-verdict">没有明确差别</strong></div><div class="table-scroll"></div></section>'
+  +`<details class="card ab-more" data-ab-details="more"><summary>更多统计</summary><div class="table-scroll"></div>${card('多套对手战术','table-scroll','div','pool-summary')}</details>`
   +`<details class="card ab-more" data-ab-details="history"><summary>B 的胜率与历史对照</summary>${overview}</details>`+conditions
   +'<details class="card save-mode-panel" data-fold-key="save-mode-panel"><summary>战术执行力实验</summary><div class="table-scroll"></div></details>'+batch+head+matches+note,
  'lab with a screen':lab(),'lab without a screen':lab(),'earlier version':lab(false),
  attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
  'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
-  +['对照 A','本次 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
+  +['战术 A','战术 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
  'save match':name('Save match')+overview+conditions+card('主客场表现','table-scroll','section')+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head+matches+note
   +card('整批球员进球与助攻','card-body','section','event-distribution save-leaderboards'),
 };
@@ -148,10 +148,10 @@ const entry={name:'Press',probability:.5};
 assert.deepEqual(Array.from(page.matchTactics(job,'B_0_H',entry),text),['New 被测','Press']);
 assert.deepEqual(Array.from(page.matchTactics(job,'B_0_A',entry),text),['Press','New 被测']);
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_A',entry),text),['Press','Old 被测']);
-assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','对手战术组合']);
+assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','多套对手战术']);
 const compared={tactical_screen:{compare:1,tactics:[{name:'One'},{name:'Two'}],contexts:[{reverse:0,opponent:'Rovers'},{reverse:1,opponent:'Rovers'}]}};
 assert.deepEqual(Array.from(page.matchTactics(compared,'M1-0'),text),['Two 被测','Rovers']);assert.deepEqual(Array.from(page.matchTactics(compared,'M0-1'),text),['Rovers','One 被测']);
-assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['本次 B 被测','—']);
+assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['战术 B 被测','—']);
 // Find best tactic: the tactic played against the opponent of its context, home side first.
 const bestJob={tactical_screen:{best:1,contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
 assert.deepEqual(Array.from(page.matchTactics(bestJob,'S0-1f'),text),['候选战术 被测','Rovers']);
@@ -167,7 +167,7 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'Cx001'),text),['Rovers','�
 assert.deepEqual(Array.from(page.matchTactics(labJob,'P00007'),text),['Rovers','3 项选项的组合 被测']);
 assert.deepEqual(['C001x000','Cx001','P00007'].map(label=>page.scenarioLabel(label,labJob)),['复测','复测','组合初筛']);
 // A screening match the job has not described yet is read as before.
-assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['本次 B 被测','—']);
+assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['战术 B 被测','—']);
 // An unnamed opponent is shown in the user's language; a real tactic name is kept as written.
 {
  const unnamed={tactical_screen:{best:1,contexts:[{opponent:'当前对手',reverse:0}]}};
@@ -179,13 +179,13 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['本次 B 
 const seed=vm.runInContext('currentSeed',page);
 assert.deepEqual([seed({...bestJob,current:{seed:5,variant:'T1-0'}}),seed({...labJob,current:{seed:6,variant:'Cx001'}}),seed(job)],[' · 当前种子 5 / 验证阶段',' · 当前种子 6 / 复测','']);
 // Other jobs are read as before, whatever their labels look like.
-assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['本次 B 被测','—']);
-assert.equal(page.scenarioLabel('A_0_A',job),'对照 A');
+assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['战术 B 被测','—']);
+assert.equal(page.scenarioLabel('A_0_A',job),'战术 A');
 assert.match(app,/<th>种子 \/ 方案<\/th><th>主队战术<\/th><th>客队战术<\/th><th>比分<\/th>/);
 // The panel: counts with separators, matches in play as one row each in a box of fixed height, the note folded away.
 const panelHtml=page.show(job);
 assert.match(text(panelHtml),/正在运行原生比赛 1,274 \/ 1,600 场/);
-assert.match(text(panelHtml),/进行中的比赛（2） # 种子 \/ 方案 主队战术 客队战术 1 3 · 对照 A · 重试 Old 被测 对手战术组合 2 7 · 本次 B 对手战术组合 New 被测/);
+assert.match(text(panelHtml),/进行中的比赛（2） # 种子 \/ 方案 主队战术 客队战术 1 3 · 战术 A · 重试 Old 被测 多套对手战术 2 7 · 战术 B 多套对手战术 New 被测/);
 assert.match(panelHtml,/batch-active-rows" style="height:243px"/);
 assert.doesNotMatch(panelHtml,/运行中：/);
 assert.equal(page.show({...job,active:[{variant:'B_0_H',seed:1}]}).match(/height:(\d+)px/)[1],'243');
