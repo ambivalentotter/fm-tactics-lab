@@ -47,7 +47,7 @@ class Points(unittest.TestCase):
         for found, known in zip(chances, (.00252, .00669, .01161, .01747)):  # worked out on a finer grid
             self.assertAlmostEqual(found, known, 4)
 
-    def test_usual_range(self):
+    def test_usual_reach(self):
         gap, low, high = points.of_pair(*({('one', 'home', 'even'): (500, [0.] * 3, points.LUCK)} for _ in range(2)))
         self.assertAlmostEqual(points.usual_reach(2 / 500), high, 3)
         self.assertLess(points.usual_reach(2 / 500, ('underdog',)), points.usual_reach(2 / 500))
