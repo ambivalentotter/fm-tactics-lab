@@ -3,9 +3,9 @@
 const compareViews=new Map();
 const compareCount=value=>Number(value).toLocaleString('en-US');
 const isTacticComparison=job=>job?.tactical_screen?.compare!=null;
-// What the user has chosen on a job's results: the reference, the sort, the open rows and the ticked tactics.
+// What the user has chosen on a job's results: the reference, the sort of both tables, the open rows and the ticked tactics.
 function compareView(job){
- if(!compareViews.has(job.id))compareViews.set(job.id,{reference:'',sort:null,open:new Set(),ticked:null});
+ if(!compareViews.has(job.id))compareViews.set(job.id,{reference:'',sort:null,gridSort:null,open:new Set(),ticked:null});
  return compareViews.get(job.id);
 }
 const compareFigures=(table,values)=>values&&Object.fromEntries(table.columns.map((name,index)=>[name,values[index]]));
@@ -42,9 +42,15 @@ function compareModel(job){
     unfolds:!!figures,lines:view.open.has(String(tactic))?compareLines(settings,table,tactic):null};
   })};
 }
-// Each tactic against each opponent; the colour follows the net xG.
-function compareGrid(job){
+// Each opponent against each tactic; the colour follows the net xG. It sorts like the table of tactics:
+// a row has the opponent's name and, by the number of each tactic, the value shown in its column.
+function compareGridModel(job){
  const settings=job.tactical_screen,table=job.tactical_report;
+ return {key:'compare-grid',sort:compareView(job).gridSort,open:new Set(),rows:settings.opponent_names.map((name,opponent)=>({name,opponent,
+  ...Object.fromEntries(table.tactics.map((_,tactic)=>[tactic,compareFigures(table,table.groups.opponents[tactic][opponent])?.net]))}))};
+}
+function compareGrid(job){
+ const settings=job.tactical_screen,table=job.tactical_report,model=compareGridModel(job),order=compareOrder(table);
  const cell=(tactic,opponent)=>{
   const figures=compareFigures(table,table.groups.opponents[tactic][opponent]);
   if(!figures)return '<td>—</td>';
@@ -52,8 +58,10 @@ function compareGrid(job){
   const mirror=settings.opponent_tactics[opponent]===tactic&&!figures.variance;
   return `<td style="background:rgba(${tone},${Math.min(.55,Math.abs(figures.net)*.4).toFixed(2)})" title="${mirror?'同一套战术':`95% 区间 ${abBounds(range)} · ${compareCount(figures.matches)} 场`}">${abSigned(figures.net)}</td>`;
  };
- return `<div class="table-scroll compare-grid"><table><thead><tr><th>战术</th>${settings.opponent_names.map((name,index)=>`<th title="${esc(name)}"><span>${compareOpponent(settings,index)}</span></th>`).join('')}</tr></thead>
- <tbody>${compareOrder(table).map(tactic=>`<tr><th scope="row">${compareName(settings,tactic)}</th>${settings.opponent_names.map((_,opponent)=>cell(tactic,opponent)).join('')}</tr>`).join('')}</tbody></table></div>`;
+ const header=(key,label)=>sortHeader(key,label,'',model.sort,'table-sort');
+ const name=tactic=>`<span class="compare-name" translate="no" title="${esc(settings.tactics[tactic].name)}">${esc(settings.tactics[tactic].name)}</span>`;
+ return `<div class="table-scroll compare-grid" data-tactic-table="${model.key}"><table><thead><tr>${header('name','对手')}${order.map(tactic=>header(String(tactic),name(tactic))).join('')}</tr></thead>
+ <tbody>${tacticTableSorted(model).map(({opponent})=>`<tr><th scope="row">${compareOpponent(settings,opponent)}</th>${order.map(tactic=>cell(tactic,opponent)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function compareVerdict(job){
  const settings=job.tactical_screen,table=job.tactical_report,separator=FM27I18n.language==='en'?', ':'、';
@@ -100,6 +108,7 @@ function compareRedraw(focus){
  const scrolled=$$('.compare-results .table-scroll').map(element=>element.scrollLeft);
  $('.compare-results').outerHTML=compareReport(selectedJob);
  compareBind();
+ FM27Fold.apply($('#workspace'));
  $$('.compare-results .table-scroll').forEach((element,index)=>{element.scrollLeft=scrolled[index]??0;});
  if(focus)$(focus)?.focus({preventScroll:true});
 }
@@ -108,6 +117,8 @@ function compareBind(){
  if(view!=='results'||!isTacticComparison(job)||!$('.compare-results [data-compare-reference]'))return;
  const shown=compareView(job),model=compareModel(job);
  tacticTableBind(model,focus=>{shown.sort=model.sort;compareRedraw(focus);});
+ const grid=compareGridModel(job);
+ tacticTableBind(grid,focus=>{shown.gridSort=grid.sort;compareRedraw(focus);});
  $('[data-compare-reference]').onchange=event=>{shown.reference=event.target.value;compareRedraw('[data-compare-reference]');};
  if($('[data-compare-export]'))$('[data-compare-export]').onclick=()=>downloadFile(`fm27-${job.id}.csv`,compareCsv(job),'text/csv');
  $$('[data-compare-tick]').forEach(box=>box.onchange=()=>{
