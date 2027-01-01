@@ -530,7 +530,9 @@ def cancel_waiting(job):
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
     return 'paused'if job.get('_cancel')=='pause'else'cancelled'
-IMPORT_LOCK=threading.RLock()
+import desktop_fmf_reader
+IMPORT_LOCK=desktop_fmf_reader.ImportLock()
+KEPT_READS=desktop_fmf_reader.KeptReads(RUNS.parent/'imports'/'read')
 import desktop_save_mode
 import desktop_test_rounds
 import sys
@@ -754,7 +756,7 @@ def export_fmf(data):
     payload=fm27_fmf.tactics_archive(plan.read_bytes(),title);path=directory/(title+'.fmf');path.write_bytes(payload)
     # Verify the archive and the original serialized plan through the same game
     # parser used by imports. A download is returned only after semantic parity.
-    imported=import_fmf({'side':side,'scenario':scenario,'file_base64':base64.b64encode(payload).decode()});actual=imported['scenario']['teams'][side]
+    imported=import_fmf({'side':side,'scenario':scenario,'file_base64':base64.b64encode(payload).decode()},fresh=True);actual=imported['scenario']['teams'][side]
     keys=['mentality','instructions','native_extra_team_bits','phases']
     differences=[key for key in keys if actual[key]!=team[key]]
     if differences:raise ValueError('导出后原版回读不一致：'+','.join(differences))
@@ -763,24 +765,38 @@ def export_fmf(data):
     return {'filename':title+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':report,
             **({'duty_correction':corrected} if corrected else {})}
 
-def import_fmf(data):
+def read_fmf(payload):
+    """What the game's own reader says about a tactic or set-piece file. Called with IMPORT_LOCK held or shared."""
+    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);source=directory/'input.fmf';source.write_bytes(payload);output=directory/'native_import.jsonl'
+    env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env['FM27_IMPORT_FMF']=str(source)
+    desktop_engine.require_available(ENGINE_COMPATIBILITY)
+    env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
+    env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
+    try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
+    try:rows=[json.loads(l)for l in output.read_text(encoding='utf8').splitlines()]
+    except (OSError,ValueError):raise ValueError('原版解析未生成完整记录，文件未导入')
+    first=lambda event:next((r for r in rows if r.get('event')==event),None)
+    found={key:first(event)for key,event in (('parsed','native_tactic_file_parsed'),('decoded','native_fmf_decoded'),('routine','native_setpiece_file_parsed'))}
+    accepted=found['routine'] or found['parsed']
+    if result.returncode or not found['decoded'] or not accepted or not accepted['accepted'] or accepted['stream_error']:
+        raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
+    return found
+
+def running_matches():
+    with LOCK:return any(j['status']in ('queued','running')for j in JOBS.values())
+
+def import_fmf(data,fresh=False):
+    """``fresh``: read the file with the game even if it has been read before."""
     side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario'])
     try:payload=base64.b64decode(data['file_base64'],validate=True)
     except (ValueError,TypeError):raise ValueError('FMF 文件编码无效')
     if not 26<=len(payload)<=4*1024*1024 or payload[:6]not in(bytes.fromhex('02016166652e'),bytes.fromhex('0201666d662e')):raise ValueError('不是受支持的 FMF 归档，或文件超过 4 MB')
-    directory=RUNS.parent/'imports'/secrets.token_hex(8);directory.mkdir(parents=True);source=directory/'input.fmf';source.write_bytes(payload);output=directory/'native_import.jsonl'
-    env={k:v for k,v in os.environ.items()if k not in['FM27_IMPORT_TAC','FM27_DESKTOP_STATS_AUDIT']};env['FM27_IMPORT_FMF']=str(source)
-    with IMPORT_LOCK:
-        desktop_engine.require_available(ENGINE_COMPATIBILITY)
-        env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
-        env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
-        try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
-        except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
-    try:rows=[json.loads(l)for l in output.read_text(encoding='utf8').splitlines()]
-    except (OSError,ValueError):raise ValueError('原版解析未生成完整记录，文件未导入')
-    parsed=next((r for r in rows if r.get('event')=='native_tactic_file_parsed'),None);decoded=next((r for r in rows if r.get('event')=='native_fmf_decoded'),None)
-    routine=next((r for r in rows if r.get('event')=='native_setpiece_file_parsed'),None)
-    if routine and not result.returncode and routine['accepted']and not routine['stream_error']:
+    with IMPORT_LOCK.shared(desktop_fmf_reader.BESIDE_MATCHES if running_matches() else desktop_fmf_reader.AT_ONCE):
+        engine=f"{ENGINE_DLL_SHA256}/{ENGINE_COMPATIBILITY.get('resource_fingerprint')}"
+        found=read_fmf(payload) if fresh else KEPT_READS.read(payload,engine,lambda:read_fmf(payload))
+    parsed,decoded,routine=found['parsed'],found['decoded'],found['routine']
+    if routine:
         target=data.get('setpiece_target')
         if not target:raise ValueError('这是定位球套路，请在定位球页面导入')
         kind=integer(target['type'],0,9,'定位球类型');variant=integer(target['variant'],0,2,'套路序号')
@@ -795,14 +811,19 @@ def import_fmf(data):
         if 'throw_in_variant_bytes' in routine:
             variants[variant]['throw_in_variant_bytes']=routine['throw_in_variant_bytes']
         scenario=validate_scenario(scenario);report={'setpiece_type':kind,'notice':'已通过原版解析器导入'+setpieces.TYPE_NAMES[kind]+'套路；包含任务、备用任务、分配顺序、发球策略和频率。','native_roundtrip_verified':True}
-        (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':scenario,'report':report}
-    if result.returncode or not parsed or not decoded or not parsed['accepted']or parsed['stream_error']:raise ValueError('本机游戏解析器未完整接受此战术，未改动当前配置')
+        return {'scenario':scenario,'report':report}
     team=scenario['teams'][side]
     SAVE_LIBRARY.apply_plan(team,parsed)
     team['tactic_name']=bytes.fromhex(decoded['name_utf8_hex']).decode('utf8')[:120]
     repaired={'scenario':validate_scenario(scenario),'changes':[]}
     report={'source_sha256':hashlib.sha256(payload).hexdigest(),'tactic_name':team['tactic_name'],'core_bytes_consumed':parsed['consumed'],'decoded_bytes':parsed['size'],'preserved_extra_native_bits':[i for i in range(128)if int(team['native_extra_team_bits'])>>i&1],'normalization':repaired['changes'],'retained_sections':['球员与属性','定位球套路','针对性指令','主罚与队长名单'],'notice':'已导入当前球队的双阶段阵型、角色、指令及心态。球员、定位球、针对性指令和主罚名单保留当前配置。'}
-    (directory/'import_report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return {'scenario':repaired['scenario'],'report':report}
+    return {'scenario':repaired['scenario'],'report':report}
+
+def read_tactic(data):
+    """A tactic file as an entry of the tactic list. The teams on the board are not involved."""
+    imported=import_fmf({'side':0,'scenario':DEFAULT,'file_base64':data['file_base64']})
+    return {'entry':fm27_tactic_pool.entry_from_team(imported['scenario']['teams'][0],data.get('name')),
+            'sha256':imported['report'].get('source_sha256')}
 
 def import_pool_fmf(data):
     scenario=validate_scenario(data['scenario'])
@@ -820,7 +841,7 @@ def export_setpiece(data):
     side=integer(data['side'],0,1,'球队');scenario=validate_scenario(data['scenario']);kind=integer(data['type'],0,9,'定位球类型');variant=integer(data['variant'],0,2,'套路序号');rows=scenario['teams'][side]['setpieces']['routines'][str(kind)]
     if variant>=len(rows):raise ValueError('套路不存在')
     routine=rows[variant];payload=fm27_fmf.setpiece_archive(kind,routine)
-    restored=import_fmf({'side':side,'scenario':scenario,'setpiece_target':{'type':kind,'variant':variant},'file_base64':base64.b64encode(payload).decode()})
+    restored=import_fmf({'side':side,'scenario':scenario,'setpiece_target':{'type':kind,'variant':variant},'file_base64':base64.b64encode(payload).decode()},fresh=True)
     actual=restored['scenario']['teams'][side]['setpieces']['routines'][str(kind)][variant]
     if actual!=routine:raise ValueError('定位球导出回读不一致，未下载')
     name=''.join(c for c in routine['name']if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'定位球'
@@ -2119,9 +2140,10 @@ class TacticsApi:
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
-            if path in ('/api/import-fmf','/api/pool/import-fmf','/api/export-fmf','/api/export-setpiece'):
+            if path in ('/api/import-fmf','/api/pool/import-fmf','/api/tactics/read','/api/export-fmf','/api/export-setpiece'):
                 desktop_engine.require_available(ENGINE_COMPATIBILITY)
             if path=='/api/import-fmf':return self.send(import_fmf(data))
+            if path=='/api/tactics/read':return self.send(read_tactic(data))
             if path=='/api/pool/import-fmf':return self.send(import_pool_fmf(data))
             if path=='/api/export-fmf':return self.send(export_fmf(data))
             if path=='/api/export-setpiece':return self.send(export_setpiece(data))
@@ -2356,7 +2378,7 @@ class TacticsApi:
 
 def request_size_limit(target):
     return 8000000 if urlparse(target).path in (
-        '/api/import-fmf', '/api/pool/import-fmf', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate') else 1500000
+        '/api/import-fmf', '/api/pool/import-fmf', '/api/tactics/read', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate') else 1500000
 
 
 class Handler(BaseHTTPRequestHandler):
