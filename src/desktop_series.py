@@ -8,6 +8,7 @@ of its own, as an ordinary comparison.
 import copy
 import json
 import secrets
+import threading
 
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
@@ -17,6 +18,7 @@ import fm27_tactic_pool
 MOST = 8
 FINAL = {2500: 500, 5000: 1000, 10000: 2000}  # matches per tactic in the final round, by search depth
 CHOICES = ('kinds', 'phases', 'slots', 'positions', 'experimental')  # what each tactic sets for itself
+AGAIN = 1  # seconds
 REQUEST = 'series.json'  # in the first search's folder: what the final round needs
 STOPPED = ('paused', 'cancelled', 'interrupted', 'error')
 
@@ -70,7 +72,8 @@ def start(app, data):
     key, jobs = secrets.token_hex(6), []
     try:
         for place, (name, request) in enumerate(requests):
-            jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False)))
+            jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False,
+                                                   **({'due': True} if final and not place else {}))))
             if not place:
                 from desktop_storage import write_text_atomic
                 write_text_atomic(jobs[0]['_dir'] / REQUEST, [json.dumps({**shared, 'tactics': listed}, ensure_ascii=False)])
@@ -174,8 +177,13 @@ def _final(app, searches, workers=None):
                 distinct.append(entry)
         series = dict(searches[0]['series'], place=searches[0]['series']['count'], tactic=desktop_locale.localize('最后一轮'), last=True)
         series.pop('problem', None)
-        return created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
+        series.pop('due', None)
+        made = created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
                              'workers': workers or request.get('workers')}, series)
+        with app.LOCK:
+            if searches[0]['series'].pop('due', None):
+                app.persist(searches[0])
+        return made
     finally:
         searches[0].pop('_final', None)
 
@@ -185,19 +193,44 @@ def settled(app, job):
     series = job.get('series')
     if not series or series['last'] or not series['final'] or job['status'] != 'complete':
         return
+    follow(app, series['id'])
+
+
+def follow(app, key):
+    """Start the final round of a series if every search is complete."""
+    def blocked():
+        # Reading a save or generating tactics refuses every start. Nothing tells when it ends, so look again.
+        if not (app.SAVE_LIBRARY.active or app.SAVE_LIBRARY.real_active):
+            return False
+        timer = threading.Timer(AGAIN, follow, (app, key))
+        timer.daemon = True
+        timer.start()
+        return True
+
     with app.LOCK:
-        searches, last = found(app, series['id'])
+        jobs = members(app, key)
+        searches = [job for job in jobs if not job['series']['last']]
         # Two searches may end at the same moment; one of them makes the final round.
-        if (last or len(searches) < series['count'] or any(other['status'] != 'complete' for other in searches)
-                or searches[0].get('_final')):
+        if (not searches or len(searches) < len(jobs) or len(searches) < searches[0]['series']['count']
+                or any(job['status'] != 'complete' for job in searches) or searches[0].get('_final') or blocked()):
             return
         searches[0]['_final'] = True
     try:
         _final(app, searches)
     except Exception as error:
         with app.LOCK:
-            searches[0]['series']['problem'] = str(error)
-            app.persist(searches[0])
+            if not blocked():
+                searches[0]['series']['problem'] = str(error)
+                app.persist(searches[0])
+
+
+def restored(app):
+    """After a start of the app: final rounds that it was closed before. 'due' is there until the round is made,
+    so one that the user deleted is not played again."""
+    with app.LOCK:
+        keys = [job['series']['id'] for job in app.JOBS.values() if (job.get('series') or {}).get('due') and 'problem' not in job['series']]
+    for key in keys:
+        follow(app, key)
 
 
 def row(job):

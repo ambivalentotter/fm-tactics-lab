@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import random
+import sys
 import threading
 import time
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from server_inputs import app, scenario
 import desktop_compare as compare
+import desktop_compare_mode as compare_mode
 import desktop_resume
 import desktop_tactical_analysis as tactical
 import fm27_tactic_pool
@@ -176,6 +178,39 @@ class Plan(unittest.TestCase):
         _, last = play(made, lambda *_: 0, runs)
         self.assertEqual([row['each'] for row in last['tactics']], [6, 4, 6])
         self.assertRaises(ValueError, compare.add, made, later, [0], 12)
+
+    def test_several_threads_can_ask_for_plans_at_once(self):
+        made, problems = [settings(tactics=n) for n in range(2, 12)], []
+        bases = [[str(n)] for n in range(12)]
+
+        class Planned:
+            def __init__(self, *args): pass
+            def build(self, *args): return {}
+
+        class App:
+            encode_scenario = staticmethod(lambda scenario: b'')
+
+        def work(first):
+            try:
+                for number in range(4000):
+                    asked = made[(number + first) % 10]
+                    if len(asked['tactics']) != compare.layout(asked).tactics:
+                        raise AssertionError('the plan of other settings')
+                    if not number % 8 and not compare_mode.shared(App, {**made[1], 'home_away': True, 'contexts': contexts}, bases[(number // 8 + first) % 12]):
+                        raise AssertionError('not shared')
+            except Exception as error:
+                problems.append(repr(error))
+        contexts = [{**row, 'base': row['entry']} for row in made[1]['contexts']]
+        interval = sys.getswitchinterval()
+        self.addCleanup(sys.setswitchinterval, interval)
+        sys.setswitchinterval(1e-6)
+        with patch.object(tactical, 'PlannedScenarios', Planned):
+            threads = [threading.Thread(target=work, args=(n * 3,)) for n in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(problems, [])
 
     def test_a_foreign_match_is_refused(self):
         made = settings()

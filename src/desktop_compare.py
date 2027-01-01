@@ -19,6 +19,7 @@ they would have played goes to the others, so the number of matches stays the sa
 import hashlib
 import json
 import math
+import threading
 
 import desktop_tactical_analysis as tactical_analysis
 
@@ -65,16 +66,17 @@ class Layout:
         return {cell: max(each[tactic] for tactic, _, _ in credits) for cell, credits in self.played.items()}
 
 
-_LAYOUTS = {}
+_LAYOUTS, _LOCK = {}, threading.Lock()
 
 
 def layout(settings):
-    kept = _LAYOUTS.get(id(settings))
-    if not kept or kept[0] is not settings:
-        while len(_LAYOUTS) >= 4:
-            del _LAYOUTS[next(iter(_LAYOUTS))]
-        kept = _LAYOUTS[id(settings)] = settings, Layout(settings)
-    return kept[1]
+    with _LOCK:
+        kept = _LAYOUTS.get(id(settings))
+        if not kept or kept[0] is not settings:
+            while len(_LAYOUTS) >= 4:
+                del _LAYOUTS[next(iter(_LAYOUTS))]
+            kept = _LAYOUTS[id(settings)] = settings, Layout(settings)
+        return kept[1]
 
 
 def label(settings, cell):

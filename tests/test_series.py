@@ -200,6 +200,50 @@ class Chain(SearchCase):
         self.check_final()
         self.assertIsNone(self.view()['problem'])
 
+    def last_made(self):
+        end = time.time() + 30
+        while len(self.jobs()) < 3:
+            self.assertLess(time.time(), end, self.view())
+            time.sleep(.01)
+
+    def test_the_final_round_waits_while_a_save_is_read_or_tactics_are_generated(self):
+        library, settled, improved = app.SAVE_LIBRARY, series.settled, series.improved
+        for busy, name in (('active', 'settled'), ('real_active', 'settled'), ('active', 'improved')):
+            # It begins before the round is prepared, or while it is.
+            def begins(*args, real=dict(settled=settled, improved=improved)[name]):
+                if args[1]['series']['place'] == 1:  # with the last search; generating earlier holds up the searches themselves
+                    setattr(library, busy, {'key': 'x'})
+                return real(*args)
+            with self.subTest(busy=busy, at=name), patch.object(library, 'active', None), patch.object(library, 'real_active', None), \
+                    patch.object(series, 'AGAIN', .05):
+                self.played.clear()
+                self.begin()
+                with patch.object(series, name, begins):
+                    self.work()
+                    time.sleep(.2)
+                self.assertEqual((self.view()['last'], self.view()['problem']), (None, None))
+                setattr(library, busy, None)
+                self.last_made()
+                self.work()
+                self.check_final()
+
+    def test_a_final_round_that_was_due_when_the_app_closed_follows_after_the_restart(self):
+        self.begin()
+        with patch.object(series, 'settled', lambda *_: None):
+            self.work()
+        self.assertIsNone(self.view()['last'])
+        self.start()
+        self.last_made()
+        self.work()
+        self.check_final()
+        # Deleted by the user, it does not come back.
+        self.post('/api/jobs/delete', {'id': self.jobs()[2]['id']})
+        with patch.object(series, 'follow') as follow:
+            self.start()
+            time.sleep(.3)
+        follow.assert_not_called()
+        self.assertIsNone(self.view()['last'])
+
     def test_what_cannot_be_started(self):
         made = entries(3)
         for more, words in ((dict(tactics=made[:1], choices=[{}]), '2–8'), (dict(final=None), '2–8'), (dict(budget=300), '2–8'),

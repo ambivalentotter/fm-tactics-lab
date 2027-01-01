@@ -2926,9 +2926,11 @@ def initialize_service():
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
     queued=POOL.saved();listed=sorted(folders,reverse=True);named={*queued['waiting'],*queued['paused']}
-    for folder in listed[:40]+[folder for folder in listed[40:] if folder.name.rsplit('_',1)[-1] in named]:
+    from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
+
+    def load(folder,whole=True):
+        """List one experiment. False if all its matches would have to be read for that and ``whole`` is not set."""
         try:
-            from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
             # The matches stay on disk until the experiment is opened.
             job=desktop_match_log.load(folder)
             if job:unpublished=(folder/desktop_match_log.PENDING).exists()
@@ -2937,19 +2939,26 @@ def initialize_service():
                 unpublished = pending.exists() and not publish_summary(folder)
                 job=read_history_index(folder) if not unpublished else None
                 if job is None:
+                    if not whole:return False
                     stamp=summary_stamp(folder) if not unpublished else None
                     job=read_summary(pending if unpublished else folder/'summary.json')
                     if stamp:write_history_files(folder,job,stamp);del job['runs']
                 job['_one_file']=True
             job['_dir']=folder
             job['output_dir']=str(folder)
-            if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
-            JOBS[job['id']]=job
-            if unpublished: persist(job)
-        except (ValueError,OSError,KeyError):continue
+            with LOCK:
+                if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
+                JOBS[job['id']]=job
+                if unpublished: persist(job)
+        except (ValueError,OSError,KeyError):pass
+        return True
+    # An experiment of an earlier version is read whole once. Many of them would hold up the first start, so older ones follow.
+    late=[folder for number,folder in enumerate(listed) if not load(folder,number<40 or folder.name.rsplit('_',1)[-1] in named)]
     POOL.restore(queued)
     with LOCK:unfinished=[job['_dir'] for job in JOBS.values() if job.get('pack_logs') and packing_allowed(job)]
     if unfinished:PACKING.finish_later(unfinished)
+    threading.Thread(target=desktop_series.restored,args=(sys.modules[__name__],),name='fm27-series',daemon=True).start()
+    if late:threading.Thread(target=lambda:[load(folder) for folder in late],name='fm27-history',daemon=True).start()
 
 
 def main():

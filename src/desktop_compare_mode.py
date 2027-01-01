@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import threading
 
 import desktop_compare as compare
 import desktop_legality as legality
@@ -41,7 +42,7 @@ def chosen(app, data, scenario):
     return found
 
 
-_SHARED = {}
+_SHARED, _LOCK = {}, threading.Lock()
 
 
 def shared(app, settings, bases):
@@ -55,7 +56,9 @@ def shared(app, settings, bases):
         return False
     key = hashlib.sha256(json.dumps([settings['tactics'], settings['opponent_tactics'], contexts, bases],
                                     sort_keys=True).encode('utf8')).hexdigest()
-    if key not in _SHARED:
+    with _LOCK:
+        found = _SHARED.get(key)
+    if found is None:
         planned = tactical_analysis.PlannedScenarios(app, {**settings, 'shared': False}, bases)
         order = list(homes)
 
@@ -65,10 +68,11 @@ def shared(app, settings, bases):
             return app.encode_scenario(planned.build(a, away)) == there
         # Each tactic once as the tested one and once as the opponent.
         found = all(same(a, b) for a, b in zip(order, order[1:] + order[:1]))
-        while len(_SHARED) >= 8:
-            del _SHARED[next(iter(_SHARED))]
-        _SHARED[key] = found
-    return _SHARED[key]
+        with _LOCK:
+            while len(_SHARED) >= 8:
+                del _SHARED[next(iter(_SHARED))]
+            _SHARED[key] = found
+    return found
 
 
 def plan(app, data, scenario, opponents, home_away):
