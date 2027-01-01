@@ -31,8 +31,7 @@ def neutralize(scenario):
                 cell['target_position']=0
     return scenario
 
-def ranking(metrics):
-    # Stable tie-breaking must not turn a tie into evidence of improvement.
-    return sorted((g for g,m in metrics.items() if m),
-                  key=lambda g:(-metrics[g]['win_rate'],-metrics[g]['points'],
-                                -(metrics[g]['goals_for']-metrics[g]['goals_against']),g))
+def ranking(metrics,gap):
+    """The groups, best first: by the estimated points gap of B over A, without it by net xG."""
+    net={g:m['xg']-m['xga'] for g,m in metrics.items() if m}
+    return sorted(net,key=(lambda g:(g=='B')!=(gap[0]>0)) if gap else lambda g:-net[g])

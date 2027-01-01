@@ -71,6 +71,7 @@ const columns=['matches','net','variance','freedom','xg','xga','gf','ga','points
 const last={id:'9',status:'complete',completed:3000,total:3000,tactics:['T1','T2','T1 · new'],table:{stage:'done',columns,leader:2,behind:[0],tactics:[figures(.1),figures(.2),figures(.3)],pairs:[[],[[.003,900]],[[.003,900],[.003,900]]]}};
 html=card({last,searches:[row('1',{result,changes:4}),row('2',{nothing:true})]});
 assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(text(html),/T1 · new 净 xG 最高。 未明显落后（1 套）： T2/);
+{const judged=structuredClone(last);judged.table.tactics.forEach((row,index)=>{row.estimate=[-.2,-.05,0][index];});const shown=card({last:judged,searches:[]});assert.match(text(shown),/T1 · new 估计积分最高。/);assert.match(text(shown),/估计积分，与对照之差/);}
 assert.ok(html.indexOf('data-tactic-table="series"')<html.indexOf('series-table'));assert.doesNotMatch(html,/data-table-open|data-compare-tick|data-series-resume/);
 assert.equal(c.tacticalReport({id:'x'}),'the report');
 console.log('Several searches verified');

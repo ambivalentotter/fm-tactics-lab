@@ -46,6 +46,7 @@ import desktop_attribute_analysis as attribute_analysis
 import desktop_sampling_plan as sampling_plan
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
+import desktop_points
 import desktop_role_duty as role_duty
 import desktop_position_guess as position_guess
 import desktop_tactical_analysis as tactical_analysis
@@ -101,6 +102,7 @@ phase_inputs.annotate(CATALOG)
 CATALOG['setpieces']=setpieces.CATALOG
 CATALOG['role_duties']=role_duty.DUTIES
 CATALOG['lost_role']=legality.LOST_ROLE
+CATALOG['points_range']=desktop_points.usual_ranges()
 CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
@@ -1157,7 +1159,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if len(slots)!=len(set(slots)):raise ValueError('首发位置重复')
     discovery_count=integer(data.get('exploration_count',16),4,100,'探索场数')
     if not 2<=len(seeds)-discovery_count<=200:raise ValueError('验证批次需要2–200个独立种子')
-    candidate_threshold=float(data.get('candidate_threshold',.02));strong_threshold=float(data.get('strong_threshold',.05))
+    candidate_threshold=float(data.get('candidate_threshold',.01));strong_threshold=float(data.get('strong_threshold',.03))
     if not math.isfinite(candidate_threshold)or not 0<=candidate_threshold<=1:raise ValueError('候选收益线须为0–1之间的数值')
     if not math.isfinite(strong_threshold)or not candidate_threshold<=strong_threshold<=1:raise ValueError('强候选收益线须不低于候选收益线且不超过1')
     candidate_limit=integer(data.get('candidate_limit',5),1,15,'候选属性数')
@@ -1193,7 +1195,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if not cases:raise ValueError('所选位置的测试属性均已达到20，请降低分析范围或选择其他球员')
     included_slots={case['slot'] for case in cases}
     slots=[slot for slot in slots if slot in included_slots]
-    details={'schema':2,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
+    details={'schema':2,'measure':sampling_plan.MEASURE,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
         'exploration_seeds':seeds[:discovery_count],'validation_seeds':seeds[discovery_count:],
         'attribute_scope':'broad'if broad else'roles',**lab_details(data,opponents),'home_away':home_away,
         'opponent_weighting':'equal','attribute_count':len({(case['slot'],case['attribute'])for case in cases}),
@@ -1341,7 +1343,7 @@ def tactical_screen_plan(data, scenario):
     validation = (finalists + 1) * contexts * confirmation
     if exploration + validation > MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
-    details = dict(kind=kind, side=side, home_away=home_away, validate_all=validate_all,
+    details = dict(kind=kind, side=side, home_away=home_away, measure=sampling_plan.MEASURE, validate_all=validate_all,
                    discovery_count=discovery, validation_count=confirmation, left_out=left_out)
     estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
                     contexts=contexts, left_out=left_out, place_roles=guesses)
@@ -1414,7 +1416,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     """Size a pooled screen and an early-stopping retest for the chosen target."""
     target = data.get('target')
     if type(target) not in (int, float) or target not in sampling_plan.TARGETS:
-        raise ValueError('目标净 xG 差异无效')
+        raise ValueError('目标估计积分差无效')
     confidence = data.get('confidence', sampling_plan.CONFIDENCE)
     if type(confidence) is not float or confidence not in sampling_plan.CONFIDENCES:
         raise ValueError('可信度无效')
@@ -1422,7 +1424,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     if direction not in ('improve', 'all') or interactions not in ('flag', 'size'):
         raise ValueError('抽样方案选项无效')
     options, forbidden = tactical_analysis.automatic_options(sys.modules[__name__], scenario, side, changes)
-    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, target=target,
+    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, measure=sampling_plan.MEASURE, target=target,
                    confidence=confidence, direction=direction, interactions=interactions, sd=sampling_plan.SD, options=options,
                    forbidden=forbidden, contexts=[None] * contexts)
     plan = sampling_plan.make_plan(details)
@@ -1754,6 +1756,28 @@ def episode_metrics(runs,side):
     valid=[r for r in runs if r.get('episode',{}).get('found')];n=len(valid)
     return {'generated':len(runs),'n':n,'unavailable':len(runs)-n,'goals_for':sum(r['result']['score'][side]for r in valid),'goals_against':sum(r['result']['score'][1-side]for r in valid),'goals_per_100':sum(r['result']['score'][side]for r in valid)*100/n if n else None,'conceded_per_100':sum(r['result']['score'][1-side]for r in valid)*100/n if n else None,'shots_per_100':sum(r['statistics']['teams'][side]['shots']for r in valid)*100/n if n else None,'xg_per_100':sum(r['statistics']['teams'][side]['xg']for r in valid)*100/n if n else None}
 
+def points_gaps(job,runs):
+    """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None.
+
+    By the filter of the results page (splitQuery): '' for all matches, 'venue=H', 'quality=even&venue=H' and so on.
+    """
+    pairs={}
+    for run in runs:
+        spec=job['schedule'][run['variant']];side=spec['tested_side'];goals=run['result']['score'];teams=run['statistics']['teams']
+        both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
+        if any(value is None for team in both for value in team):return {'':None}
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
+            goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
+    pairs={key:[(pair['A'],pair['B'])for pair in found.values()if len(pair)==2]for key,found in pairs.items()}
+    qualities,venues=({key[index] for key in pairs}for index in(1,0))
+    gaps={}
+    for quality in {None,*qualities}:
+        for venue in (None,*venues):
+            part={key:found for key,found in pairs.items() if quality in(None,key[1]) and venue in(None,key[0])}
+            name='&'.join(f'{kind}={value}'for kind,value in(('quality',quality),('venue',venue))if value)
+            gaps[name]=desktop_points.of_pairs(part)
+    return gaps
+
 # How often a running tactical experiment refreshes its results table.
 TABLE_REFRESH_SECONDS=120
 COMPARISON_REFRESH_SECONDS=10
@@ -1786,7 +1810,7 @@ def update_metrics(job,scenarios):
                     possession=sum(a['possession']for a,b in stats)/len(stats),shots=sum(a['shots']for a,b in stats)/len(stats),
                     pass_completion=sum(a['completed_passes']for a,b in stats)/max(1,sum(a['passes']for a,b in stats)))
             return value
-        groups=['A','B'] if job['mode']=='comparison' else ['B']
+        groups=['A','B'] if job['mode']=='comparison' else ['B'];gaps={'':None}
         job['metrics']={g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g]) for g in groups}
         if job.get('test_rounds'):
             by_round={}
@@ -1795,14 +1819,18 @@ def update_metrics(job,scenarios):
                 part=[r for r in job['runs'] if r['seed'] in seeds]
                 values={g:save_metrics([r for r in part if job['schedule'][r['variant']]['group']==g]) for g in groups}
                 expected=len(seeds)*len(job['schedule'])
+                gaps=points_gaps(job,part) if len(groups)==2 and part else gaps
                 by_round[str(stage['number'])]={'name':stage['name'],'metrics':values,'completed':len(part),
                     'total':expected,'complete':len(part)==expected,
-                    'ranking':desktop_test_rounds.ranking(values) if len(part)==expected else [],
+                    'ranking':desktop_test_rounds.ranking(values,gaps['']) if len(part)==expected else [],
                     'seed_first':stage['seeds'][0],'seed_last':stage['seeds'][-1]}
             job['round_results']=by_round
             # The primary summary is the independent second round once it starts.
             latest=by_round['2'] if by_round['2']['completed'] else by_round['1']
             job['metrics']=latest['metrics']
+
+        elif len(groups)==2:gaps=points_gaps(job,job['runs'])
+        job['points_gap'],job['points_gaps']=gaps[''],gaps
 
         if job.get('experiment_type')=='save_opponents':
             job['opponent_metrics']={key:{g:save_metrics([r for r in job['runs'] if job['schedule'][r['variant']]['group']==g and job['schedule'][r['variant']]['opponent_key']==key])for g in groups}for key in {v['opponent_key']for v in job['schedule'].values()}}

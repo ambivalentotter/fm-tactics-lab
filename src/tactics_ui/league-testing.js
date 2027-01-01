@@ -32,14 +32,7 @@ function clearCareerSelection(){
  saveRoster=null;saveLoaded=null;saveChosen.clear();saveOpponents=[];
  localStorage.removeItem('fm27-career-original');
 }
-function careerRoundLeader(r,g){
- const entries=Object.entries(r.metrics).filter(([,m])=>m);
- if(!r.complete||entries.length<2)return '';
- const best=r.metrics[r.ranking[0]];
- const equal=entries.filter(([,m])=>m.win_rate===best.win_rate&&m.points===best.points&&m.goals_for-m.goals_against===best.goals_for-best.goals_against);
- if(!equal.some(([key])=>key===g))return '';
- return equal.length>1?'并列':'本轮实测领先';
-}
+const careerRoundLeader=(round,group)=>round.ranking.length>1&&round.ranking[0]===group?'本轮实测领先':'';
 function careerRoundResults(j){
  if(!j.test_rounds?.length)return '';
  const rows=Object.values(j.round_results||{}).flatMap(r=>Object.entries(r.metrics).map(([g,m])=>

@@ -154,7 +154,7 @@ class AutomaticFiguresTests(unittest.TestCase):
 
 class ServerTests(HistoryCase):
     REQUEST = dict(kind='role', side=0, home_away=True, opponents='current', phases=[0], slots=[9], groups=[], plan='manual',
-                   target=.3, confidence=.9, direction='improve', interactions='flag', exploration_count=4, validation_count=2,
+                   target=.16, confidence=.9, direction='improve', interactions='flag', exploration_count=4, validation_count=2,
                    validate_all=False, seed_mode='fixed', first_seed=42, workers=1)
 
     def begin(self, status=202, **changes):

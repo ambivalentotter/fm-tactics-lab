@@ -45,13 +45,15 @@ The rows by opponent strength, venue and league describe the matches played. The
 
 ## Labs: manual match counts
 
-Every option is played against the unchanged tactic on the same seeds. The two best options of each setting, ranked by points and then xG, are played again on new seeds, or all of them if that is chosen.
+Every option is played against the unchanged tactic on the same seeds. The two best options of each setting, ranked by estimated points, are played again on new seeds, or all of them if that is chosen.
 
-**Chance from luck** is a two-sided paired t-test on the xG change, with one value per seed, averaged over the contexts. The smaller figure is the Benjamini-Hochberg adjusted value over all options of that stage [1].
+**Chance from luck** is a two-sided paired t-test on the change in estimated points, with one value per seed, averaged over the contexts. The smaller figure is the Benjamini-Hochberg adjusted value over all options of that stage [1].
 
 ## Labs: automatic plan
 
-The user chooses the target effect (0.05 to 0.60 xG), the confidence `1 − α` (80, 90, 95 or 99%), improvements only or both directions, and whether interactions are flagged at no extra cost or the first stage is sized to find them.
+Every match counts by its estimated points: the points a match with such chances brings on average, the figure of one match with the least luck. Against stronger opponents it is multiplied by 0.75, against weaker ones by 0.85. The xG difference is shown beside the result and decides nothing. Experiments made before keep the xG difference.
+
+The user chooses the target effect (0.03 to 0.32 estimated points per match), the confidence `1 − α` (80, 90, 95 or 99%), improvements only or both directions, and whether interactions are flagged at no extra cost or the first stage is sized to find them.
 
 **What the confidence means.** Of the options reported as real, on average at most `α` are false (false discovery rate). An option with an effect of the target size is confirmed with a probability of about `1 − α`.
 
@@ -89,18 +91,18 @@ A check only uses matches assigned to it in advance, so an interrupted experimen
 
 - **Between checks:** the estimate from all matches so far, once every tactic compared has 30. It is not used for decisions.
 - **After a claim has stopped:** the estimate is corrected for the optimism of early stopping, and the 95% range follows the stagewise ordering of outcomes [5].
-- **Spread:** the plan starts from an SD of 1.3 xG per match. The run then uses its own.
+- **Spread:** the plan starts from an SD of 0.7 estimated points per match. The run then uses its own.
 
 ### 5. Size
 
-Six settings with two options each, two contexts, a target of 0.2 xG, improvements only, as calculated by `make_plan`:
+Six settings with two options each, two contexts, a target of 0.11 estimated points per match, improvements only, as calculated by `make_plan`:
 
 | Confidence | Expected total | One option at a time |
 | --- | ---: | ---: |
-| 80% | 3,676 | 17,885 |
-| 90% | 5,116 | 27,397 |
-| 95% | 6,485 | 37,204 |
-| 99% | 9,569 | 60,687 |
+| 80% | 3,524 | 17,142 |
+| 90% | 4,940 | 26,260 |
+| 95% | 6,257 | 35,659 |
+| 99% | 9,157 | 58,167 |
 
 "One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping.
 
@@ -108,6 +110,7 @@ Six settings with two options each, two contexts, a target of 0.2 xG, improvemen
 
 - Results are averages over the chosen opponents, venues and team qualities.
 - The screen measures an option while other settings vary, the retest measures it on the original tactic. If interactions make the two differ, a useful option can fail the screen.
+- Some tactics win a little more or fewer points than their chances say. The range does not contain this error, which is about 0.04 points per match for the gap between two tactics.
 - "Unproven" does not mean "no effect".
 - The confidence covers one experiment, not several in a row.
 - Interactions of three or more options are not modelled.
