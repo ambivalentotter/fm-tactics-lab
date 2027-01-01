@@ -212,7 +212,8 @@ const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.transla
 // An opponent unfolds to its result at each team quality, when more than one was played.
 function abOpponentTable(job,matches){
  const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
- return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
+ const shown=typeof resultFilters==='object'?abOpponents(matches).filter(row=>resultOpponentShown(row.name)):abOpponents(matches);
+ return abBreakdown(matches,shown,'对手战术',abOpponentName,true,lines);
 }
 // The same for a run of one tactic: its result against each quality.
 function qualityReport(job){
@@ -345,7 +346,8 @@ function experimentOverview(job){
 
 function openExperimentPicker(baseline){
  const id=selectedJob.id;
- const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
+ const jobs=(baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history)
+  .filter(job=>typeof resultExperimentShown!=='function'||resultExperimentShown(job));
  const choice=historyBaselines.get(id);
  const dialog=document.createElement('dialog');
  dialog.className='experiment-picker';
