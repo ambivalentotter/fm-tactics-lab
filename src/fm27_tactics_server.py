@@ -2222,6 +2222,11 @@ def read_inputs(job,waited=False):
     return inputs,{key:value for key,value in draft.items()if key not in before or before[key]is not value}
 
 
+def resuming(job,done=None,total=None):
+    """How far the experiment is with continuing, for the page: reading it, checking its finished matches, or neither."""
+    with LOCK:job['resuming']=None if done is None else {'done':done,'total':total}
+
+
 def resume_job(job,workers,read=None):
     """Needs LOCK. ``read``: what read_inputs returned for it just before."""
     if read and JOBS.get(job['id'])is not job:raise ValueError('任务不存在')
@@ -2230,7 +2235,7 @@ def resume_job(job,workers,read=None):
         (scenarios,seeds,planned),added=read;job.update(added)
     else:scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
-    job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
+    job.update(status='queued',workers=workers,resuming=None,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
     persist(job);POOL.submit(resume_checked,job,scenarios,seeds,planned)
 
 
@@ -2240,7 +2245,7 @@ def resume_checked(job,scenarios,seeds,planned):
     job['pausable']=True
     try:
         def progress(done,total):
-            with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}'
+            with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}';resuming(job,done,total)
         # The line-ups of a season follow from its earlier matches, so it is worked out again first.
         checked=not job.get('season') or planned.restore(job,progress)
         if checked:checked=check_finished_runs(job,dict(scenarios),planned,progress)
@@ -2248,6 +2253,7 @@ def resume_checked(job,scenarios,seeds,planned):
         with LOCK:
             job.update(status='error',error=str(error),stage=None);released(job);persist(job)
         return
+    finally:resuming(job)
     if checked is False:
         with LOCK:
             job.update(status=stopped_status(job),stage=None);as_before_more(job);released(job);persist(job)
@@ -2883,14 +2889,22 @@ class TacticsApi:
                 workers=experiment_workers(data)
                 job=JOBS.get(data['id'])
                 if not job:raise ValueError('任务不存在')
-                load_runs(job)
                 with LOCK:
-                    desktop_engine.require_available(ENGINE_COMPATIBILITY)
                     if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
-                read=read_inputs(job)
-                with LOCK:
-                    resume_job(job,desktop_queue.own_workers(job,workers),read)
-                    if POOL.entry(job):POOL.move(job,0)
+                    resuming(job,0)
+                try:
+                    load_runs(job)
+                    with LOCK:
+                        desktop_engine.require_available(ENGINE_COMPATIBILITY)
+                        if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+                    read=read_inputs(job)
+                    with LOCK:
+                        resume_job(job,desktop_queue.own_workers(job,workers),read)
+                        if POOL.entry(job):POOL.move(job,0)
+                finally:
+                    with LOCK:
+                        # Its turn may have come already.
+                        if (job.get('resuming') or {}).get('total') is None:resuming(job)
                 return self.send({'id':job['id']},202)
             if path=='/api/queue/move':
                 with LOCK:POOL.move(JOBS.get(data.get('id')),integer(data.get('place'),0,100000,'队列位置'))
@@ -3034,7 +3048,7 @@ def initialize_service():
                     if stamp:write_history_files(folder,job,stamp);del job['runs']
                 job['_one_file']=True
             job['_dir']=folder
-            job['output_dir']=str(folder)
+            job['output_dir']=str(folder);job.pop('resuming',None)
             with LOCK:
                 unended=job.get('status')in ('queued','running')
                 if unended:POOL.interrupted(job,queued)

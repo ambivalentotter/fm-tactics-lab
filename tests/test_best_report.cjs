@@ -7,7 +7,7 @@ const ui = path.join(__dirname, '../src/tactics_ui');
 const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
 (async()=>{
  const context={window:{},navigator:{language:'en'},document:{addEventListener(){},documentElement:{nodeType:1,childNodes:[],matches:()=>false,hasAttribute:()=>false}},
-  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},
+  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},resumeNote:j=>j.resuming?'正在继续：正在读取已完成的比赛':'',
   esc:s=>String(s),desktopPositionNames:{AMC:'前腰',MC:'中场'},labMatchupNames:{},labConditionsSummary:()=>'',selectedJob:null};
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
