@@ -122,3 +122,19 @@ class SaveBindingTests(unittest.TestCase):
         preferred = [None, 1, *range(2, 11)]
         result = plans.roster(self.lib, 'new-save', 680, team, preferred)
         self.assertEqual([p['source_uid'] for p in result['players'][:11]], [11, *range(1, 11)])
+
+    def test_saved_substitute_who_fills_an_empty_start_leaves_the_bench(self):
+        people = [dict(unique_id=i, club_uid=680, team_slot=0, name=f'Player {i}',
+                       positions={'stc':20}, ability={'current':200 if i==13 else 100}) for i in range(1, 14)]
+        (self.folder / 'rosters/680.json').write_text(json.dumps(people), encoding='utf8')
+        dataset = self.folder / 'dataset.json'
+        data = json.loads(dataset.read_text('utf8'))
+        # Nobody is known for the last start; 12 and 13 are the saved substitutes, as the page sends them.
+        data['selections'] = [dict(club_uid=680, team_slot=0, slot=i, substitute=i >= 11,
+                                   source_uid=None if i == 10 else i + 1) for i in range(13)]
+        dataset.write_text(json.dumps(data), encoding='utf8')
+        self.lib.app.DEFAULT = {'teams':[self.team(None)]}
+        self.lib.select_squad = lambda *a, **kw: saves.SaveLibrary.select_squad(self.lib, *a, **kw)
+        scenario = {'teams':[self.team(None),self.team(None)]}
+        team = saves.SaveLibrary.load_team(self.lib, 'save', 680, 0, None, 0, scenario, [12, 13])['scenario']['teams'][0]
+        self.assertEqual([p['source_uid'] for p in team['players'][:team['roster_size']]], [*range(1, 11), 13, 12])
