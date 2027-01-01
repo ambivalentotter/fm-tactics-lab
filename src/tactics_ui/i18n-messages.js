@@ -660,6 +660,8 @@ window.FM27EnglishMessages = {
  "该定位球不使用此角色类别": "This set piece does not use that role category",
  "该定位球角色不能使用所选任务": "This set-piece role cannot use the selected task",
  "{}需要分配{}项任务；先移除旧任务再添加新任务": "{} needs {} tasks. Remove an old task before adding a new one",
+ "请输入 4–100 的整数": "Enter a whole number from 4 to 100",
+ "请输入 2–200 的整数": "Enter a whole number from 2 to 200",
  "{}必须为 {}–{} 的整数": "{} must be a whole number from {} to {}",
  "{}必须为布尔值": "{} must be true or false",
  "{}须为1–{}个可读字符": "{} must be 1–{} readable characters",
