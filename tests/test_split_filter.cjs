@@ -1,5 +1,5 @@
-// Results split by team quality and by home and away: the switch above the grid of several tactics, the table of two,
-// and the filter above the tables of both.
+// Results split by team quality and by home and away: the tables of several tactics and of two, and the filter above
+// the tables of both.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {Element}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
@@ -35,27 +35,38 @@ const figures=(net,matches)=>[matches,net,.01,30,1.5+net,1.5,2,1,1.4];
 const tables=(matches,shift=0)=>({columns,matches,leader:0,tactics:[.3,.1].map(net=>({figures:figures(net+shift*(net<.2),matches)})),pairs:[[],[[.02,50]]],critical:[null,2.4],
  groups:{opponents:[[.5,.1],[.2,0]].map(row=>row.map(net=>figures(net,matches/2))),matchups:[[-.3,.3,.9],[-.1,.1,.3]].map(row=>row.map(net=>figures(net,matches/3))),
   venues:[[.6,0],[0,.2]].map(row=>row.map(net=>figures(net,matches/2)))}});
-const job=(id,matches=240,status='complete',more={})=>({id,status,tactical_screen:{compare:1,tactics:[{name:'Press'},{name:'Wall'}],opponent_names:['Diamond','Anchor'],opponent_tactics:[null,0],shared:false,drop:false,plan:{each:20},
+const job=(id,matches=240,status='complete',more={})=>({id,status,tactical_screen:{compare:1,tactics:[{name:'Press'},{name:'Wall'}],opponent_names:['Diamond','Anchor'],opponent_tactics:[null,0],shared:false,drop:false,plan:{each:20},matchups:qualities.map((id,index)=>({id,tested_ca:119+index*10,opponent_ca:138})),
   contexts:[0,1].flatMap(entry=>qualities.flatMap(matchup=>[0,1].map(reverse=>({entry,matchup,reverse})))),...more},
  tactical_report:{...tables(matches),stage:status==='complete'?'done':'play',round:1,rounds:1,dropped:[null,null],behind:[1]}});
 const show=next=>{c.selectedJob=next;workspace.innerHTML=c.tacticalReport(next);c.bind();};
-const grid=()=>body(c.$('.compare-grid')),by=id=>c.$(`[data-compare-by="${id}"]`),ranking=()=>body(c.$('.tactic-table')),menu=name=>c.$(`.compare-results [data-split="${name}"]`);
+const grid=()=>body(c.$('.compare-grid')),split=id=>c.$(`[data-tactic-table="compare-${id}"]`),heads=id=>split(id).querySelector('thead').querySelectorAll('tr').map(cells=>text(cells).map(cell=>cell.replace('↕','').trim())),ranking=()=>body(c.$('.tactic-table')),menu=name=>c.$(`.compare-results [data-split="${name}"]`);
 const choose=(name,value)=>{const control=menu(name);control.focus();control.value=value;control.onchange({target:control});};
 
 show(job('one'));
-assert.deepEqual(c.$('.compare-by').querySelectorAll('button').map(button=>[button.text,button.getAttribute('aria-pressed')]),[['按对手','true'],['按球队实力','false'],['主客场','false']]);
+// Under the ranking a table for each split, and last the one of the opponents.
+const order=()=>c.$$('.compare-results [data-tactic-table]').map(box=>box.getAttribute('data-tactic-table')).slice(1),five=['场数','实得积分','净 xG','xG','对手 xG'];
+const row=id=>body(split(id)).map(cells=>cells.map(cell=>cell.trim()));
+assert.deepEqual(order(),['compare-matchups','compare-venues','compare-grid']);assert.deepEqual(c.$$('.compare-results h4').map(title=>title.text),['球队实力','主客场','各对手净 xG']);
 assert.deepEqual(grid(),[['Diamond','+0.50','+0.20'],['Anchor','+0.10','0.00']]);
-by('matchups').click();assert.equal(focused.at(-1),by('matchups'));
-assert.deepEqual(grid(),[['劣势','-0.30','-0.10'],['势均力敌','+0.30','+0.10'],['优势','+0.90','+0.30']]);
-assert.match(c.$('.compare-grid').querySelector('thead').text,/^球队实力/);
-// The rows sort like those of the opponents, and keep the order through a refresh.
-const sort=index=>c.$('.compare-grid').querySelector('thead').querySelectorAll('button')[index].click();
-sort(1);assert.deepEqual(grid().map(row=>row[0]),['优势','势均力敌','劣势']);
-show(job('one',250));assert.deepEqual(grid().map(row=>row[0]),['优势','势均力敌','劣势']);sort(1);sort(1);
-by('venues').click();assert.deepEqual(grid(),[['在主场','+0.60','0.00'],['在客场','0.00','+0.20']]);
-// Nothing to split by: no switch and no filter, and the heading says what the table is.
+assert.deepEqual(heads('matchups'),[['战术','劣势 CA 119 对 138','势均力敌 CA 129 对 138','优势 CA 139 对 138'],[...five,...five,...five]]);
+assert.deepEqual(heads('venues'),[['战术','在主场','在客场'],[...five,...five]]);
+assert.deepEqual(row('matchups'),[['Press','80','1.40','-0.30','1.20','1.50','80','1.40','+0.30','1.80','1.50','80','1.40','+0.90','2.40','1.50'],
+ ['Wall','80','1.40','-0.10','1.40','1.50','80','1.40','+0.10','1.60','1.50','80','1.40','+0.30','1.80','1.50']]);
+assert.deepEqual(row('venues'),[['Press','120','1.40','+0.60','2.10','1.50','120','1.40','0.00','1.50','1.50'],['Wall','120','1.40','0.00','1.50','1.50','120','1.40','+0.20','1.70','1.50']]);
+// The best of each column is marked, never the matches; xG against is best when least. Equal values are no best.
+const marked=id=>split(id).querySelector('tbody').querySelectorAll('tr').map(cells=>cells.children.flatMap((cell,index)=>/compare-best/.test(cell.getAttribute('class')??'')?[index]:[]));
+assert.deepEqual(marked('venues'),[[3,4],[8,9]]);
+const tight=job('tight');tight.tactical_report.groups.venues[1][0][5]=1.2;show(tight);assert.deepEqual(marked('venues'),[[3,4],[5,8,9]]);show(job('one'));
+// Each table sorts by itself and keeps its order through a refresh; a third click is the order of the ranking again.
+const sort=(id,index)=>split(id).querySelector('thead').querySelectorAll('button')[index].click(),names=id=>row(id).map(cells=>cells[0]);
+sort('matchups',3);assert.deepEqual([names('matchups'),names('venues')],[['Wall','Press'],['Press','Wall']]);
+show(job('one',250));assert.deepEqual(names('matchups'),['Wall','Press']);sort('matchups',3);assert.deepEqual(names('matchups'),['Press','Wall']);sort('matchups',3);assert.deepEqual(names('matchups'),['Press','Wall']);
+sort('venues',8);assert.deepEqual([names('matchups'),names('venues')],[['Press','Wall'],['Wall','Press']]);
+// A tactic without matches there has dashes.
+const gap=job('gap');gap.tactical_report.groups.venues[0][0]=null;show(gap);assert.deepEqual(row('venues')[0].slice(0,6),['Press','—','—','—','—','—']);
+// Nothing to split by: neither table and no filter.
 show(job('plain',40,'complete',{contexts:[0,1].map(entry=>({entry,matchup:'even',reverse:0}))}));
-assert.equal(c.$('.compare-by'),null);assert.equal(menu('quality')??menu('venue'),null);assert.match(workspace.text,/各对手净 xG/);
+assert.deepEqual(order(),['compare-grid']);assert.equal(menu('quality')??menu('venue'),null);assert.match(workspace.text,/各对手净 xG/);
 assert.equal(requests.length,0);
 
 // The filter. Another experiment starts with everything.
@@ -74,18 +85,18 @@ assert.equal(c.$('.compare-results').getAttribute('aria-busy'),'false');assert.e
 assert.deepEqual(ranking().map(row=>[row[0].replace(/^▸\s*/,'').trim(),row[1],row[3]]),[['Wall','+0.30','120'],['Press','—','120']]);
 assert.equal(c.$('.best-verdict').text,verdict);assert.equal(c.compareCsv(c.selectedJob),csv);
 assert.deepEqual(c.$$('[data-compare-tick]').map(box=>[box.getAttribute('data-compare-tick'),box.checked]),[['1',false],['0',true]]);
-by('venues').click();assert.deepEqual(grid().map(row=>row[0]),['在客场']);assert.equal(grid()[0][2],'0.00');
-by('matchups').click();assert.equal(grid().length,3);
+// What is chosen needs no table of its own; the other shows the matches left, in the order of the ranking.
+assert.deepEqual(order(),['compare-matchups','compare-grid']);assert.deepEqual(row('matchups').map(cells=>cells.slice(0,2)),[['Wall','40'],['Press','40']]);
 // Without estimated points for these matches the difference is named net xG; with them it is named by its venue.
 assert.match(c.$('.tactic-table').text,/净 xG，与对照之差/);
 // An opened row does not list the one venue again.
 c.$('[data-table-open="0"]').click();assert.deepEqual(ranking().map(row=>row[0]).filter(name=>/^(场地|球队实力|对手)$/.test(name)),['球队实力','对手']);
-assert.equal(requests.length,1,'the switch, the sort and the rows ask for nothing');
+assert.equal(requests.length,1,'the rows ask for nothing');
 // Both at once; an answer that comes too late is not shown.
 choose('quality','even');choose('quality','underdog');
 assert.deepEqual(requests.slice(1).map(row=>row.url),['/api/jobs/two/split?quality=even&venue=A','/api/jobs/two/split?quality=underdog&venue=A']);
 requests[2].resolve(tables(40));await settle();requests[1].resolve(tables(41));await settle();
-assert.equal(ranking()[0][3],'40');assert.deepEqual(grid().map(row=>row[0]),['劣势']);
+assert.equal(ranking()[0][3],'40');assert.deepEqual(order(),['compare-grid']);
 // What cannot be read puts the filter back to what is shown.
 choose('quality','favourite');requests[3].reject(Error('no'));await settle();
 assert.deepEqual([chosen(menu('quality')),ranking()[0][3],toasts.join()],['劣势','40','no']);assert.equal(c.$('.compare-results').getAttribute('aria-busy'),'false');

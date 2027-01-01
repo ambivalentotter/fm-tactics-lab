@@ -3,10 +3,10 @@
 const compareViews=new Map();
 const compareCount=value=>Number(value).toLocaleString('en-US');
 const isTacticComparison=job=>job?.tactical_screen?.compare!=null;
-// What the user has chosen on a job's results: the reference, the sort of both tables, the open rows, the ticked tactics,
-// the rows of the grid (``by``) and the filter. ``part`` is the last answer to a filter, as {filter, table}.
+// What the user has chosen on a job's results: the reference, the sort of each table, the open rows, the ticked tactics
+// and the filter. ``part`` is the last answer to a filter, as {filter, table}.
 function compareView(job){
- if(!compareViews.has(job.id))compareViews.set(job.id,{reference:'',sort:null,gridSort:null,open:new Set(),ticked:null,by:'opponents',filter:splitAll(),part:null,asked:''});
+ if(!compareViews.has(job.id))compareViews.set(job.id,{reference:'',sort:null,gridSort:null,splitSort:{},open:new Set(),ticked:null,filter:splitAll(),part:null,asked:''});
  return compareViews.get(job.id);
 }
 const compareReported=job=>job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:null;
@@ -43,22 +43,18 @@ function compareDifference(table,tactic,reference){
 const compareValues=(settings,key)=>[...new Set(settings.contexts.map(row=>row[key]))];
 const compareVenue=reverse=>splitVenues[reverse?'A':'H'];
 const compareOpponent=(settings,index)=>{const name=settings.opponent_names[index];return name==='当前对手'?name:`<span translate="no">${esc(name)}</span>`;};
-// What splits the matches of this experiment. ``chosen`` is the row a filter leaves, where it leaves only one.
+// What splits the matches shown, besides the opponents: team quality and venue, each where there is more than one.
 function compareSplits(settings,filter){
- const qualities=compareValues(settings,'matchup'),venues=compareValues(settings,'reverse');
- return [{id:'opponents',button:'按对手',title:'对手',names:settings.opponent_names.map((_,index)=>compareOpponent(settings,index)),plain:settings.opponent_names},
-  {id:'matchups',button:'按球队实力',title:'球队实力',names:qualities.map(id=>labMatchupNames[id]),chosen:filter.quality&&qualities.indexOf(filter.quality)},
-  {id:'venues',button:'主客场',title:'场地',names:venues.map(compareVenue),chosen:filter.venue&&venues.findIndex(reverse=>!!reverse===(filter.venue==='A'))},
- ].filter((split,index)=>!index||split.names.length>1).map(split=>({plain:split.names,...split,
-  rows:split.names.map((_,index)=>index).filter(index=>typeof split.chosen!=='number'||index===split.chosen)}));
+ const ca=id=>{const row=settings.matchups?.find(row=>row.id===id);return row?` <small>CA ${row.tested_ca} 对 ${row.opponent_ca}</small>`:'';};
+ return [{id:'matchups',title:'球队实力',names:filter.quality?[]:compareValues(settings,'matchup').map(id=>labMatchupNames[id]+ca(id))},
+  {id:'venues',title:'主客场',names:filter.venue?[]:compareValues(settings,'reverse').map(compareVenue)}].filter(split=>split.names.length>1);
 }
 // Older versions dropped tactics by other rules; such a run cannot go on.
 const compareMore=({status,tactical_screen:settings,tactical_report:table})=>status==='complete'&&table.stage==='done'&&!(settings.drop&&!settings.plan.looks);
 function compareLines(job,table,tactic){
- const [opponents,...others]=compareSplits(job.tactical_screen,compareShown(job).filter);
- // One line alone would only repeat the row above it.
- return [...others.filter(split=>split.rows.length>1),opponents].map(({id,title,names,rows})=>({title,items:rows.map(index=>{
-  const figures=compareFigures(table,table.groups?.[id]?.[tactic]?.[index]);return {label:names[index],figures,difference:null,matches:figures?.matches};})}));
+ const settings=job.tactical_screen,opponents={id:'opponents',title:'对手',names:settings.opponent_names.map((_,index)=>compareOpponent(settings,index))};
+ return [...compareSplits(settings,compareShown(job).filter),opponents].map(({id,title,names})=>({title,items:names.map((label,index)=>{
+  const figures=compareFigures(table,table.groups?.[id]?.[tactic]?.[index]);return {label,figures,difference:null,matches:figures?.matches};})}));
 }
 function compareModel(job,table=compareShown(job).table){
  const settings=job.tactical_screen,view=compareView(job),part=table!==job.tactical_report;
@@ -73,33 +69,53 @@ function compareModel(job,table=compareShown(job).table){
     unfolds:!!figures,lines:view.open.has(String(tactic))?compareLines(job,table,tactic):null};
   })};
 }
-const compareGridSplit=job=>{const splits=compareSplits(job.tactical_screen,compareShown(job).filter);return splits.find(split=>split.id===compareView(job).by)||splits[0];};
-// Each opponent, team quality or venue against each tactic; the colour follows the net xG. It sorts like the table of
-// tactics: a row has its name and, by the number of each tactic, the value shown in its column.
-function compareGridModel(job){
- const {table}=compareShown(job),{id,plain,rows}=compareGridSplit(job);
- return {key:'compare-grid',sort:compareView(job).gridSort,open:new Set(),rows:rows.map(index=>({name:FM27I18n.translate(plain[index]),index,
-  ...Object.fromEntries(table.tactics.map((_,tactic)=>[tactic,compareFigures(table,table.groups[id][tactic][index])?.net]))}))};
+// One table per split: a row for each tactic in the order of the ranking, and the same five figures for every team
+// quality or venue. By group and figure, as "0.net", a row has the value shown there; it sorts by these.
+const compareSplitColumns=[['matches','场数'],['points','实得积分'],['net','净 xG'],['xg','xG'],['xga','对手 xG']];
+function compareSplitModel(job,split){
+ const settings=job.tactical_screen,{table}=compareShown(job);
+ return {key:'compare-'+split.id,sort:compareView(job).splitSort[split.id],open:new Set(),rows:compareOrder(table).map(tactic=>({name:settings.tactics[tactic].name,
+  ...Object.fromEntries(split.names.flatMap((_,group)=>{
+   const figures=compareFigures(table,table.groups?.[split.id]?.[tactic]?.[group]);
+   return compareSplitColumns.map(([key])=>[`${group}.${key}`,figures?.[key]]);
+  }))}))};
 }
-function compareGridHead(job){
- const splits=compareSplits(job.tactical_screen,compareShown(job).filter),shown=compareGridSplit(job);
- if(splits.length<2)return '<h4>各对手净 xG</h4>';
- return `<div class="compare-by"><h4>净 xG</h4><div class="segmented" role="group" aria-label="分组">${splits.map(({id,button})=>
-  `<button type="button" data-compare-by="${id}" aria-pressed="${id===shown.id}" class="${id===shown.id?'active':''}">${button}</button>`).join('')}</div></div>`;
+function compareSplitTable(job,split){
+ const model=compareSplitModel(job,split),header=(key,label,first='')=>sortHeader(key,label,first,model.sort,'table-sort');
+ const text=(key,value)=>value==null?'—':key==='matches'?value:key==='net'?abSigned(value):abNumber(value);
+ const columns=split.names.flatMap((_,group)=>compareSplitColumns.map(([key,label],index)=>{
+  const id=`${group}.${key}`,values=model.rows.map(row=>row[id]).filter(value=>value!=null);
+  // The best of a column: the most, of xG against the least. Where all show the same, none is.
+  const best=key==='matches'||new Set(values.map(value=>text(key,value))).size<2?null:text(key,key==='xga'?Math.min(...values):Math.max(...values));
+  return {id,key,label,best,first:index?'':'ab-first'};
+ }));
+ return `<h4>${split.title}</h4><div class="table-scroll compare-split" data-tactic-table="${model.key}"><table class="ab-table tactic-table"><thead><tr>${header('name','战术','rowspan="2"')}${split.names.map(name=>
+  `<th colspan="${compareSplitColumns.length}" class="ab-first">${name}</th>`).join('')}</tr><tr>${columns.map(({id,label,first})=>header(id,label,`class="${first}"`)).join('')}</tr></thead>
+ <tbody>${tacticTableSorted(model).map(row=>`<tr><th scope="row">${tacticTableName(row)}</th>${columns.map(({id,key,best,first})=>{
+  const shown=text(key,row[id]);
+  return `<td class="${first}${shown===best?' compare-best':''}">${shown}</td>`;
+ }).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+// Each opponent against each tactic; the colour follows the net xG. It sorts like the table of tactics: a row has the
+// opponent's name and, by the number of each tactic, the value shown in its column.
+function compareGridModel(job){
+ const settings=job.tactical_screen,{table}=compareShown(job);
+ return {key:'compare-grid',sort:compareView(job).gridSort,open:new Set(),rows:settings.opponent_names.map((name,opponent)=>({name,opponent,
+  ...Object.fromEntries(table.tactics.map((_,tactic)=>[tactic,compareFigures(table,table.groups.opponents[tactic][opponent])?.net]))}))};
 }
 function compareGrid(job){
- const settings=job.tactical_screen,{table}=compareShown(job),model=compareGridModel(job),order=compareOrder(table),split=compareGridSplit(job);
- const cell=(tactic,index)=>{
-  const figures=compareFigures(table,table.groups[split.id][tactic][index]);
+ const settings=job.tactical_screen,{table}=compareShown(job),model=compareGridModel(job),order=compareOrder(table);
+ const cell=(tactic,opponent)=>{
+  const figures=compareFigures(table,table.groups.opponents[tactic][opponent]);
   if(!figures)return '<td>—</td>';
   const tone=figures.net>0?'88,201,138':'224,122,108',range=tacticRange(figures,'net');
-  const mirror=split.id==='opponents'&&settings.opponent_tactics[index]===tactic&&!figures.variance;
+  const mirror=settings.opponent_tactics[opponent]===tactic&&!figures.variance;
   return `<td style="background:rgba(${tone},${Math.min(.55,Math.abs(figures.net)*.4).toFixed(2)})" title="${mirror?'同一套战术':`95% 区间 ${abBounds(range)} · ${compareCount(figures.matches)} 场`}">${abSigned(figures.net)}</td>`;
  };
  const header=(key,label)=>sortHeader(key,label,'',model.sort,'table-sort');
  const name=tactic=>`<span class="compare-name" translate="no" title="${esc(settings.tactics[tactic].name)}">${esc(settings.tactics[tactic].name)}</span>`;
- return `<div class="table-scroll compare-grid" data-tactic-table="${model.key}"><table><thead><tr>${header('name',split.title)}${order.map(tactic=>header(String(tactic),name(tactic))).join('')}</tr></thead>
- <tbody>${tacticTableSorted(model).map(({index})=>`<tr><th scope="row">${split.names[index]}</th>${order.map(tactic=>cell(tactic,index)).join('')}</tr>`).join('')}</tbody></table></div>`;
+ return `<div class="table-scroll compare-grid" data-tactic-table="${model.key}"><table><thead><tr>${header('name','对手')}${order.map(tactic=>header(String(tactic),name(tactic))).join('')}</tr></thead>
+ <tbody>${tacticTableSorted(model).map(({opponent})=>`<tr><th scope="row">${compareOpponent(settings,opponent)}</th>${order.map(tactic=>cell(tactic,opponent)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function compareVerdict(job){
  const settings=job.tactical_screen,table=job.tactical_report,separator=FM27I18n.language==='en'?', ':'、';
@@ -126,7 +142,7 @@ function compareReport(job){
  return head+compareVerdict(job)+`<div class="combined-tools">${filter}${reference}</div>${tacticTableHtml(model)}
  ${more?`<div class="combined-tools compare-more"><label>每套再赛 <input type="number" min="1" max="100000" step="1" value="${settings.plan.each*settings.contexts.length}" data-compare-matches> 场</label>
  <button type="button" class="button small" data-starts="more" data-compare-more ${view.ticked.size?'':'disabled'}><span>勾选的战术继续比赛（${view.ticked.size}）</span></button></div>`:''}
- ${compareGridHead(job)}${compareGrid(job)}${plan}${labConditionsSummary(settings)}</div></section>`;
+ ${compareSplits(settings,compareShown(job).filter).map(split=>compareSplitTable(job,split)).join('')}<h4>各对手净 xG</h4>${compareGrid(job)}${plan}${labConditionsSummary(settings)}</div></section>`;
 }
 function compareCsv(job){
  const settings=job.tactical_screen,table=job.tactical_report,quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
@@ -169,10 +185,10 @@ async function comparePart(job){
  }
  if(view==='results'&&selectedJob?.id===job.id&&$('.compare-results [data-compare-reference]'))compareRedraw(compareFocused());
 }
-// The filter or switch the keyboard is on, to put it back after a redraw that the user did not ask for.
+// The filter the keyboard is on, to put it back after a redraw that the user did not ask for.
 function compareFocused(){
- const {split,compareBy}=document.activeElement?.dataset||{};
- return split?`.compare-results [data-split="${split}"]`:compareBy?`[data-compare-by="${compareBy}"]`:null;
+ const {split}=document.activeElement?.dataset||{};
+ return split?`.compare-results [data-split="${split}"]`:null;
 }
 function compareBind(){
  const job=selectedJob;
@@ -187,7 +203,10 @@ function compareBind(){
   if(!splitQuery(shown.filter))shown.part=null;
   compareRedraw(`.compare-results [data-split="${menu.dataset.split}"]`);
  });
- $$('[data-compare-by]').forEach(button=>button.onclick=()=>{shown.by=button.dataset.compareBy;compareRedraw(`[data-compare-by="${shown.by}"]`);});
+ for(const split of compareSplits(job.tactical_screen,compareShown(job).filter)){
+  const table=compareSplitModel(job,split);
+  tacticTableBind(table,focus=>{shown.splitSort[split.id]=table.sort;compareRedraw(focus);});
+ }
  comparePart(job);
  if($('[data-compare-export]'))$('[data-compare-export]').onclick=()=>downloadFile(`fm27-${job.id}.csv`,compareCsv(job),'text/csv');
  $$('[data-compare-tick]').forEach(box=>box.onchange=()=>{

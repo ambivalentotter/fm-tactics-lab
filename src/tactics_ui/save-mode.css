@@ -241,7 +241,9 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .compare-results [data-compare-tick]{width:auto;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--accent)}
 .compare-results .combined-tools{margin-block:12px 8px}.compare-results .combined-tools label{display:flex;align-items:center;gap:8px;margin:0}
 .compare-results .combined-tools :is(select,input){width:auto;max-width:260px;margin:0}.compare-more input{max-width:110px}
-.compare-by{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-block:16px 8px}.compare-by h4{margin:0}.compare-by .segmented button{padding-block:5px}
+.compare-results h4{margin:18px 0 8px}
+.compare-split thead tr:nth-child(2)>th:first-child{position:static;background:#292a33}.compare-results .compare-split tbody th{min-width:150px}.compare-split :is(th,td){padding-inline:7px}
+.compare-split tbody td{border-top:1px solid var(--border)}.compare-split thead small{font-weight:400}.compare-split .compare-best{background:rgba(88,201,138,.13)}
 @keyframes split-wait{to{opacity:.5}}.compare-results[aria-busy=true] .table-scroll{animation:split-wait .2s .3s forwards}
 .ab-filter{padding:10px 16px 2px}.ab-filter label{display:flex;align-items:center;gap:8px;margin:0}.ab-filter select{width:auto}
 .compare-grid{margin-block-end:12px}.compare-grid table{width:auto;font-variant-numeric:tabular-nums}
