@@ -331,10 +331,10 @@ On **Save tactics**, read a save and pick any league loaded in it. The page list
 
 With a team loaded from a save, "Season" in the save area plays its whole league season round by round, 1 to 50 seasons at once. If the save has no complete schedule, one is made up, with the opponents in random order and a number of rest days you choose. Cards, injuries, condition and morale of each match decide the next line-up; each of these can be switched off. The card rules of the Premier League, La Liga, Serie A, the Bundesliga and Ligue 1 are built in; set your own if you like, or only the ban for a straight red card. A second tactic can be used for away matches, against the strongest opponents, or against teams better than yours; on request every season is also played without it, on the same calendar and seeds, and the difference in points is given with its 95% range. These are points won in the simulated seasons, not estimated points. A season runs like any experiment, with pause, resume and cancel. Points are the team's own; there is no league table.
 
-The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run this command, with the version in the name of your file in place of `VERSION`:
+The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-VERSION.exe --season
+.\FM27-Tactics-Lab-v1216-fork-19.exe --season
 ```
 
 It recognises the Premier League and La Liga, writes an HTML report to `seasons` in the data folder, and can be calibrated with saves of an ongoing career. Its labels are in Chinese.

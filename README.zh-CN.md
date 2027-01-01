@@ -88,7 +88,7 @@ v1216 和本分支早期版本的实验可以在本版本打开。v1216 不显�
 原项目的赛季窗口仍然包含在内。在 EXE 所在目录打开 PowerShell 并运行：
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-17.exe --season
+.\FM27-Tactics-Lab-v1216-fork-19.exe --season
 ```
 
 ## 原理
