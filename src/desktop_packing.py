@@ -51,10 +51,19 @@ QUIET = LowPriority()
 
 
 def loose_groups(directory):
-    """The loose files of an experiment that can go into packs, one list for each pack."""
+    """The loose files of an experiment that can go into packs, one list for each pack.
+
+    Inputs first: versions 15 and 16 stop harmlessly at a missing input, but save an experiment that has its
+    inputs and not its logs as failed.
+    """
     packed = match_files.packed_in(directory).files
-    return match_packs.groups({name: details for name, details in match_packs.loose_files(directory).items()
-                               if name not in packed}, packed)
+    groups = match_packs.groups({name: details for name, details in match_packs.loose_files(directory).items()
+                                 if name not in packed}, packed)
+    return sorted(groups, key=lambda names: match_packs.kind(names[0]) != 'inputs')
+
+
+def loose_inputs(directory):
+    return any(match_packs.kind(name) == 'inputs' for name in os.listdir(directory))
 
 
 class Packing:
@@ -112,9 +121,10 @@ class Packing:
                 self.turn.wait(.1)
 
     def finish_later(self, directories):
-        """At the start of the service: what an earlier session did not get to."""
+        """Finished experiments with something left to pack: from an earlier session, or released and not continued."""
         with self.turn:
-            self.folders.extend(directories)
+            self.blocked.difference_update(directories)
+            self.folders.extend(directory for directory in directories if directory not in self.folders)
             self._wake()
 
     def pack_all(self, directories):
@@ -214,9 +224,10 @@ class Packing:
                 match_packs.clean(directory)
                 files = match_files.packed_in(directory).files
                 packs = {place.pack for name, place in files.items() if (directory / name).exists()}
+                inputs = {place.pack for name, place in files.items() if match_packs.kind(name) == 'inputs'}
                 if playing:
                     packs -= {place.pack for name, place in files.items() if match_packs.kind(name) != 'logs'}
-        for pack in sorted(packs) if allowed else ():
+        for pack in sorted(packs, key=lambda pack: (pack not in inputs, pack)) if allowed else ():
             with self._step(directory, playing) as allowed:
                 if allowed:
                     try:
@@ -294,6 +305,9 @@ class Packing:
                     done = True
                     return
                 names = groups.popleft()
+                if match_packs.kind(names[0]) != 'inputs' and loose_inputs(directory):
+                    done = True  # one could not be packed, as _problem said: see loose_groups
+                    return
                 with self._step(directory) as allowed:
                     if not allowed:
                         done = True

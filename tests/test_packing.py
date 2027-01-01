@@ -295,6 +295,37 @@ class PackingTests(unittest.TestCase):
         worker.pack_all([])
         self.assertEqual((worker.status()['active'], worker.busy()), (False, False))
 
+    def order(self, **job):
+        """Pack a finished experiment; the kinds of files in the order they were deleted."""
+        kinds, real = [], match_packs.remove_loose
+        def remove(directory, pack, *rest):
+            kinds.append(match_packs.kind(match_packs.header(pack).entries[0].name))
+            return real(directory, pack, *rest)
+        with patch.object(match_packs, 'remove_loose', remove):
+            report = pack(self.folder, self.runs, **job)
+        return kinds, report
+
+    def test_inputs_go_before_logs(self):
+        # Versions 15 and 16 stop harmlessly at a missing input, but save an experiment without its logs as failed.
+        kinds, _ = self.order()
+        self.assertEqual(kinds[0], 'inputs')
+        self.assertEqual(kinds.count('inputs'), 1)
+        # The same when deletions that were interrupted are finished.
+        for name, content in self.before.items():
+            if name not in self.KEPT:
+                match_files.restore(self.folder, name)
+        kinds, _ = self.order()
+        self.assertEqual((kinds[0], kinds.count('inputs')), ('inputs', 1))
+        self.assertEqual((self.loose(), everything(self.folder)), (self.KEPT, self.before))
+
+    def test_logs_stay_loose_while_an_input_cannot_be_packed(self):
+        with open(self.folder / 'B.bin', 'rb'):
+            kinds, report = self.order()
+        self.assertEqual((kinds, len(report['problems'])), (['inputs'], 1))
+        self.assertEqual(self.loose(), set(self.before) - {'C.bin'})
+        self.assertEqual(self.order()[1]['problems'], [])
+        self.assertEqual((self.loose(), everything(self.folder)), (self.KEPT, self.before))
+
     def test_while_playing_only_recorded_matches_go_and_no_lock_is_held(self):
         app, job = server(self.folder, [], status='running', pack_logs=True, _log={'records': 0})
         worker = packing.Packing(app)

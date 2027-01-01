@@ -16,7 +16,7 @@ window.addEventListener('DOMContentLoaded', () => {
  start.type = stop.type = 'button';
  start.className = stop.className = 'button';
  stop.hidden = true;
- add('small', '日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。', add('p', '', card));
+ add('small', '日志内容逐字节不变，仍可下载和核对。新实验自动压缩。旧版程序不能完整使用压缩后的实验：无法下载其日志，也无法继续这些实验。请勿用旧版程序继续已暂停的实验，否则它会被标记为失败。', add('p', '', card));
  const status = add('p', '', card);
  status.id = 'pack-logs-status';
  status.setAttribute('role', 'status');
