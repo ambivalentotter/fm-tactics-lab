@@ -284,7 +284,7 @@ function attributeResearchReport(job) {
    </tbody></table></div></details>`;
  }).join('');
  return `<section class="card match-statistics" id="attribute-recommendations"><div class="card-head"><h3>关键属性推荐总览</h3><button class="button" id="export-attribute-report">导出独立报告</button></div>
-  <div class="card-body">${statusNotice}<p>探索与独立验证 · ${job.completed} / ${job.total} 场 · 实验 ${esc(job.id)}</p>
+  <div class="card-body">${statusNotice}<p>探索与独立验证 · ${job.completed.toLocaleString('en-US')} / ${job.total.toLocaleString('en-US')} 场 · 实验 ${esc(job.id)}</p>
   ${labConditionsSummary(settings)}
   <p>本次设置：${validationMode==='full'?'全部属性完整验证':'两阶段验证'}；${settings.profile_mode==='standard'?`标准属性档位 ${settings.standard_levels.join('、')}`:'当前球员属性'}；每项属性计划提高 ${attributeIncrease} 点（封顶 20）。探索 ${settings.exploration_seeds.length} 对、验证 ${settings.validation_seeds.length} 对；${dual?'每位置每榜候选上限':'每位置最多'} ${settings.candidate_limit ?? 5} 项。</p>
   ${dual?`<p>初步关注：验证收益为正。一般推荐：两个阶段的总收益均达到 +${candidateThreshold.toFixed(3)} ${unit}，或每点收益均达到 +${(candidateThreshold/attributeIncrease).toFixed(4)}。</p>
