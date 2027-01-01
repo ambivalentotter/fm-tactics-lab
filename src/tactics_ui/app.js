@@ -1,5 +1,5 @@
 'use strict';
-let catalog, defaults, state, reference, side=0, phase=0, slot=0, player=0, view='tactics', teamTab='team', attrMode='ability', raw=false, activeJob=null, selectedJob=null, history=[], pollTimer, polledJob, loadingJob=null, loadingDuring=null;
+let catalog, defaults, state, reference, side=0, phase=0, slot=0, player=0, view='tactics', teamTab='team', attrMode='ability', raw=false, activeJob=null, selectedJob=null, history=[], pollTimer, polledJob, loadingJob=null;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)], clone=o=>structuredClone(o);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>(x*100).toFixed(1)+'%', fmt=x=>Number(x).toFixed(2);
@@ -254,20 +254,24 @@ async function run(options={}){
   $('#run-label').textContent='正在提交比赛';
   $('#run-detail').textContent='正在检查比赛配置';
   const result=await api('/api/run',data);
-  activeJob=result.id;polledJob=null;selectedJob=null;view='results';
-  await poll();
+  await startedExperiment(result.id);
  }catch(e){
   showActionError('未能开始比赛',e.message);
   $('#run-label').textContent='未能开始比赛';
   $('#run-detail').textContent=e.message;
-  $('#run').disabled=false;
- }
+ }finally{$('#run').disabled=false;}
+}
+// Follow an experiment that was just started, and show it.
+async function startedExperiment(id,show=true){
+ activeJob=id;
+ if(show){polledJob=selectedJob=loadingJob=null;view='results';}
+ await poll();
 }
 // Large experiments take a moment to read, so the page says so and stays usable meanwhile.
 // A run started meanwhile is shown instead.
 async function openJob(id){
  const previous=selectedJob;
- loadingJob=id;loadingDuring=activeJob;selectedJob=null;
+ loadingJob=id;selectedJob=null;
  if(view==='results')render();
  try{
   const job=await api('/api/jobs/'+id);
@@ -291,7 +295,7 @@ function showRunbar(job){
  const busy=['queued','running'].includes(job?.status),pause=$('#pause');
  const j=barJob=busy||job?.status==='paused'?job:history.filter(h=>h.status==='paused').sort((a,b)=>b.finished-a.finished)[0]||job,paused=j?.status==='paused';
  if(!busy)pausing=null;
- $('#run').disabled=busy;$('#cancel').hidden=!busy&&!paused;$('.runbar').dataset.state=j?.status||'';
+ $('#cancel').hidden=!busy&&!paused;$('.runbar').dataset.state=j?.status||'';
  // A queued experiment cannot be paused yet; the button's place is kept so the bar does not move when it can.
  pause.hidden=!paused&&!(busy&&(j.pausable||j.status==='queued'));pause.style.visibility=busy&&!j.pausable?'hidden':'';
  pause.disabled=pausing===j?.id&&busy;pause.textContent=paused?'继续':'暂停';
@@ -302,21 +306,25 @@ function showRunbar(job){
 }
 async function resumeExperiment(id,button){
  button.disabled=true;toast('正在准备继续实验');
- try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});activeJob=response.id;await poll()}catch(e){button.disabled=false;toast(e.message)}
+ try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});await startedExperiment(response.id,false)}catch(e){toast(e.message)}finally{button.disabled=false}
 }
-async function poll(){clearTimeout(pollTimer);if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id||loadingDuring!==j.id)loadingJob=null;
- const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':'全部比赛已自然结束，实验结果已保存')}}catch(e){$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
-async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>['queued','running'].includes(j.status));if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
+// An experiment other than the one shown has ended: only a short note, the page stays as it is.
+const experimentEnd=j=>j.status==='error'?`实验“${FM27I18n.label(j.name)||j.id}”失败：${j.error||''}`:`实验“${FM27I18n.label(j.name)||j.id}”已完成`;
+let pollNumber=0;
+async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
+ const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(!selected){if(['complete','error'].includes(j.status))toast(experimentEnd(j));}else if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':'全部比赛已自然结束，实验结果已保存')}}catch(e){if(number!==pollNumber)return;$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
+async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}try{reference=await restoreComparisonReference()}catch(e){reference=null}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>j.status==='running');if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});
-$('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{const id=activeJob||barJob?.id;if(!id)return;const button=$('#cancel');button.disabled=true;try{await api('/api/cancel',{id});if(activeJob)toast('已请求停止当前任务');else{activeJob=id;await poll();toast('实验已取消')}}catch(e){toast(e.message)}finally{button.disabled=false}};
+$('#compare').onchange=()=>render();$('#run').onclick=run;$('#cancel').onclick=async()=>{const id=barJob?.id||activeJob,paused=barJob?.status==='paused';if(!id)return;const button=$('#cancel');button.disabled=true;try{await api('/api/cancel',{id});if(!paused)toast('已请求停止当前任务');else{activeJob=id;await poll();toast('实验已取消')}}catch(e){toast(e.message)}finally{button.disabled=false}};
 $('#pause').onclick=async()=>{
- const button=$('#pause');if(!activeJob)return barJob&&resumeExperiment(barJob.id,button);
- pausing=activeJob;button.disabled=true;
- try{if((await api('/api/pause',{id:activeJob})).accepted)toast('正在暂停…')}catch(e){pausing=null;button.disabled=false;toast(e.message)}
+ const button=$('#pause'),id=barJob?.id||activeJob;if(!id)return;
+ if(barJob?.status==='paused')return resumeExperiment(id,button);
+ pausing=id;button.disabled=true;
+ try{if((await api('/api/pause',{id})).accepted)toast('正在暂停…')}catch(e){pausing=null;button.disabled=false;toast(e.message)}
 };
 $('#export').onclick=async()=>{try{download('fm27-tactics.json',(await api('/api/phase-plan',state)).scenario)}catch(e){toast(e.message)}};$('#import').onclick=()=>$('#import-file').click();$('#import-file').onchange=async e=>{
  const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在主队／客队卡片导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');state=(await api('/api/validate',JSON.parse(await file.text()))).scenario;save();render();toast('已打开完整方案，包含主客队配置');
  }catch(err){showActionError('完整方案打开失败',err.message)}finally{e.target.value='';button.disabled=false;button.textContent='打开完整方案 JSON';}
 };
 $('#reset-no').onclick=()=>$('#confirm-reset').close();$('#reset-yes').onclick=()=>{state=clone(defaults);side=phase=slot=player=0;save();$('#confirm-reset').close();render();toast('已恢复原生样本输入')};
-window.addEventListener('DOMContentLoaded',boot,{once:true});
+window.addEventListener('DOMContentLoaded',()=>boot(),{once:true}); // later files add to boot

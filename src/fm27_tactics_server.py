@@ -2383,7 +2383,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'fold.js', 'fold.css', 'best-tactic.js',
+        'experiment-results.js', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):

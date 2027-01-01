@@ -121,7 +121,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label></div>
  <p data-lab-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button><button type="button" class="button" data-lab-close>取消</button>
- <button type="submit" class="button primary" disabled>开始战术实验</button></div></form>`;
+ <button type="submit" class="button primary" data-starts disabled>开始战术实验</button></div></form>`;
  const get=name=>dialog.querySelector('[data-lab-'+name+']'),form=dialog.querySelector('form');
  const submit=form.querySelector('[type=submit]');
  const chosenPositions=new Set();
@@ -251,7 +251,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   starting=true;submit.disabled=true;
   try{
    const response=await api('/api/run-tactical-screen',payload());
-   dialog.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
+   dialog.close();await startedExperiment(response.id);
   }catch(error){get('estimate').textContent=error.message;submit.disabled=false;starting=false;}
  };
  get('close').onclick=()=>dialog.close();

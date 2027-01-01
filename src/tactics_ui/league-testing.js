@@ -17,7 +17,6 @@ function careerRoundControls(){
 }
 function bindCareerTesting(){
  if($('#career-league'))$('#career-league').onchange=async e=>{
-  if(activeJob){e.target.value=careerLeague;return toast('请等待当前实验结束');}
   careerLeague=e.target.value;saveClub=careerClubs()[0]?.uid??null;
   clearCareerSelection();drawSaveMode();if(saveClub!=null)await readSaveClub();
  };

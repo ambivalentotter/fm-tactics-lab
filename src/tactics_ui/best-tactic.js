@@ -43,7 +43,7 @@ function openBestTactic(){
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-best-both checked>主客场各测</label></div>
  <p data-best-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-best-reset>重置</button><button type="button" class="button" data-best-close>取消</button>
- <button type="submit" class="button primary" disabled>开始寻找</button></div></form>`;
+ <button type="submit" class="button primary" data-starts disabled>开始寻找</button></div></form>`;
  const get=name=>dialog.querySelector('[data-best-'+name+']'),form=dialog.querySelector('form');
  const submit=form.querySelector('[type=submit]');
  const players=new Set(Array.from({length:11},(_,i)=>i)),places=[new Map(),new Map()]; // per phase: slot -> ticked places
@@ -203,7 +203,7 @@ function openBestTactic(){
   starting=true;submit.disabled=true;
   try{
    const response=await api('/api/run-tactical-screen',payload());
-   dialog.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
+   dialog.close();await startedExperiment(response.id);
   }catch(error){get('estimate').textContent=error.message;submit.disabled=false;starting=false;}
  };
  get('close').onclick=()=>dialog.close();
@@ -242,7 +242,7 @@ function bestReport(job){
  // A second proof is judged alone: once it has a figure it decides, and the first is shown below it. The two are never combined.
  const first=table.proof,again=table.again,second=again?.gain!=null,proof=second?again:first,measured=proof?.gain!=null;
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
- const more=offer?`<button type="button" class="button" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}">${offer.kind==='proof'?`进一步验证：再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用 ${bestCount(offer.proof)} 场验证`}</button><p class="tiny muted">每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术约有 3.2% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。</p>`:'';
+ const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}">${offer.kind==='proof'?`进一步验证：再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用 ${bestCount(offer.proof)} 场验证`}</button><p class="tiny muted">每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术约有 3.2% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。</p>`:'';
  const checking=table.stage==='again'?again:proof;
  // A finished table on a run that is queued or running: matches were added and the finished ones are being checked again.
  const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
@@ -304,8 +304,8 @@ bind=function(){
   const question=data.bestMore==='proof'?`进一步验证会再进行 ${count(data.bestProof)} 场新比赛，并单独判断：只有这次验证决定结果。测得提升低于 ${Number(data.bestSmallest).toFixed(2)} 时仍然没有结论。现在开始吗？`
    :`继续搜索会再进行 ${count(data.bestSearch)} 场比赛。找到的战术还需要 ${count(data.bestProof)} 场自己的验证，才能说明它更好。现在开始吗？`;
   if(!confirm(question))return;
-  try{button.disabled=true;const response=await api('/api/jobs/best-more',{id:data.bestJob,kind:data.bestMore,workers:Number($('#workers').value)});activeJob=response.id;await poll();}
-  catch(error){toast(error.message);button.disabled=false;}
+  try{button.disabled=true;const response=await api('/api/jobs/best-more',{id:data.bestJob,kind:data.bestMore,workers:Number($('#workers').value)});await startedExperiment(response.id,false);}
+  catch(error){toast(error.message);}finally{button.disabled=false;}
  });
  $$('[data-best-stop]').forEach(button=>button.onclick=async()=>{
   try{button.disabled=true;await api('/api/cancel',{id:button.dataset.bestStop});toast('已请求停止当前任务');}
