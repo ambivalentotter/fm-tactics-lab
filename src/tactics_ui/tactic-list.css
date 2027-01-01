@@ -21,6 +21,7 @@
 .tactic-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tactic-rules{flex:none;color:#ff9f9f;font-size:11px}.tactic-twin{flex:0 1 auto;overflow:hidden;color:#e6bd6a;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
 .tactic-shape,.tactic-mentality{overflow:hidden;color:#cfcdd8;font-size:12px;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tactic-reading{grid-column:6/9;color:var(--muted);font-size:12px}
+.tactic-reading.failed{display:flex;gap:8px;color:#ff9f9f}.tactic-reading.failed span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tactic-reading button{flex:none;color:#d9b8ff;text-decoration:underline}
 .tactic-tools{display:flex;justify-content:flex-end;gap:2px}.tactic-tools button{width:26px;height:24px;border-radius:5px;color:var(--muted)}.tactic-tools button:hover{background:#ffffff18;color:var(--text)}
 .tactic-rename{min-width:0;padding:3px 6px}
 .tactic-empty{margin:0;padding:14px 18px;color:var(--muted);font-size:13px}

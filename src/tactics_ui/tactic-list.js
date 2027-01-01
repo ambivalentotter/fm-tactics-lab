@@ -4,7 +4,8 @@
 // Run plays them (run-choice.js, tactic-experiment.js); without a tick for either side the team on the board plays.
 // The list is kept in the data folder (/api/tactic-list). The ticked opponents are also in the scenario
 // (state.away_tactic_pool), where the server reads them.
-// A row: {id, name, below, test, opponent, weight, tactic}; while its file is read, tactic is null.
+// A row: {id, name, below, test, opponent, weight, tactic}; while its file is read, tactic is null. If that failed,
+// problem says why and the row takes part as nothing until it is read (retryTactics).
 const tacticBoxes=['test','opponent'];
 let tacticRows=[],tacticPoolWritten=null,tacticListDialog=null;
 const tacticListView={selected:new Set(),anchor:null,focus:null,search:'',status:'',renaming:null,removed:null};
@@ -47,7 +48,7 @@ function placeTactics(rows,below,before=null){
  while(before&&moved.has(before))before=tacticRows[tacticRows.indexOf(before)+1]??null;
  if(before&&before.below!==below)before=null;
  for(const row of rows){
-  if(row.below!==below&&!(row.test&&row.opponent)){row.test=!below;row.opponent=below;}
+  if(row.below!==below&&!row.problem&&!(row.test&&row.opponent)){row.test=!below;row.opponent=below;}
   row.below=below;
  }
  const rest=tacticRows.filter(row=>!moved.has(row)),end=below?rest.length:rest.filter(row=>!row.below).length;
@@ -144,19 +145,38 @@ function tacticListChanged(){
 // New tactics stand at the top of the list, in the order of the files, are tested and stay selected. Up to four
 // files are read at once; each keeps its place and shows as soon as it is read.
 let tacticImport=null; // what is being read: files dropped meanwhile are counted with it
-async function importTactics(files){
+function importTactics(files){
  const rows=files.map(file=>({...newTactic(file.name.replace(/\.fmf$/i,''),null),file}));
- const now=tacticImport??={done:0,total:0,failures:[],again:[],notes:[]},{failures,again,notes}=now;let next=0;
- now.total+=rows.length;
  placeTactics(rows,false,topOfTactics(false));
  tacticListView.search='';
+ tacticListView.selected=new Set(rows.map(row=>row.id));tacticListView.anchor=tacticListView.focus=rows[0]?.id??null;
+ const reading=readTactics(rows);
+ tacticListDialog?.querySelector('[data-tactic-rows]').scrollTo(0,0);
+ return reading;
+}
+// Reads the files that failed once more. On a selected row that counts for the whole selection, like a box.
+function retryTactics(row){
+ const rows=(tacticListView.selected.has(row.id)?chosenTactics():[row]).filter(other=>other.problem);
+ for(const other of rows){
+  const {test,opponent,below}=other.before;
+  Object.assign(other,{problem:null,test,opponent});
+  if(below!==other.below&&test!==opponent){other.test=!other.below;other.opponent=other.below;}
+ }
+ return readTactics(rows);
+}
+// Why a file was not read, in one sentence. Without the game platform the engine opens no file of the game.
+const readingProblem=text=>text.startsWith('比赛引擎未连接到 Steam')?'Steam 未运行，请启动后重试'
+ :['游戏平台未及时确认 FM27 的授权。','比赛引擎未能通过游戏平台激活 FM27。'].find(reason=>text.startsWith(reason))??text;
+async function readTactics(rows){
+ const now=tacticImport??={done:0,total:0,failed:0,gone:0,again:[],notes:[]},{again,notes}=now;let next=0;
+ now.total+=rows.length;
  const tell=()=>{
-  const reading=now.done<now.total,parts=[reading?`正在读取：已完成 ${now.done} / ${now.total}`:`已读取 ${now.total-failures.length-again.length} 套战术`];
+  const reading=now.done<now.total,parts=[reading?`正在读取：已完成 ${now.done} / ${now.total}`:`已读取 ${now.total-now.failed-now.gone-again.length} 套战术`];
   if(!reading)tacticImport=null;
+  if(now.failed)parts.push(`${now.failed} 个文件未能读取`);
   if(again.length)parts.push(`已在列表中：${again.join('、')}`);
   tacticListView.status=parts.map(text=>`<span>${esc(text)}</span>`).join('')
-   +notes.map(({name,found})=>`<span>“<span translate="no">${esc(name)}</span>”<span>已载入，并保留以下内容：</span>${found.map(text=>`<span>${esc(text)}</span>`).join('')}</span>`).join('')
-   +failures.map(({name,problem})=>`<span><span translate="no">${esc(name)}</span>: <span>${esc(problem)}</span></span>`).join('');
+   +notes.map(({name,found})=>`<span>“<span translate="no">${esc(name)}</span>”<span>已载入，并保留以下内容：</span>${found.map(text=>`<span>${esc(text)}</span>`).join('')}</span>`).join('');
  };
  const read=async row=>{
   const {file}=row;
@@ -166,7 +186,9 @@ async function importTactics(files){
    const bytes=new Uint8Array(await file.arrayBuffer());let binary='';
    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
    const result=await api('/api/tactics/read',{file_base64:btoa(binary),name:row.name});
-   row.tactic=result.entry.tactic;
+   row.tactic=result.entry.tactic;delete row.file;
+   // Removed while it was read: only Undo brings it back.
+   if(!tacticRows.includes(row)){now.gone++;return;}
    if(result.notes?.length)notes.push({name:row.name,found:result.notes});
    // The same tactic under the same name is kept once: the one already in the list, in its place, or the earlier file.
    const twin=tacticTwin(row);
@@ -174,14 +196,13 @@ async function importTactics(files){
     const [kept,extra]=rows.indexOf(twin)>rows.indexOf(row)?[row,twin]:[twin,row];
     tacticRows=tacticRows.filter(other=>other!==extra);tacticListView.selected.add(kept.id);again.push(row.name);
    }
-  }catch(error){tacticRows=tacticRows.filter(other=>other!==row);failures.push({name:file.name,problem:error.message});}
-  delete row.file;now.done++;tell();
-  tacticListChanged();
+  }catch(error){
+   const {test,opponent,below}=row;
+   Object.assign(row,{problem:readingProblem(error.message),before:{test,opponent,below},test:false,opponent:false});
+   if(tacticRows.includes(row))now.failed++;else now.gone++;
+  }finally{now.done++;tell();tacticListChanged();}
  };
- tell();
- tacticListView.selected=new Set(rows.map(row=>row.id));tacticListView.anchor=tacticListView.focus=rows[0]?.id??null;
- drawTacticList();
- tacticListDialog?.querySelector('[data-tactic-rows]').scrollTo(0,0);
+ tell();drawTacticList();
  await Promise.all(Array.from({length:Math.min(4,rows.length)},async()=>{while(next<rows.length)await read(rows[next++]);}));
 }
 
@@ -202,9 +223,10 @@ function tacticRowHtml(row,size){
  const title=renaming===row.id?`<input class="tactic-rename" data-tactic-rename maxlength="80" value="${name}" aria-label="战术名称">`
   :`<span class="tactic-title"><span translate="no" title="${name}">${name}</span>${twin?`<small class="tactic-twin" title="与“${esc(twin.name)}”战术相同">与“<span translate="no">${esc(twin.name)}</span>”相同</small>`:''}${entryFindings(row).length?`<small class="tactic-rules" title="${esc(entryFindings(row).join('\n'))}">不符合游戏规则</small>`:''}</span>`;
  const facts=row.tactic?`<span class="tactic-shape">${tacticShape(row.tactic.phases[0])}</span><span class="tactic-shape">${tacticShape(row.tactic.phases[1])}</span><span class="tactic-mentality">${esc(tacticMentality(row.tactic.mentality))}</span>`
+  :row.problem?`<span class="tactic-reading failed" role="status"><span title="${esc(row.problem)}">${esc(row.problem)}</span><button type="button" data-tactic-retry tabindex="-1">重试</button></span>`
   :'<span class="tactic-reading" role="status">正在读取…</span>';
  return `<div class="tactic-row${row.test||row.opponent?'':' resting'}" role="row" tabindex="${focus===row.id?0:-1}" data-tactic-row="${row.id}" aria-selected="${selected.has(row.id)}">
-  <i class="tactic-grip" aria-hidden="true">⠿</i>${tacticBoxes.map(box=>`<label class="tactic-box"><input type="checkbox" data-tactic-box="${box}" tabindex="-1" ${row[box]?'checked':''} aria-label="${tacticBoxNames[box]}">${tacticMatches(row,box,size)}</label>`).join('')}<span class="tactic-share">${row.opponent?`<input type="number" min="1" max="1000" step="1" data-tactic-share tabindex="-1" value="${row.weight||1}" aria-label="比例">`:''}</span>${title}${facts}
+  <i class="tactic-grip" aria-hidden="true">⠿</i>${tacticBoxes.map(box=>`<label class="tactic-box"><input type="checkbox" data-tactic-box="${box}" tabindex="-1" ${row[box]?'checked':''} ${row.problem?'disabled':''} aria-label="${tacticBoxNames[box]}">${tacticMatches(row,box,size)}</label>`).join('')}<span class="tactic-share">${row.opponent?`<input type="number" min="1" max="1000" step="1" data-tactic-share tabindex="-1" value="${row.weight||1}" aria-label="比例">`:''}</span>${title}${facts}
   <span class="tactic-tools"><button type="button" data-tactic-name tabindex="-1" title="改名" aria-label="改名">✎</button><button type="button" data-tactic-drop tabindex="-1" title="移除" aria-label="移除">✕</button></span></div>`;
 }
 function drawTacticList(){
@@ -220,8 +242,8 @@ function drawTacticList(){
  get('below').innerHTML=side(true)||(tacticRows.length&&!tacticRows.some(row=>row.below)?'<p class="tactic-empty">把战术拖到线下，作为对手</p>':'');
  list.scrollTop=scroll;
  for(const box of tacticBoxes){
-  const all=dialog.querySelector(`[data-tactic-all="${box}"]`),ticked=shown.filter(row=>row[box]).length;
-  all.checked=ticked>0&&ticked===shown.length;all.indeterminate=ticked>0&&ticked<shown.length;all.disabled=!shown.length;
+  const all=dialog.querySelector(`[data-tactic-all="${box}"]`),able=shown.filter(row=>!row.problem),ticked=able.filter(row=>row[box]).length;
+  all.checked=ticked>0&&ticked===able.length;all.indeterminate=ticked>0&&ticked<able.length;all.disabled=!able.length;
   dialog.querySelector(`[data-tactic-count="${box}"]`).textContent=tacticRows.filter(row=>row[box]).length;
  }
  if(get('search').value!==view.search)get('search').value=view.search;
@@ -270,7 +292,7 @@ function moveChosen(below,before=null){
 }
 // A box on a selected row counts for the whole selection.
 function tickTactic(row,box,value=!row[box]){
- for(const other of tacticListView.selected.has(row.id)?chosenTactics():[row])other[box]=value;
+ for(const other of tacticListView.selected.has(row.id)?chosenTactics():[row])if(!other.problem)other[box]=value;
  tacticListChanged();
 }
 function removeTactics(rows){
@@ -476,6 +498,7 @@ function openTacticList(){
   if(button?.dataset.runPlays)chooseRun({plays:button.dataset.runPlays});
   else if(button?.dataset.tacticDo)actions[button.dataset.tacticDo]();
   else if(row&&'tacticDrop' in button.dataset)removeTactics([row]);
+  else if(row&&'tacticRetry' in button.dataset)retryTactics(row);
   else if(row&&'tacticName' in button.dataset){tacticListView.renaming=row.id;drawTacticList();}
  };
  dialog.oninput=event=>{if(event.target.matches('[data-tactic-search]')){tacticListView.search=event.target.value;drawTacticList();}};
@@ -488,7 +511,7 @@ function openTacticList(){
    if(event.target.checkValidity()&&value)for(const other of tacticListView.selected.has(row.id)?chosenTactics():[row])other.weight=value;
    tacticListChanged();
   }
-  else if(all){const rows=tacticsShown(),value=!rows.every(row=>row[all]);rows.forEach(row=>{row[all]=value;});tacticListChanged();}
+  else if(all){const rows=tacticsShown().filter(row=>!row.problem),value=!rows.every(row=>row[all]);rows.forEach(row=>{row[all]=value;});tacticListChanged();}
  };
  const renamed=(event,keep)=>{
   const row=tacticRows.find(row=>row.id===tacticListView.renaming);if(!row)return;
