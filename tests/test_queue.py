@@ -349,8 +349,11 @@ class SeveralTests(QueueCase):
         self.ended(*together)
         self.assertEqual([(sorted(self.played[key]), self.inputs[key], app.JOBS[key]['metrics']) for key in together], alone)
         for key in together:
-            folder = app.JOBS[key]['_dir']
-            self.assertEqual(len(list(folder.glob('*_seed_*.jsonl'))), app.JOBS[key]['completed'])
+            # One log for each match. The logs of a finished experiment are packed behind it, so they are loose or packed.
+            folder, runs = app.JOBS[key]['_dir'], app.JOBS[key]['runs']
+            names = {path.name for path in folder.glob('*_seed_*.jsonl')} | {name for name in match_files.packed_in(folder).files if name.endswith('.jsonl')}
+            self.assertEqual((names, len(names)), ({run['log'] for run in runs}, app.JOBS[key]['completed']))
+            self.assertEqual([match_files.read(folder, run['log']).decode() for run in runs], [f"log {run['seed']}" for run in runs])
 
 
 class PlannedTests(QueueCase):
