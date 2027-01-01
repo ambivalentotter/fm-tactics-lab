@@ -2545,7 +2545,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def initialize_service():
     own_child_processes()
-    SAVE_LIBRARY.cleanup_stale_progress()
+    SAVE_LIBRARY.remove_leftovers()
     import desktop_match_log
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
