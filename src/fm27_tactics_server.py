@@ -2265,8 +2265,9 @@ class TacticsApi:
         path=urlparse(self.path).path
         if path=='/api/desktop-idle':
             with LOCK:
-                idle = not (PACKING.busy() or SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
-                return self.send({'idle':idle})
+                packing = PACKING.busy()
+                other = bool(SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
+                return self.send({'idle':not(packing or other),'packing':packing and not other})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/queue':return self.send(POOL.status())
         if path=='/api/data-directory':
