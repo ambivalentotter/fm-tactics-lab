@@ -2462,6 +2462,7 @@ def main():
     if args.stdio:
         from desktop_stdio import serve
         return serve(TacticsApi, request_size_limit)
+    ThreadingHTTPServer.request_queue_size=128  # the page asks for all its scripts at once
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     print(f'FM27 tactics lab: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()
