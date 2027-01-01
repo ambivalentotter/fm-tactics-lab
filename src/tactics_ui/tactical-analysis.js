@@ -194,6 +194,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   for(const name of ['discovery','verification']){
    const field=get(name);field.disabled=get('manual').hidden;
    get(name+'-range').hidden=field.disabled||field.checkValidity();
+   // A lab opens with its last entries and these settings folded: the reason must be in sight.
+   if(!get(name+'-range').hidden)dialog.querySelector('[data-sampling]').open=true;
   }
   if(!form.checkValidity()){get('estimate').textContent='';return;}
   const problem=career&&!selected.length?'请选择存档对手':conditions.problem()||(kind==='position'&&!chosenPositions.size?'请在球场上选择至少一个位置':'');

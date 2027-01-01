@@ -39,7 +39,7 @@ function open(saved){
  vm.runInContext('var activeJob,polledJob,selectedJob,view;'+read('tactical-analysis.js').split('const leftOutPosition')[0]
   +';labMemory=labMemoryStub;labConditions=labConditionsStub;labTabs=()=>"";bindLabTabs=()=>{};markLabTab=()=>{};openTacticalLab("position");',context);
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {get,sent,settle,form:element('form'),submit:element('[type=submit]'),
+ return {get,sent,settle,settings:element('[data-sampling]'),form:element('form'),submit:element('[type=submit]'),
   tick:async id=>{get('pitch').querySelectorAll('[data-lab-position]').find(button=>button.dataset.labPosition===id).onclick();await settle();},
   menus:()=>get('role-list').querySelectorAll('[data-role-for]'),
   choose:async(id,role)=>{const menu=get('role-list').querySelectorAll('[data-role-for]').find(menu=>menu.dataset.roleFor===id);menu.value=role;menu.oninput();element('form').oninput({target:menu});await settle();},
@@ -63,9 +63,11 @@ test('a match count outside its limits says so and leaves no old number of match
  await p.tick('DMC');
  assert.ok(!('exploration_count' in p.sent.at(-1)));
  await p.change('plan','manual');assert.equal(p.submit.disabled,false);
- await p.change('discovery','8');assert.equal(p.sent.at(-1).exploration_count,8);
+ await p.change('discovery','8');assert.equal(p.sent.at(-1).exploration_count,8);assert.ok(!p.settings.open);
  valid.discovery=false;const asked=p.sent.length;await p.change('discovery','2');
  assert.deepEqual([p.get('discovery-range').hidden,p.get('verification-range').hidden,p.get('estimate').textContent,p.sent.length],[false,true,'',asked]);
+ // Start waits for the entry, so the settings with the reason are not left folded.
+ assert.equal(p.submit.disabled,true);assert.equal(p.settings.open,true);
  // The automatic plan does not use the entry, so it does not wait for it either.
  await p.change('plan','automatic');
  assert.equal(p.get('discovery-range').hidden,true);assert.equal(p.sent.length,asked+1);assert.ok(!('exploration_count' in p.sent.at(-1)));
