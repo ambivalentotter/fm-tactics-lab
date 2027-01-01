@@ -7,6 +7,7 @@ import unittest.mock
 import source_path
 import desktop_best_rating as rating
 import desktop_best_search
+import desktop_points
 import desktop_best_tactic as best
 
 
@@ -232,6 +233,26 @@ class Flow(unittest.TestCase):
         before = best.design_digest(s)
         s['start'] = {'role|0|Winger': [.1, .05]}
         self.assertNotEqual(best.design_digest(s), before)
+
+    def test_the_measure_the_search_learns_from(self):
+        for s in (self.s, {**self.s, 'measure': 'xg'}, {**self.s, 'measure': 'points'}):
+            label, seed = best.evaluate(s, {}, {})['needs'][0]
+            side = s['contexts'][best.parse_label(s, label)[1]]['side']
+            teams = [dict(xg=.9, shots=8, shots_on_target=3), dict(xg=.9, shots=8, shots_on_target=3)]
+            teams[side] = dict(xg=2.1, shots=15, shots_on_target=7)
+            score = [1, 1]
+            score[side] = 2
+            run = dict(variant=label, seed=seed, verified=True, statistics={'teams': teams}, result={'score': score})
+            value = best.split_runs(s, [run])[0][0][2]
+            if s.get('measure') == 'points':
+                self.assertEqual(value, desktop_points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
+                for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
+                    self.assertRaises(ValueError, best.split_runs, s, [{**run, 'result': broken}])
+                del teams[side]['shots']
+                self.assertRaises(ValueError, best.split_runs, s, [run])
+            else:
+                self.assertAlmostEqual(value, 1.2)
+        self.assertEqual(len({best.design_digest(s) for s in (self.s, {**self.s, 'measure': 'points'})}), 2)
 
     def test_design_digest(self):
         self.assertEqual(best.design_digest(self.s), best.design_digest(json.loads(json.dumps(self.s, sort_keys=True))))
@@ -652,7 +673,7 @@ class EndsByItself(unittest.TestCase):
     def test_an_experiment_from_before_the_rule_is_the_same_to_the_last_figure(self):
         """Figures recorded with the version before the rule."""
         s = make()
-        self.assertEqual(best.design_digest(s), 'dc3cf6039a7311cdff67e1e381f93c2d43a763a197152d2b4d2ae02b5108a0ae')
+        self.assertEqual(best.design_digest(s), '25521dfa129272ba1f964943ea2ec68c8a7ff5208fcd6f317eaba699894f62ec')
         runs, tables = finish(s, EFFECTS)
         proof = tables[-1]['proof']
         self.assertEqual((len(runs), proof['look'], proof['verdict'], proof['early']), (1000, 4, 'better', None))

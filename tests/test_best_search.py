@@ -132,9 +132,19 @@ class V12(unittest.TestCase):
         rows, st = run(s, lambda o: 1. * (0 in o))
         self.assertFalse([o for o, _ in rows + st.rows(2, 100) if 0 in o])
 
+    def test_points_are_learned_on_the_scale_of_xg(self):
+        s = make([THREE, THREE], [(1, i, THREE[i], r) for i in range(5, 11) for r in 'ABC'])
+        rows, xg = run(s, lambda row: .5 * (0 in row) - .3 * (4 in row), 600)
+        g = random.Random(1)
+        matches = [(row, context, .5 * (0 in row) - .3 * (4 in row) + g.gauss(0, 1.31)) for row, context in rows]
+        points = m.learn({**s, 'measure': 'points'}, [(row, context, .624 * value) for row, context, value in matches], [600], rules(s))
+        self.assertIn(0, xg.best['options'])
+        self.assertEqual(points.best, xg.best)
+        self.assertAlmostEqual(points.noise, .624 * xg.noise)
+
     def test_nothing_skipped_and_version(self):
-        self.assertEqual(m.VERSION, 11); self.assertFalse(hasattr(m, 'WORTH')); self.assertFalse(hasattr(m.learn, '_open'))
-        self.assertEqual(best.VERSION, 11005)
+        self.assertEqual(m.VERSION, 12); self.assertFalse(hasattr(m, 'WORTH')); self.assertFalse(hasattr(m.learn, '_open'))
+        self.assertEqual(best.VERSION, 12005)
 
 
 if __name__ == '__main__':
