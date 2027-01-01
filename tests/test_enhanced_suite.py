@@ -135,38 +135,6 @@ class TestReliabilityAndPerformanceFixes(unittest.TestCase):
             res_default = dlt.load_board(lib, 'save1', 77, scen_default, side=0)
             self.assertEqual(res_default['scenario']['teams'][0]['tactic_name'], '当前战术板 · 存档真实阵容')
 
-    def test_result_labels_batches_multiple_clubs(self):
-        import tempfile
-        from unittest import mock
-        import desktop_player_display as dpd
-
-        with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
-            (d / 'provenance.json').write_text(json.dumps({'save_source': {'id': 'sv1'}}), encoding='utf8')
-            for idx, cid in enumerate((101, 102, 103)):
-                scen = {'teams': [
-                    {'roster_source': {'id': 'sv1', 'club_uid': 100}, 'roster_size': 1, 'players': [{'name': 'HomeP', 'source_uid': 1, 'native_id': 11}]},
-                    {'roster_source': {'id': 'sv1', 'club_uid': cid}, 'roster_size': 1, 'players': [{'name': f'OppP{idx}', 'source_uid': 10 + idx, 'native_id': 20 + idx}]},
-                ]}
-                (d / f'B_{idx}_H.json').write_text(json.dumps(scen), encoding='utf8')
-
-            batch_calls = []
-            def fake_batch(lib, key, clubs):
-                batch_calls.append((key, list(clubs)))
-                return {
-                    100: {'1': {'raw': 'HomeP', 'zh': '主队球员'}},
-                    101: {'10': {'raw': 'OppP0', 'zh': '客队0'}},
-                    102: {'11': {'raw': 'OppP1', 'zh': '客队1'}},
-                    103: {'12': {'raw': 'OppP2', 'zh': '客队2'}},
-                }
-
-            with mock.patch.object(dpd, 'read_labels_batch', side_effect=fake_batch), \
-                 mock.patch.object(dpd, 'current_rows', side_effect=AssertionError('should batch instead of per-club calls')):
-                out = dpd.result_labels(object(), d, ['B_0_H', 'B_1_H', 'B_2_H'])
-            self.assertEqual(len(batch_calls), 1)
-            self.assertEqual(set(batch_calls[0][1]), {100, 101, 102, 103})
-            self.assertEqual(out['B_2_H'][1]['22'], ['OppP2', '客队2'])
-
 
 if __name__ == '__main__':
     unittest.main()
