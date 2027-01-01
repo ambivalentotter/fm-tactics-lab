@@ -24,13 +24,13 @@ function matchEventDetails(run){
  const goals=events.goals||[],cards=events.cards||[];
  return `<section class="player-events">${events.scorers_verified_against_native_totals===false||events.cards_verified_against_native_totals===false?'<p class="notice">部分事件明细未通过原版终场计数核对，对应明细不计入批量分布。</p>':''}<h3>进球与助攻</h3><p class="tiny muted">位置依次为事件时的有球／无球战术位置；时间为原版比赛时钟。</p>${goals.length?goals.map(g=>`<div class="event-goal"><span class="tag">${eventClock(g)}</span><div><b>${g.own_goal?'乌龙球':'进球'}：</b>${g.scorer?eventPerson(g.scorer,run.variant):'身份未确认'}<br><b>助攻：</b>${eventPerson(g.assist,run.variant)}</div></div>`).join(''):'<p class="tiny muted">本场没有有效进球。</p>'}<h3>红黄牌</h3>${cards.length?cards.map(c=>`<div class="event-goal"><span class="tag ${c.card==='yellow'?'card-yellow':'card-red'}">${c.card==='yellow'?'黄牌':c.card==='second_yellow'?'两黄变红':'红牌'}</span><div>${eventClock(c)} · ${eventPerson(c.player,run.variant)}</div></div>`).join(''):'<p class="tiny muted">原版事件记录中没有红黄牌。</p>'}${events.cancelled_goals?.length?`<details><summary>取消的进球 · ${events.cancelled_goals.length}</summary>${events.cancelled_goals.map(g=>`<p>${eventClock(g)} · ${g.scorer?eventPerson(g.scorer,run.variant):'身份未确认'} · 已剔除</p>`).join('')}</details>`:''}</section>`;
 }
-// One table for the whole experiment: the matches added up, or only those of one tactic, team quality or venue.
+// One table for the whole experiment: the matches added up, or only those of one tactic or team quality.
 const distributionChoice=new Map();
 const distributionCounts=['goals','assists','own_goals','yellow_cards','red_cards'];
 function distributionVariants(j){
  return Object.entries(j.distributions||{}).filter(([,data])=>data.matches_with_events).map(([variant,data])=>{
   const game=j.schedule?.[variant];
-  return {variant,data,tested:game?.tested_side??0,group:game?.group??variant,quality:game?.matchup??'',venue:game?.venue??''};
+  return {variant,data,tested:game?.tested_side??0,group:game?.group??variant,quality:game?.matchup??''};
  });
 }
 // A player's number differs between home and away, his name does not; two of one name stay apart by number.
@@ -50,7 +50,7 @@ function distributionRows(parts,position){
 }
 function distributionBody(j){
  const choice=distributionChoice.get(j.id)||{},position=choice.by==='positions';
- const parts=distributionVariants(j).filter(part=>['group','quality','venue'].every(name=>!choice[name]||part[name]===choice[name]));
+ const parts=distributionVariants(j).filter(part=>['group','quality'].every(name=>!choice[name]||part[name]===choice[name]));
  const count=name=>parts.reduce((sum,{data})=>sum+data[name],0);
  const rows=distributionRows(parts,position).map(({person:p,variant,side,...row})=>`<tr><td>${position?esc(eventPosition(p.ip_position)+'／'+eventPosition(p.oop_position)):esc(resultPlayerName(p,variant,j))} <small class="muted">${esc(j.team_names?.[variant]?.[side]||['主队','客队'][side])}</small></td>${distributionCounts.map(name=>`<td>${row[name]}</td>`).join('')}</tr>`).join('');
  return `<p class="tiny muted">${count('matches_with_events')} 场有事件记录</p><div class="table-scroll"><table><thead><tr><th>${position?'有球／无球位置':'球员'}</th><th>进球</th><th>助攻</th><th>乌龙</th><th>黄牌</th><th>红牌</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -65,7 +65,7 @@ function eventDistribution(j){
   return ids.length<2?'':`<label>${label} ${select([{id:'',label:'全部'},...ids.map(id=>({id,label:names[id]}))],choice[name]||'',`data-distribution="${name}"`)}</label>`;
  };
  return `<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>球员与位置分布</summary><div class="card-body"><div class="distribution-menus">
-  ${menu('group','战术',{A:'战术 A',B:'战术 B'})}${menu('quality','球队实力',labMatchupNames)}${menu('venue','场地',{H:'主场',A:'客场'})}
+  ${menu('group','战术',{A:'战术 A',B:'战术 B'})}${menu('quality','球队实力',labMatchupNames)}
   <label>显示 ${select([{id:'players',label:'按球员统计'},{id:'positions',label:'按位置统计'}],choice.by||'players','data-distribution="by"')}</label></div>
   <div data-distribution-body>${distributionBody(j)}</div></div></details>`;
 }

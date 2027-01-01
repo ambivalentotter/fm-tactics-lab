@@ -192,8 +192,7 @@ class Matching(Case):
         self.assertAlmostEqual(row['xg'], 1.0)
         self.assertAlmostEqual(row['xga'], 3.4 / 3)
         self.assertAlmostEqual(row['net'], -.4 / 3)
-        self.assertEqual([(line['value'], line['n'], line['won'], line['lost']) for line in row['lines']['venue']],
-                         [('home', 2, 1, 0), ('away', 1, 0, 1)])
+        self.assertEqual(list(row['lines']), ['quality', 'experiment'])
         # An underdog's opponent is the favourite.
         self.assertEqual([(line['value'], line['n']) for line in row['lines']['quality']],
                          [('underdog', 1), ('favourite', 1), ('', 1)])
@@ -304,7 +303,7 @@ class Matching(Case):
         job = self.experiment(inputs, [match(label, 1, 1.0, side=sides[label]) for label in inputs],
                               schedule={label: {'group': 'B', 'tested_side': side} for label, side in sides.items()})
         record = self.record([job], taker)
-        self.assertEqual([item['field'] for item in record['circumstances']], ['venue'])
+        self.assertEqual(record['circumstances'], [])
 
 
 class Showing(Case):

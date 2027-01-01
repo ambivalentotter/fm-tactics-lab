@@ -375,12 +375,11 @@ class RunTests(unittest.TestCase):
         app.update_metrics(job, list(self.variants.items()))
         gap, low, high = job['points_gap']
         self.assertTrue(0 < low < gap < high)
-        # Each venue alone has 50 matches per tactic, too few.
-        self.assertEqual(job['points_gaps'], {'': [gap, low, high], 'venue=H': None, 'venue=A': None})
-        job['runs'] = runs(100)
+        # Home and away count together.
+        self.assertEqual(job['points_gaps'], {'': [gap, low, high]})
+        job['runs'] = [run for run in runs(100) if run['variant'].endswith('H')]
         app.update_metrics(job, list(self.variants.items()))
-        self.assertEqual({name for name, value in job['points_gaps'].items() if value}, {'', 'venue=H', 'venue=A'})
-        home = job['points_gaps']['venue=H']
+        home = job['points_gap']
         job['runs'] = runs(49)
         app.update_metrics(job, list(self.variants.items()))
         self.assertIsNone(job['points_gap'])

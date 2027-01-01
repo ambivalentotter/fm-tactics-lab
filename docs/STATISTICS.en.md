@@ -38,7 +38,7 @@ An estimate describes the matches played: these opponents, venues and team quali
 
 ## Whole-match comparison
 
-- The verdict is the estimated points gap of B over A with its 95% range. With paired matches it rests on the differences of the pairs, so what two matches with the same seed share drops out. It is given once all matches are played; before that the page shows the figure alone. Under a filter by team quality or venue a second gap rests on the matches the filter leaves.
+- The verdict is the estimated points gap of B over A with its 95% range. With paired matches it rests on the differences of the pairs, so what two matches with the same seed share drops out. It is given once all matches are played; before that the page shows the figure alone. Under a filter by team quality a second gap rests on the matches the filter leaves.
 - With equal tactics a simulated verdict was wrong in 4.5% to 5.9% of runs, with 100 to 1,500 matches per tactic, home and away or at home only. A true gap of 0.10 points per match is found in 80% of runs with about 1,500 matches per tactic, 0.15 with about 550, and 0.20 with about 250.
 - For points won and the xG difference, with paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means. Both use the same method; the range of a single tactic is the 95% t interval of its mean. When every match gave the same points, no range is shown for points.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
@@ -63,7 +63,7 @@ An estimate describes the matches played: these opponents, venues and team quali
 
 ## Detailed analysis
 
-The rows by opponent strength, venue and league describe the matches played. They are not tests: the card names no difference as real, and whether A and B differ is tested in the whole-match comparison only.
+The rows by opponent strength and league describe the matches played. They are not tests: the card names no difference as real, and whether A and B differ is tested in the whole-match comparison only.
 
 - The ranges of points and net xG are 95% Student t intervals on the mean per match, with the blocks and the equal weights of the whole-match comparison. Points and their range are multiplied by 38. With fewer than two matches, or when all results are equal, there is no range.
 - Opponents are ranked by the average of all attributes of their starting eleven and split into thirds, or into two groups if there are fewer than six.

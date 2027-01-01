@@ -886,8 +886,8 @@ QUALITIES = ('underdog', 'even', 'favourite', '')
 
 def _circumstances(matches):
     """The circumstances in which the matches differ: {field: [value]}, in the order shown."""
-    values = {field: Counter(match[field] for match in matches) for field in ('quality', 'venue', 'familiarity', 'importance')}
-    order = {'quality': QUALITIES.index, 'venue': ('home', 'away').index}
+    values = {field: Counter(match[field] for match in matches) for field in ('quality', 'familiarity', 'importance')}
+    order = {'quality': QUALITIES.index}
     found = {field: sorted(counts, key=order.get(field, lambda value: (len(value), value)))
              for field, counts in values.items() if len(counts) > 1}
     # Squads change with the team quality, so they count as different only within one.
@@ -930,7 +930,7 @@ def record(ready, tactic, ids=None, changed=False, minimum=0, where=None, opened
         side = entry['tested'] if teams[0] == teams[1] else teams.index(tactic)
         setting = data['settings'][entry['sides'][side][1]]
         own, other = setting['familiarity']
-        match = {'opponent': teams[1 - side], 'venue': ('home', 'away')[side], 'quality': setting['quality'] or '',
+        match = {'opponent': teams[1 - side], 'quality': setting['quality'] or '',
                  'familiarity': '' if own is None and other is None else f'{own or "-"}:{other or "-"}',
                  'importance': '' if setting['importance'] is None else str(setting['importance']),
                  'setup': setting['setup'], 'about': setting['about'],

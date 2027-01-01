@@ -1,5 +1,5 @@
 'use strict';
-// Detailed analysis of a finished experiment: team figures by opponent strength, venue and league,
+// Detailed analysis of a finished experiment: team figures by opponent strength and league,
 // goals by 15 minutes and the tested team's players. Nothing is worked out before the card is opened.
 // The team figures use the functions of the A/B card (experiment-results.js), so both always agree;
 // the rest needs the match inputs and comes from desktop_enhanced_analytics.py.
@@ -81,7 +81,6 @@ const detailedAnalysis=(()=>{
   const leagues=new Map(matches.map(league).filter(game=>game?.league_name).map(game=>[game.league_key??game.league_name,game.league_name]));
   return [
    ['对手实力',strength.map(part=>pick(STRENGTH[part.id],match=>part.keys.includes(match.key)))],
-   ['比赛地点',[pick('主场比赛',match=>match.venue==='H'),pick('客场比赛',match=>match.venue==='A')]],
    ['联赛',[...leagues].map(([key,name])=>pick(name,match=>(league(match)?.league_key??league(match)?.league_name)===key,true))],
   ].map(([title,rows])=>({title,rows:rows.filter(row=>row.matches.length).map(row=>({label:row.label,name:row.name,...teamRow(row.matches)}))}))
    .filter(section=>section.rows.length>1);

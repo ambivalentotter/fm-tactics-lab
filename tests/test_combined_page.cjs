@@ -52,8 +52,7 @@ assert.match(c.resultsView(),/另有 30 套，请输入名称/);state.tactics=lo
 const quality={field:'quality',values:[{value:'underdog',n:10},{value:'favourite',n:30}]};
 const setup={field:'setup',values:[{value:'1',n:30},{value:'21',n:10}],setups:{1:{differs:[],experiments:[['a','A'],['b','']]},2:{differs:['setpieces','rival_players'],experiments:[['a','B']]},21:{differs:[],experiments:[['b','']]}}};
 const record={...named('x','Press'),experiments:[{id:'a',n:30},{id:'b',n:10}],chosen:['a','b'],
- circumstances:[quality,{field:'venue',values:[{value:'home',n:20},{value:'away',n:20}]},
-  {field:'familiarity',values:[{value:'',n:10},{value:'70:50',n:30}]},{field:'importance',values:[{value:'',n:1},{value:'13',n:39}]},setup],
+ circumstances:[quality,{field:'familiarity',values:[{value:'',n:10},{value:'70:50',n:30}]},{field:'importance',values:[{value:'',n:1},{value:'13',n:39}]},setup],
  where:{},rows:[{...named('y','Block',{variant:1}),itself:false,...figures(30,15,5,.5)},{...named('x','Press'),itself:true,...figures(9,3,3,0)},
   {...named('q',''),itself:false,...figures(1,0,0,-1.5,{points_range:null,net_range:null})}],
  total:{...figures(40,18,8,.3),mix:[quality]},hidden:{tactics:0,matches:0},changed:0,duplicates:0,conflicts:0};
@@ -76,11 +75,11 @@ for(const [key,direction,want] of [['net',1,'未命名战术,Press,Block #1'],['
 state.sort={key:'n',direction:-1};
 // An open row shows the same figures by circumstances.
 state.open.add('y');
-record.rows[0].lines={quality:[{value:'underdog',...figures(10,2,2,-.4)},{value:'',...figures(20,13,3,.9)}],venue:[{value:'away',...figures(30,15,5,.5)}],
+record.rows[0].lines={quality:[{value:'underdog',...figures(10,2,2,-.4)},{value:'',...figures(20,13,3,.9)}],
  setup:[{value:'1',...figures(30,15,5,.5)},{value:'2',...figures(3,1,0,1)},{value:'21',...figures(1,1,0,1)}],experiment:[{value:'a',...figures(30,15,5,.5)}]};
 html=c.resultsView();clean(html);
 assert.match(html,/>劣势<\/th><td class="ab-first">10<\/td><td>2<\/td><td>2<\/td><td>6<\/td>[\s\S]*ab-delta down">-0\.40/);
-assert.match(html,/按编辑内容/);assert.match(html,/在客场/);assert.match(html,/组合 1<small class="tactic-note" translate="no">Test a · A, Test b</);assert.match(html,/组合 2<small class="tactic-note">与组合 1 不同：定位球与队长, 对手的球员或首发<\/small><small[^>]*>Test a · B</);assert.match(html,/其他组合/);
+assert.match(html,/按编辑内容/);assert.match(html,/组合 1<small class="tactic-note" translate="no">Test a · A, Test b</);assert.match(html,/组合 2<small class="tactic-note">与组合 1 不同：定位球与队长, 对手的球员或首发<\/small><small[^>]*>Test a · B</);assert.match(html,/其他组合/);
 // What is left out is said, with the total's rule.
 record.experiments[0].changed=20;assert.match(c.resultsView(),/30 场<\/small><small>10 场计入/);
 state.minimum=5;state.changed=true;

@@ -21,7 +21,7 @@ const combinedParts={mentality:'心态',team:'球队指令',positions:'位置与
 const combinedAbout={players:'球员或首发',rival_players:'对手的球员或首发',setpieces:'定位球与队长',rival_setpieces:'对手的定位球与队长',engine:'引擎或比赛设置'};
 const combinedLeft={record:'没有引擎记录',inputs:'保存的比赛输入缺失或已改变',version:'此版本无法还原当时发给引擎的输入',
  unverified:'未通过校验',noxg:'没有 xG 记录',unreadable:'实验无法读取'};
-const combinedFields={quality:'球队实力',venue:'场地',familiarity:'战术熟悉度',importance:'比赛重要性',setup:'球员、定位球或引擎',experiment:'实验'};
+const combinedFields={quality:'球队实力',familiarity:'战术熟悉度',importance:'比赛重要性',setup:'球员、定位球或引擎',experiment:'实验'};
 const combinedColumns=[['n','场数'],['won','胜'],['drawn','平'],['lost','负'],['points','场均实得积分'],['points_range','95% 区间'],
  ['net','场均净 xG'],['net_range','95% 区间'],['xg','xG'],['xga','对手 xG']];
 const combinedGroups=new Set(['n','points','net','xg']);
@@ -79,7 +79,6 @@ function combinedExperiments(){
 
 function combinedValue(field,value,setups){
  if(field==='quality')return labMatchupNames[value]??'按编辑内容';
- if(field==='venue')return value==='home'?'在主场':'在客场';
  if(field==='familiarity')return value?`本方 ${esc(value.split(':')[0])}，对手 ${esc(value.split(':')[1])}`:'未设置';
  if(field==='importance')return value?esc(value):'由引擎计算';
  if(field==='experiment')return `<span translate="no">${esc(combinedJob(value))}</span>`;

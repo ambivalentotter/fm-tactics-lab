@@ -88,18 +88,18 @@ The results page stays on the experiment you opened while others start, play and
 
 Tick two or more tactics to test in the tactic list and run. They are compared by **estimated points**: how many points per match one tactic brings more than another under the same conditions, with a 95% range. With fewer than 100 matches per tactic the xG difference decides, and the page says so. **Points won** are the points the matches really brought. [Estimated points (xP)](#estimated-points-xp) explains both and how to read a range.
 
-**Two tactics.** The verdict is at the top. Below it are points won and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A: in total, per team quality, at home and away, and per opponent. The ranges in this table belong to points won and xG difference alone and can differ from the verdict, which rests on estimated points. Everything else is under **More statistics**, grouped into attack, defence and ball.
+**Two tactics.** The verdict is at the top. Below it are points won and xG difference per match, each with a 95% range, and xG for and against, for A, B and B minus A: in total, per team quality and per opponent. The ranges in this table belong to points won and xG difference alone and can differ from the verdict, which rests on estimated points. Everything else is under **More statistics**, grouped into attack, defence and ball.
 
 **Three or more tactics.** They are ranked by estimated points.
 
 - Every row gives the difference to a reference, at first the leading tactic, with its 95% range. You can choose another reference.
 - A tactic marked **Behind** is clearly worse than the first. Those not marked may still be as good as it.
-- Open a row to see its figures by team quality, venue and opponent.
-- Below the ranking, one table gives every tactic's matches, points won, xG difference, xG and xG against at each team quality, and another the same at home and away. The best value of a column is marked.
+- Open a row to see its figures by team quality and opponent.
+- Below the ranking, one table gives every tactic's matches, points won, xG difference, xG and xG against at each team quality. The best value of a column is marked.
 - The last table gives the xG difference by opponent, one column per tactic: green for positive, red for negative. Point at a value for its range and number of matches.
 - Click a heading to sort by that column, again to reverse the order, and a third time for the original order.
 
-**Filter.** **Team quality** and **Venue** above the tables limit them, and the estimated points beside them, to those matches. The verdict above, and which tactics are first or behind, always rest on all matches. If a tactic has fewer than 100 of the chosen matches, two tactics are shown without an estimate, and three or more with the xG difference.
+**Filter.** **Team quality** above the tables limits them, and the estimated points beside them, to the matches at that quality. The verdict above, and which tactics are first or behind, always rest on all matches. If a tactic has fewer than 100 of the chosen matches, two tactics are shown without an estimate, and three or more with the xG difference.
 
 **Dropping tactics early.** With **Drop weak tactics early**, tactics that are clearly behind stop after a quarter and after half of the matches, but never before 100 each. The matches they no longer play go to the others, so the total stays the same. It needs at least 200 matches per tactic. A dropped tactic keeps its results and is marked with the round it left after.
 
@@ -113,13 +113,13 @@ With a team quality chosen, A and B use the same standard players, so different 
 
 ### Tactic record
 
-Experiment results has two tabs. **One experiment** shows the experiments one by one; its list can be narrowed by tactic and by opponent. **Tactic record** shows how one tactic fared against every other, over all experiments. Choose a tactic, then the experiments it was in (all at first). The list shows tactics with more than 200 matches, a limit you can change beside the search box. Each opponent tactic has one row with matches, wins, draws, losses, points won and xG difference per match with 95% ranges, and xG for and against. Opening a row shows the same figures by team quality, venue, familiarity, experiment, and players, set pieces or engine, wherever they differ. The last row is the total of the rows in the table and shows what it is made of. The record describes what was played. Two tactics whose opponents or team qualities differed cannot be compared by it.
+Experiment results has two tabs. **One experiment** shows the experiments one by one; its list can be narrowed by tactic and by opponent. **Tactic record** shows how one tactic fared against every other, over all experiments. Choose a tactic, then the experiments it was in (all at first). The list shows tactics with more than 200 matches, a limit you can change beside the search box. Each opponent tactic has one row with matches, wins, draws, losses, points won and xG difference per match with 95% ranges, and xG for and against. Opening a row shows the same figures by team quality, familiarity, experiment, and players, set pieces or engine, wherever they differ. The last row is the total of the rows in the table and shows what it is made of. The record describes what was played. Two tactics whose opponents or team qualities differed cannot be compared by it.
 
 A tactic is its mentality, team instructions, positions, roles, player instructions and opposition instructions, whatever its name. Other players, another line-up, or other set pieces, takers and captains are another setup of the same tactic, so A and B of a comparison that differ only in these count for one tactic and are told apart in the open row. Every match counts from the tactic's own side, also where it was the opponent, and a match that two experiments played counts once. Changed versions that a lab or search only tried are left out unless you add them.
 
 ### Detailed analysis
 
-Ordinary, two-tactic and save match results have a section with results by venue and opponent strength, goals by 15-minute period, and every player's goals, assists, cards and minutes. Choose the columns. Player figures are only there when fast mode was off. The section describes the matches played; whether A and B differ is answered by the verdict above it.
+Ordinary, two-tactic and save match results have a section with results by opponent strength, goals by 15-minute period, and every player's goals, assists, cards and minutes. Choose the columns. Player figures are only there when fast mode was off. The section describes the matches played; whether A and B differ is answered by the verdict above it.
 
 ## Estimated points (xP)
 
@@ -216,7 +216,7 @@ The range covers the luck of the matches, what the three figures usually miss ab
 
 ### Filters and home matches
 
-With **Team quality** or **Venue** set, xP is worked out again from the matches that are left. Each tactic needs 100 of those as well.
+With **Team quality** set, xP is worked out again from the matches that are left. Each tactic needs 100 of those as well.
 
 With home matches only, xP is the gap per home match, and the page says "per home match". That is also the case when **Venue** is left unchanged in the options. In the matches checked, home matches named the same better tactic as home and away together, but the gap was about 10% larger. For a whole season, play home and away.
 

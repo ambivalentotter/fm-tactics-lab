@@ -26,11 +26,11 @@ assert.equal(c.distributionRows(c.distributionVariants(twins),false).length,2);
 // One closed section with the totals; a selector only where there is a choice.
 const html=c.eventDistribution(job);
 assert.equal(html.match(/<table/g).length,1);assert.match(html,/^<details class="card ab-more event-distribution" data-fold-key="event-distribution"><summary>/);
-assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.match(html,/场地/);assert.doesNotMatch(html,/战术 A/);
-assert.doesNotMatch(c.eventDistribution(twins),/球队实力|场地/);
+assert.match(html,/40 场有事件记录/);assert.match(html,/球队实力/);assert.doesNotMatch(html,/场地|[主客]场/);assert.doesNotMatch(html,/战术 A/);
+assert.doesNotMatch(c.eventDistribution(twins),/球队实力/);
 assert.equal(c.eventDistribution({id:'n',distributions:{}}),'');
-c.distributionChoice.set('x',{quality:'underdog',venue:'A'});
-assert.match(c.distributionBody(job),/10 场有事件记录/);assert.doesNotMatch(c.distributionBody(job),/未通过核对/);
+c.distributionChoice.set('x',{quality:'underdog'});
+assert.match(c.distributionBody(job),/20 场有事件记录/);assert.doesNotMatch(c.distributionBody(job),/未通过核对/);
 job.distributions.B_0_A.unverified_goal_matches=1;assert.match(c.distributionBody(job),/未通过核对/);
 
 // The key figures start with points and xG difference, each with its range; without a range they say so. A comparison has them in its report.

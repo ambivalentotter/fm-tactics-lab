@@ -72,6 +72,9 @@ const vm = require('node:vm');
  job.status='running';
  assert(!context.attributeScreenReport(job).includes('继续未完成场次即可生成报告。'));
  job.attribute_report=savedReport;
+ // Home and away matches against an opponent are one figure; two opponents of one name stay apart.
+ assert.deepEqual(JSON.parse(JSON.stringify(context.attributeOpponents([0,1].flatMap(twin=>[{name:'X',matchup:'even',reverse:0,n:30,delta:.1+twin},{name:'X',matchup:'even',reverse:1,n:10,delta:.5+twin}])
+  .concat({name:'Y',n:0,delta:null})))).map(row=>[row.name,row.n,row.delta==null?null:+row.delta.toFixed(3)]),[['X',40,.2],['X',40,1.2],['Y',0,null]]);
  // Judged by estimated points, with the xG difference beside them.
  const pointed=JSON.parse(JSON.stringify(job));pointed.attribute_screen.measure='points';
  for(const row of pointed.attribute_report){row.exploration.metrics={estimated_points:{delta:.011}};row.metrics.xg_difference={delta:.033};}
