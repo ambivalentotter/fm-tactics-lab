@@ -6,7 +6,7 @@
 const FM27Fold=(()=>{
  const STORE='fm27-fold';
  // Blocks that are not sections: the page heading, one-line messages and empty states.
- const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','result-tabs','result-filters','small-note'];
+ const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','result-tabs','small-note'];
  // Blocks that only lay out the sections inside them.
  const LAYOUT=['result-layout','result-columns','dual-boards','combined-view'];
  // Headings a section may already have, in order of preference.
@@ -79,18 +79,20 @@ const FM27Fold=(()=>{
   for(const inner of root.querySelectorAll('details[data-fold-key]:not(.fold)')){
    inner.classList.add('fold');inner.open=open(inner,inner.dataset.foldKey);
   }
-  let bar=kids(root).find(child=>has(child,['fold-bar']));
+  let bar=root.querySelector('.fold-bar');
   if(found.length&&!bar){
    bar=document.createElement('div');bar.className='fold-bar';
    bar.innerHTML='<button type="button" class="button small" data-fold-all="closed">全部折叠</button><button type="button" class="button small" data-fold-all="open">全部展开</button>';
-   root.prepend(bar);
+   // Beside the tabs where the page has them.
+   const tabs=kids(root).find(child=>has(child,['result-tabs']));
+   tabs?tabs.append(bar):root.prepend(bar);
   }
   if(bar&&!found.length)bar.remove();
   return found;
  }
  function set(element,isOpen){state[element.dataset.foldKey]=isOpen;show(element,isOpen);}
- // The tabs and filters of the results page come first, then the experiment's name and straight
- // after it the Batch simulation panel, whatever each result type has put above them.
+ // The tabs of the results page come first, then one card with the experiment's name and how the run
+ // stands, whatever each result type has put above them.
  function block(html,open){
   const start=html.indexOf(open);
   if(start<0)return ['',html];
@@ -102,12 +104,13 @@ const FM27Fold=(()=>{
   return end<0?['',html]:[html.slice(start,end),html.slice(0,start)+html.slice(end)];
  }
  function batchFirst(html){
-  const [tabs,view]=block(html,'<div class="result-tabs"'),[filters,page]=block(view,'<div class="result-filters"');
+  const [tabs,page]=block(html,'<div class="result-tabs"');
   const [name,rest]=block(page,'<div class="card experiment-heading">'),[panel,body]=block(rest,'<div class="card batch-status">');
+  const top=tabs+(name&&panel?name.slice(0,-6)+panel.replace('card batch-status','batch-status')+'</div>':name+panel);
   // A lab's page reads verdict first, then what it was measured under, as the A/B page does.
   const conditions=body.match(/<p class="experiment-conditions[\s\S]*?<\/p>/)?.[0],report=body.indexOf('tactical-lab-results'),end=Math.max(body.indexOf('<div class="result-head">'),body.indexOf('<!--result-head-->'));
-  if(conditions&&report>body.indexOf(conditions)&&end>report)return tabs+filters+name+panel+body.slice(0,end).replace(conditions,'')+conditions+body.slice(end);
-  return tabs+filters+name+panel+body;
+  if(conditions&&report>body.indexOf(conditions)&&end>report)return top+body.slice(0,end).replace(conditions,'')+conditions+body.slice(end);
+  return top+body;
  }
  return {apply,sections,set,save,key,batchFirst,state:()=>state};
 })();

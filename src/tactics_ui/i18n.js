@@ -103,7 +103,8 @@ window.FM27I18n = (() => {
   }
  }
  function translate(source, protectedNames = names) {
-  if (language !== 'en' || !/[\u3400-\u9fff]/.test(source)) return source;
+  if (language !== 'en') return source;
+  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ');
   const whole = source.trim();
   // Phrases mixing Chinese with Latin text, such as xG, are only found whole.
   const complete = message(source, protectedNames) ?? (protectedNames.has(whole) || !Object.hasOwn(dictionary, whole) ? undefined : dictionary[whole]);
@@ -117,7 +118,7 @@ window.FM27I18n = (() => {
    }
   }
   text = text.replace(/[\u3400-\u9fff]+/g, word => dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `)
-   .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ')
+   .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
    .replace(/\s+([,;:.!?])/g,'$1')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);

@@ -7,7 +7,7 @@
 // A row: {id, name, below, test, opponent, weight, tactic}; while its file is read, tactic is null.
 const tacticBoxes=['test','opponent'];
 let tacticRows=[],tacticPoolWritten=null,tacticListDialog=null;
-const tacticListView={selected:new Set(),anchor:null,focus:null,search:'',status:'',renaming:null};
+const tacticListView={selected:new Set(),anchor:null,focus:null,search:'',status:'',renaming:null,removed:null};
 
 // Tactics -------------------------------------------------------------------
 const tacticSignatures=new WeakMap();
@@ -133,13 +133,16 @@ function tacticListChanged(){
 // Files ---------------------------------------------------------------------
 // New tactics stand at the top of the list, in the order of the files, are tested and stay selected. Up to four
 // files are read at once; each keeps its place and shows as soon as it is read.
+let tacticImport=null; // what is being read: files dropped meanwhile are counted with it
 async function importTactics(files){
  const rows=files.map(file=>({...newTactic(file.name.replace(/\.fmf$/i,''),null),file}));
- const failures=[],again=[];let done=0,next=0;
+ const now=tacticImport??={done:0,total:0,failures:[],again:[]},{failures,again}=now;let next=0;
+ now.total+=rows.length;
  placeTactics(rows,false,topOfTactics(false));
  tacticListView.search='';
  const tell=()=>{
-  const parts=[done<rows.length?`正在读取 ${done} / ${rows.length}`:`已读取 ${rows.length-failures.length-again.length} 套战术`];
+  const reading=now.done<now.total,parts=[reading?`正在读取：已完成 ${now.done} / ${now.total}`:`已读取 ${now.total-failures.length-again.length} 套战术`];
+  if(!reading)tacticImport=null;
   if(again.length)parts.push(`已在列表中：${again.join('、')}`);
   tacticListView.status=parts.map(text=>`<span>${esc(text)}</span>`).join('')
    +failures.map(({name,problem})=>`<span><span translate="no">${esc(name)}</span>: <span>${esc(problem)}</span></span>`).join('');
@@ -159,7 +162,7 @@ async function importTactics(files){
     tacticRows=tacticRows.filter(other=>other!==extra);tacticListView.selected.add(kept.id);again.push(row.name);
    }
   }catch(error){tacticRows=tacticRows.filter(other=>other!==row);failures.push({name:file.name,problem:error.message});}
-  delete row.file;done++;tell();
+  delete row.file;now.done++;tell();
   tacticListChanged();
  };
  tell();
@@ -188,7 +191,7 @@ function tacticRowHtml(row,size){
  const facts=row.tactic?`<span class="tactic-shape">${tacticShape(row.tactic.phases[0])}</span><span class="tactic-shape">${tacticShape(row.tactic.phases[1])}</span><span class="tactic-mentality">${esc(tacticMentality(row.tactic.mentality))}</span>`
   :'<span class="tactic-reading" role="status">正在读取…</span>';
  return `<div class="tactic-row${row.test||row.opponent?'':' resting'}" role="row" tabindex="${focus===row.id?0:-1}" data-tactic-row="${row.id}" aria-selected="${selected.has(row.id)}">
-  <i class="tactic-grip" aria-hidden="true">⠿</i>${tacticBoxes.map(box=>`<label class="tactic-box"><input type="checkbox" data-tactic-box="${box}" tabindex="-1" ${row[box]?'checked':''} aria-label="${tacticBoxNames[box]}">${tacticMatches(row,box,size)}</label>`).join('')}<span class="tactic-share">${row.opponent?`<input type="number" min="1" max="1000" step="1" data-tactic-share tabindex="-1" value="${row.weight||1}" ${size.many?'disabled':''} aria-label="比例">`:''}</span>${title}${facts}
+  <i class="tactic-grip" aria-hidden="true">⠿</i>${tacticBoxes.map(box=>`<label class="tactic-box"><input type="checkbox" data-tactic-box="${box}" tabindex="-1" ${row[box]?'checked':''} aria-label="${tacticBoxNames[box]}">${tacticMatches(row,box,size)}</label>`).join('')}<span class="tactic-share">${row.opponent?`<input type="number" min="1" max="1000" step="1" data-tactic-share tabindex="-1" value="${row.weight||1}" aria-label="比例">`:''}</span>${title}${facts}
   <span class="tactic-tools"><button type="button" data-tactic-name tabindex="-1" title="改名" aria-label="改名">✎</button><button type="button" data-tactic-drop tabindex="-1" title="移除" aria-label="移除">✕</button></span></div>`;
 }
 function drawTacticList(){
@@ -209,7 +212,11 @@ function drawTacticList(){
   dialog.querySelector(`[data-tactic-count="${box}"]`).textContent=tacticRows.filter(row=>row[box]).length;
  }
  if(get('search').value!==view.search)get('search').value=view.search;
+ // Shares say nothing with one opponent, nor where every opponent plays equally often.
+ dialog.dataset.shares=!size.many&&size.opponents.length>1;
  get('chosen').hidden=!chosen.length;
+ get('board').textContent=chosen.length===1&&chosen[0].below?'放到战术板（客队）':'放到战术板（主队）';
+ get('board').disabled=chosen.length!==1||!chosen[0].tactic;
  get('selected').textContent=`已选 ${chosen.length} 套`;
  dialog.querySelector('[data-tactic-do="up"]').disabled=!chosen.some(row=>row.below);
  dialog.querySelector('[data-tactic-do="down"]').disabled=!chosen.some(row=>!row.below);
@@ -253,13 +260,31 @@ function tickTactic(row,box,value=!row[box]){
 }
 function removeTactics(rows){
  const gone=new Set(rows),at=tacticsShown().indexOf(rows[0]);
- if(rows.length>1&&!confirm(`从列表中移除 ${rows.length} 套战术？FMF 文件不受影响。`))return;
+ tacticListView.removed={rows:tacticRows.filter(row=>gone.has(row)),before:tacticRows};
  tacticRows=tacticRows.filter(row=>!gone.has(row));
  const next=tacticsShown()[at]??tacticsShown().at(-1);
  if(next)tacticListView.focus=next.id;
- tacticListView.status=`<span>已移除 ${rows.length} 套</span>`;
+ tacticListView.status=`<span><span>已移除</span> ${rows.length>1?`<span>${rows.length} 套战术</span>`:`<span translate="no">${esc(rows[0].name)}</span>`}</span><button type="button" class="tactic-undo" data-tactic-do="undo">撤销</button>`;
  tacticListChanged();
  if(next)focusTactic(next);
+}
+// Each tactic goes back before the one it stood before, or to the end of its side.
+function undoRemoval(){
+ const {rows,before}=tacticListView.removed;
+ for(const row of [...rows].reverse())placeTactics([row],row.below,before.slice(before.indexOf(row)+1).find(next=>next.below===row.below&&tacticRows.includes(next))??null);
+ tacticListView.removed=null;tacticListView.status='';tacticListView.search='';
+ tacticListView.selected=new Set(rows.map(row=>row.id));tacticListView.anchor=rows[0].id;
+ tacticListChanged();focusTactic(rows[0]);
+}
+// The tactic of a row for the home team, or for the away team from below the line.
+function tacticToBoard(row){
+ const to=row.below?1:0,now=tacticSignature(boardTactic(to).tactic);
+ if(!tacticRows.some(other=>other.tactic&&tacticSignature(other.tactic)===now)
+  &&!confirm(to?'客队现在的战术不在列表中，将被替换。继续吗？':'主队现在的战术不在列表中，将被替换。继续吗？'))return;
+ state=wearingTactic(state,row,to);side=to;save();
+ tacticListView.status=`<span>${to?'已放到战术板（客队）':'已放到战术板（主队）'}</span>`;
+ if(view==='tactics')render();
+ tacticsChanged();drawTacticList();
 }
 function tacticListKeys(event,row){
  const view=tacticListView,shown=tacticsShown(),step={ArrowDown:1,ArrowUp:-1}[event.key],key=event.key.toLowerCase();
@@ -397,14 +422,14 @@ function openTacticList(){
  dialog.innerHTML=`<div class="tactic-list-top"><h2 id="tactic-list-title">运行什么</h2>
   <span class="segmented" data-run-choice role="group" aria-labelledby="tactic-list-title"><button type="button" data-run-plays="board">主队对客队（战术板上的两队）</button><button type="button" data-run-plays="list">战术列表</button></span>
   <input type="search" data-tactic-search placeholder="按名称搜索" aria-label="按名称搜索">
-  <span class="tactic-chosen" data-tactic-chosen hidden><span class="tiny" data-tactic-selected role="status"></span><button type="button" class="button small" data-tactic-do="up" title="Alt + ↑">↑ 移到线上</button><button type="button" class="button small" data-tactic-do="down" title="Alt + ↓">↓ 移到线下</button><button type="button" class="button small" data-tactic-do="remove" title="Delete">移除</button></span>
   <span class="tactic-add"><button type="button" class="button small primary" data-tactic-do="import">导入 FMF</button><input type="file" accept=".fmf" multiple hidden data-tactic-files>
   <button type="button" class="button small" data-tactic-do="home">加入主队战术</button><button type="button" class="button small" data-tactic-do="away">加入客队战术</button><button type="button" class="button small" data-tactic-do="close">关闭</button></span></div>
   <div class="run-board" data-run-board hidden></div>
   <div class="tactic-rows" role="grid" aria-multiselectable="true" aria-labelledby="tactic-list-title" data-tactic-rows>
-   <div class="tactic-columns"><span></span>${tacticBoxes.map(box=>`<label title="${box==='test'?'T':'O'}"><input type="checkbox" data-tactic-all="${box}"><span>${tacticBoxNames[box]}</span><b data-tactic-count="${box}"></b></label>`).join('')}<span data-tactic-run-only title="对手之间的场数比例。比较三套或更多战术时，每个对手场数相同。">比例</span><span>战术</span><span>有球</span><span>无球</span><span>比赛心态</span><span></span></div>
+   <div class="tactic-columns"><span></span>${tacticBoxes.map(box=>`<label title="${box==='test'?'T':'O'}"><input type="checkbox" data-tactic-all="${box}"><span>${tacticBoxNames[box]}</span><b data-tactic-count="${box}"></b></label>`).join('')}<span data-tactic-run-only title="对手之间的场数比例">比例</span><span>战术</span><span>有球</span><span>无球</span><span>比赛心态</span><span></span></div>
    <div data-tactic-above></div><div class="tactic-line"></div><div data-tactic-below></div></div>
-  <p class="tactic-status tiny" data-tactic-status role="status"></p>
+  <div class="tactic-under"><p class="tactic-status tiny" data-tactic-status role="status"></p>
+   <span class="tactic-chosen" data-tactic-chosen hidden><span class="tiny" data-tactic-selected role="status"></span><button type="button" class="button small" data-tactic-do="up" title="Alt + ↑">↑ 移到线上</button><button type="button" class="button small" data-tactic-do="down" title="Alt + ↓">↓ 移到线下</button><button type="button" class="button small" data-tactic-do="board" data-tactic-board></button><button type="button" class="button small" data-tactic-do="remove" title="Delete">移除</button></span></div>
   <div class="tactic-run"><p class="tiny" data-tactic-run role="status"></p>
    <label class="tiny" data-tactic-early title="明显落后的战术在四分之一和一半的比赛后停止，省下的比赛分给其他战术。"><input type="checkbox">提前淘汰落后的战术</label>
    <button type="button" class="button small" data-tactic-do="best">寻找最佳战术 →</button></div>`;
@@ -419,7 +444,7 @@ function openTacticList(){
   away:()=>{const {name,tactic}=boardTactic(1);added(addTactic(name,tactic,true),'已加入客队战术','客队战术已在列表中');},
   best:()=>{dialog.close();labKind='best';view='lab';render();window.scrollTo(0,0);},
   up:()=>moveChosen(false),down:()=>moveChosen(true,tacticRows.find(row=>row.below&&!tacticListView.selected.has(row.id))),
-  remove:()=>removeTactics(chosenTactics()),
+  remove:()=>removeTactics(chosenTactics()),undo:()=>undoRemoval(),board:()=>tacticToBoard(chosenTactics()[0]),
   close:()=>dialog.close(),
  };
  const rowAt=element=>tacticRows.find(row=>row.id===element.closest('[data-tactic-row]')?.dataset.tacticRow);
@@ -469,7 +494,7 @@ function openTacticList(){
  dialog.onclose=()=>{
   document.removeEventListener('keydown',keys);
   const inside=dialog.contains(document.activeElement);
-  dialog.remove();tacticListDialog=null;tacticListView.status='';tacticsButton.setAttribute('aria-expanded','false');
+  dialog.remove();tacticListDialog=null;tacticListView.status='';setupSaid='';tacticsButton.setAttribute('aria-expanded','false');
   if(view==='tactics'&&openedOn===view)render();
   if(inside)tacticsButton.focus();
  };
@@ -488,23 +513,22 @@ tacticsButton.title='选择运行什么：战术板上的两队、A/B 对比或�
 tacticsButton.onclick=()=>tacticListDialog?tacticListDialog.close():openTacticList();
 function showTacticsButton(){
  const tests=tacticsTaking('test').length,opponents=tacticsTaking('opponent').length;
+ // The Lab page has its own ways to the list.
+ tacticsButton.hidden=view==='lab';
  // The labs that test one change take the team from the board, and only the opponents from the list.
- const lab=view==='lab',single=lab&&labKind!=='best';
- tacticsButton.hidden=lab&&saveMode==='save';
- if(tacticListDialog)tacticListDialog.dataset.single=single;
- tacticsButton.innerHTML=`<span>${!lab&&!playsList()?runButtonText():single&&opponents?`战术：${opponents} 个对手`:single||!tests&&!opponents?'战术：战术板上的两队':!tests?`战术：主队，${opponents} 个对手`:!opponents?`战术：${tests} 套测试，对客队`:`战术：${tests} 套测试，${opponents} 个对手`}</span>`;
+ if(tacticListDialog)tacticListDialog.dataset.single=view==='lab'&&labKind!=='best';
+ tacticsButton.innerHTML=`<span>${!playsList()?runButtonText():!tests&&!opponents?'战术：战术板上的两队':!tests?`战术：主队，${opponents} 个对手`:!opponents?`战术：${tests} 套测试，对客队`:`战术：${tests} 套测试，${opponents} 个对手`}</span>`;
 }
 // After every change to the list: the bar, the board's note and an open lab follow it.
 function tacticsChanged(){
- showTacticsButton();showBoardNote();updateSaveTotal();estimateTacticRun();
+ showTacticsButton();showBoardNote();showFastMode();updateSaveTotal();estimateTacticRun();
  labPaneNow?.refresh?.();
 }
-// Ticked tactics play instead of the team on the board; the board says so.
+// The board says so when something other than its two teams plays.
 function boardNote(){
- const open='<button type="button" class="button small" data-note-open>更改</button>';
- if(!playsList())return `<span>${runNoteText()}</span> ${open}`;
- const tests=tacticsTaking('test').length,opponents=tacticsTaking('opponent').length;
- return `<span>${!tests&&!opponents?'战术列表中没有勾选：运行战术板上的主队对客队。':tests&&opponents?'运行时使用列表中勾选的战术和对手，而不是战术板上的战术。':tests?'运行时由列表中勾选的战术代替主队战术。':'运行时由列表中勾选的对手代替客队战术。'}</span> ${open}`;
+ const tests=playsList()&&tacticsTaking('test').length,opponents=playsList()&&tacticsTaking('opponent').length;
+ const text=!playsList()?runNoteText():tests&&opponents?'运行时使用列表中勾选的战术和对手，而不是战术板上的战术。':tests?'运行时由列表中勾选的战术代替主队战术。':opponents?'运行时由列表中勾选的对手代替客队战术。':'';
+ return text&&`<span>${text}</span> <button type="button" class="button small" data-note-open>更改</button>`;
 }
 function showBoardNote(){
  const note=$('#board-note');if(!note)return;
@@ -518,7 +542,7 @@ bind=function(){
  tacticListBindPrevious();
  if(tacticListDialog&&(tacticListDialog.openedOn!==view||tacticListDialog.openedIn!==saveMode))tacticListDialog.close();
  if(!state)return;
- readTacticPool();showTacticsButton();showBoardNote();
+ readTacticPool();showTacticsButton();showBoardNote();showFastMode();
  // An open window follows changes on the board.
  if(view==='tactics'||view==='players')drawRunBoard();
  $$('[data-tactic-add]').forEach(button=>button.onclick=()=>{

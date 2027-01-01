@@ -55,7 +55,7 @@ function oiContext(){
  if(!selected)return {controls:picker,notice:'选择对手后可按球员设置，也可直接设置各位置的指令。'};
  const id=saveInfo.id,club=saveClub,key=selected.key,token=[id,club,key].join('/');
  const entry=oiPreviews.get(token);
- const controls='<label>当前对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
+ const controls='<label>对手 '+select(choices.map(o=>({id:o.key,label:o.name})),key,'data-oi-opponent')+'</label> '+picker;
  if(!entry){
   oiPreviews.set(token,{});
   api('/api/save/preview',{id,club_uid:club,key,scenario:state}).then(async result=>{

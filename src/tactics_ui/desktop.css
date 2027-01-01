@@ -16,7 +16,7 @@
 .desktop-pitch, .preview-pitch { container-type: inline-size; }
 .desktop-pitch .pitch-slot .slot-name, .preview-pitch .preview-player .slot-name {
   width: 110px;
-  max-width: min(110px, calc(100cqw - 4px));
+  max-width: min(110px, calc(100cqw - 4px), calc(var(--name-room, 100cqw) - 3px));
   position: relative;
   left: 50%;
   transform: translateX(clamp(calc(2px - var(--pitch-x)), -50%, calc(100cqw - var(--pitch-x) - 100% - 2px)));
@@ -56,3 +56,8 @@ td.score { white-space: nowrap; }
 .runbar[data-state="error"] .status-dot { background: #e07a6c; }
 .runbar:is([data-state="cancelled"], [data-state="interrupted"], [data-state="paused"]) .status-dot { background: #d9b45b; }
 #pause { min-inline-size: 84px; }
+
+/* Player attributes: light headings and digits on the dark page; a changed value stands out. */
+.attribute-group h3 { color: #a9c9ae; }
+.attribute-row input { color: #f1f0f6; background: #303138; border-color: #4b4d58; }
+.attribute-row input.changed { color: #ffd35c; border-color: #a5742d; background: #3a3222; }

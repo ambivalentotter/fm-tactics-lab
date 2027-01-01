@@ -83,9 +83,10 @@ let closedByDefault=0;
 for(const [type,raw] of Object.entries(pages)){
  const html=fold.batchFirst(raw);
  // Nothing is lost or added, and the name then the panel lead the page.
- assert.equal(html.length,raw.length,type);
+ const joined=raw.includes('batch-status');
+ assert.equal(html.length,raw.length-(joined?'card '.length:0),type);
  assert.ok(html.startsWith('<div class="card experiment-heading">'),type);
- if(raw.includes('batch-status'))assert.equal(html.indexOf('<div class="card batch-status">'),html.indexOf('</div>')+6,type);
+ if(joined)assert.match(html,/^<div class="card experiment-heading">(?:(?!<\/div>)[^])*<div class="batch-status">/,type);
  const root=new Element('div');root.innerHTML=html;
  const found=fold.apply(root);
  assert.ok(found.length>=3,type);
@@ -115,10 +116,10 @@ for(const type of ['lab with a screen','lab without a screen','earlier version']
 assert.ok(fold.batchFirst(pages.single).indexOf('experiment-conditions')<fold.batchFirst(pages.single).indexOf('match-statistics'));
 
 // A choice is kept per kind of section and survives a redraw; the redrawn section has current content.
-// The tabs, then the filters, stand above everything on every result type.
+// The tabs stand above everything on every result type.
 for(const html of Object.values(pages)){
- const plain=fold.batchFirst(html),tabs='<div class="result-tabs" role="tablist"><button>x</button></div>',filters='<div class="result-filters" id="result-filters"><label>y</label></div>';
- assert.equal(fold.batchFirst(filters+tabs+html),tabs+filters+plain);
+ const plain=fold.batchFirst(html),tabs='<div class="result-tabs" role="tablist"><button>x</button></div>';
+ assert.equal(fold.batchFirst(html+tabs),tabs+plain);
 }
 const draw=()=>{const root=new Element('div');root.innerHTML=fold.batchFirst(pages.single);return [root,fold.apply(root)];};
 let [root,found]=draw();
@@ -141,7 +142,7 @@ assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['metric-gri
 // Match rows name the tactic that played at home and the one that played away; the tested one is tagged on its side.
 const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),batchSource=fs.readFileSync(path.join(ui,'batch.js'),'utf8'),labs=fs.readFileSync(path.join(ui,'tactical-analysis.js'),'utf8');
 const compare=fs.readFileSync(path.join(ui,'compare-results.js'),'utf8');
-const page=vm.createContext({esc:String,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
+const page=vm.createContext({esc:String,barJob:null,stopping:null,pausing:null,runSpeed:()=>'',isTacticComparison:()=>false,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
 vm.runInContext(app.slice(app.indexOf('// A match\'s scenario'),app.indexOf('function toolbar'))+compare.slice(compare.indexOf('function compareMatch('),compare.indexOf('const compareReportPrevious'))+labs.slice(labs.indexOf('function jobProgress'),labs.indexOf('function automaticReport'))
 +app.slice(app.indexOf('const unknownDuty='),app.indexOf('function fallbackRole('))
  +batchSource.slice(0,batchSource.indexOf('bind=function(){'))+';globalThis.show=job=>{selectedJob=job;return resultsView();}',page);
@@ -156,7 +157,7 @@ assert.deepEqual(Array.from(page.matchTactics(job,'A_0_A',entry),text),['Press',
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','多套对手战术']);
 const compared={tactical_screen:{compare:1,tactics:[{name:'One'},{name:'Two'}],contexts:[{reverse:0,opponent:'Rovers'},{reverse:1,opponent:'Rovers'}]}};
 assert.deepEqual(Array.from(page.matchTactics(compared,'M1-0'),text),['Two 被测','Rovers']);assert.deepEqual(Array.from(page.matchTactics(compared,'M0-1'),text),['Rovers','One 被测']);
-assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['战术 B 被测','—']);
+assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['战术 B 被测','客队']);
 // Find best tactic: the tactic played against the opponent of its context, home side first.
 const bestJob={tactical_screen:{best:1,contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
 assert.deepEqual(Array.from(page.matchTactics(bestJob,'S0-1f'),text),['候选战术 被测','Rovers']);
@@ -180,16 +181,13 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['战术 B 
  assert.match(page.matchTactics(bestJob,'S0-1f')[1],/<span translate="no">Rovers<\/span>/);
  assert.equal(page.matchTactics({...labJob,tactical_screen:{...labJob.tactical_screen,contexts:[{opponent:'当前对手',reverse:0}]}},'C001x000')[1],'当前对手');
 }
-// The status line names the match in play as the match list does, not as an A/B comparison.
-const seed=vm.runInContext('currentSeed',page);
-assert.deepEqual([seed({...bestJob,current:{seed:5,variant:'T1-0'}}),seed({...labJob,current:{seed:6,variant:'Cx001'}}),seed(job)],[' · 当前种子 5 / 验证阶段',' · 当前种子 6 / 复测','']);
 // Other jobs are read as before, whatever their labels look like.
 assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['战术 B 被测','—']);
 assert.equal(page.scenarioLabel('A_0_A',job),'战术 A');
 assert.match(app,/<th>种子 \/ 方案<\/th><th>主队战术<\/th><th>客队战术<\/th><th>比分<\/th>/);
 // The panel: counts with separators, matches in play as one row each in a box of fixed height, the note folded away.
 const panelHtml=page.show(job);
-assert.match(text(panelHtml),/正在运行原生比赛 1,274 \/ 1,600 场/);
+assert.match(text(panelHtml),/正在比赛 1,274 \/ 1,600 场/);
 assert.match(text(panelHtml),/进行中的比赛（2） # 种子 \/ 方案 主队战术 客队战术 1 3 · 战术 A · 重试 Old 被测 多套对手战术 2 7 · 战术 B 多套对手战术 New 被测/);
 assert.match(panelHtml,/batch-active-rows" style="height:243px"/);
 assert.doesNotMatch(panelHtml,/运行中：/);

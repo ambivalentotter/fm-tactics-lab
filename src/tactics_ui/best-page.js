@@ -23,8 +23,8 @@ function openBestTactic(){
  const against=()=>bestView.career.rows??=saveOpponents.filter(row=>saveChosen.has(row.key)&&row.available);
  const qualities=()=>career?bestView.career.qualities:seriesShared.qualities;
  const names=slot=>{const team=state.teams[shown.board?shown.side:0];return displayName(team.players[team.lineup[slot]]);};
- // On the pitch a long name is cut to its last word; the tooltip has all of it.
- const short=slot=>{const name=FM27I18n.label(names(slot));return name.length>11?name.split(' ').at(-1):name;};
+ // On the pitch a sample player is a number and a long name is cut to its last word; the tooltip has all of it.
+ const short=slot=>{const own=names(slot),number=/^(?:主队球员|客队球员)\s*(\d+)$/.exec(own)?.[1],name=number??FM27I18n.label(own);return name.length>11?name.split(' ').at(-1):name;};
  const ticked=()=>!career&&tacticsTaking('test').length>0;
  // The rows of the list; the board's tactic stands in when none is ticked.
  function readRows(){
@@ -33,9 +33,9 @@ function openBestTactic(){
   shown=rows.find(row=>row.id===bestView.shown)??rows[0];
  }
  readRows();
- pane.innerHTML=`<form class="best-form"><p class="tiny muted best-about">搜索所选改动的各种组合，再用新的比赛验证其中最好的战术是否胜过原战术。</p>
+ pane.innerHTML=`<form class="best-form">
  <section class="card best-step best-tactics"><h2><i>1</i>哪些战术</h2>
-  <p class="tiny muted" data-best-about></p><div class="best-list" role="group" aria-label="战术" data-best-list></div><div data-best-source></div>
+  <div class="best-list" role="group" aria-label="战术" data-best-list></div><div data-best-source></div>
   <h3>对阵谁</h3><div class="best-against" data-best-against></div></section>
  <section class="card best-step best-what"><h2><i>2</i>可以改动的内容 <label class="best-same" title="按位置复制，不按球衣号码"><input type="checkbox" data-best-same>所有战术相同</label></h2>
   <div class="best-kinds">${bestKinds.map(([kind,label],index)=>`${index===1?'<small>实验性：</small>':''}<label><input type="checkbox" data-best-kind="${kind}"><span>${label}</span></label>`).join('')}</div>
@@ -43,13 +43,13 @@ function openBestTactic(){
   <div class="best-phases" data-best-phases></div></section>
  <section class="card best-step best-start"><h2><i>3</i>场数与开始</h2>
   <div class="best-depths" role="radiogroup" aria-label="每套战术的场数" data-best-depths></div>
-  <label class="best-final" title="全部对阵相同的对手" data-best-final-line><input type="checkbox" data-best-final><span>最后一轮：为所有原版与新版排名</span><small data-best-final-cost></small></label>
-  <fieldset class="best-conditions"><legend>球员实力（被测球队在前）</legend>
+  <label class="best-final" title="全部对阵相同的对手" data-best-final-line><input type="checkbox" data-best-final><span>最后一轮：为原版与新版排名</span><small data-best-final-cost></small></label>
+  <fieldset class="best-conditions"><legend>球队实力（被测球队在前）</legend>
    ${catalog.lab_matchups.map(row=>`<label><input type="checkbox" data-best-quality="${row.id}"><span>${labMatchupNames[row.id]}</span><span>CA ${row.tested_ca} 对 ${row.opponent_ca}</span></label>`).join('')}
    <p class="tiny muted" data-best-players></p>
    <label><input type="checkbox" data-best-both>主客场各测</label></fieldset>
   <div class="best-estimate" data-best-estimate role="status"></div>
-  <button type="submit" class="button primary" disabled>开始寻找</button></section></form>`;
+  <button type="submit" class="button primary" disabled>开始</button></section></form>`;
  const get=name=>pane.querySelector(`[data-best-${name}]`),all=name=>[...pane.querySelectorAll(`[data-best-${name}]`)],submit=pane.querySelector('[type=submit]');
  const edited=()=>seriesShared.same?rows:[shown];
  const keep=()=>localStorage.setItem(seriesKey,JSON.stringify(seriesShared));
@@ -73,7 +73,6 @@ function openBestTactic(){
  }
 
  function drawRows(){
-  get('about').textContent=ticked()?'每套勾选的测试战术各自寻找更好的版本：':career?'为己方战术寻找更好的版本：':'为战术板上的战术寻找更好的版本：';
   get('list').innerHTML=rows.map(row=>{
    const problem=seriesProblem(row)||sizes.get(sizeKey(row))?.problem;
    return `<button type="button" id="best-row-${row.id}" data-best-row="${row.id}" aria-pressed="${row===shown}"><b translate="no">${esc(row.name)}</b><small>${seriesSummary(row)}</small>${problem?`<small class="over">${esc(problem)}</small>`:''}</button>`;}).join('');
@@ -255,11 +254,9 @@ function openBestTactic(){
   if(found.some(size=>size.depths)&&possible.length&&!possible.includes(seriesShared.budget)){seriesShared.budget=possible.find(budget=>budget>seriesShared.budget)??possible.at(-1);estimate();return;}
   const wrong=rows.find((row,index)=>found[index].problem);
   if(wrong){say(`<span class="over">${several?`<b translate="no">${esc(wrong.name)}</b> `:''}<span>${esc(sizes.get(sizeKey(wrong)).problem)}</span></span>`);return;}
-  const counts=found.map(size=>size.candidates),changes=[...new Set([Math.min(...counts),Math.max(...counts)])].map(compareCount).join('–');
-  const total=searchTotal(seriesShared.budget);
+   const total=searchTotal(seriesShared.budget);
   say(`<b>共 ${compareCount(total)} 场${speed?` · 约 ${bestMinutes(total/speed)}`:''}</b>`,
-   several?`${rows.length} 套战术，依次搜索`:`搜索 ${compareCount(found[0].search)} 场，再用 ${compareCount(found[0].proof)} 场新比赛验证`,
-   `可搜索的改动：${changes} 项`,
+   !several&&`搜索 ${compareCount(found[0].search)} 场，再用 ${compareCount(found[0].proof)} 场新比赛验证`,
    `结果的 95% 区间：约 ±${Math.max(...found.map(size=>size.smallest)).toFixed(2)} 净 xG`,
    several&&!seriesShared.final&&'没有最后一轮时，战术之间没有排名。');
   submit.disabled=starting;
@@ -303,7 +300,7 @@ function openBestTactic(){
   try{
    const response=rows.length===1?await api('/api/run-tactical-screen',request(rows[0]))
     :await api('/api/run-best-series',{...shared(withOpponents(clone(state))),tactics:rows.map(tacticEntry),choices:rows.map(seriesSelection),final:seriesShared.final});
-   tacticListDialog?.close();pane.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
+   tacticListDialog?.close();pane.close();activeJob=response.id;polledJob=selectedJob=null;showExperiment();await poll();
   }catch(error){starting=false;say(`<span class="over">${esc(error.message)}</span>`);submit.disabled=false;}
  };
  pane.addEventListener('close',()=>{clearTimeout(timer);turn++;});
@@ -311,13 +308,13 @@ function openBestTactic(){
 }
 const bestMinutes=minutes=>minutes<60?`${Math.max(1,Math.round(minutes))} 分钟`:`${Math.floor(minutes/60)} 小时 ${Math.round(minutes%60)} 分钟`;
 
-// The way to the latest lab experiment, on the line of the tabs.
+// The way to the latest experiment, on the line of the tabs.
 function drawLabLatest(){
  const place=$('#lab-latest');if(!place)return;
- const jobs=history.filter(job=>job.tactical_screen||job.attribute_screen),playing=history.find(job=>['queued','running'].includes(job.status)&&job.id===activeJob);
- const job=playing??[...jobs].sort((a,b)=>(b.finished??b.created??0)-(a.finished??a.created??0))[0];
+ const playing=history.find(job=>['queued','running'].includes(job.status)&&job.id===activeJob);
+ const job=playing??[...history].sort((a,b)=>(b.finished??b.created??0)-(a.finished??a.created??0))[0];
  place.innerHTML=job?`<span class="tiny muted">${playing?'正在进行：':'最近的实验：'}</span><span class="tiny lab-latest-name" title="${esc(FM27I18n.label(job.name)||job.id)}">${esc(FM27I18n.label(job.name)||job.id)}</span> <button type="button" class="button small">${playing?'查看进度':'打开结果'}</button>`:'';
- if(job)place.querySelector('button').onclick=()=>{view='results';openJob(job.id);render();};
+ if(job)place.querySelector('button').onclick=()=>{showExperiment();openJob(job.id);render();};
 }
 const bestPageBindPrevious=bind;
 bind=function(){bestPageBindPrevious();drawLabLatest();};

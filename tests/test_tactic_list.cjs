@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-list.js'),'utf8');
 const logic=source.slice(0,source.indexOf('function tacticListChanged()'))
- +source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'));
+ +source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'))
+ +source.slice(source.indexOf('function removeTactics'),source.indexOf('// The tactic of a row for the home team'));
 const cells=(...positions)=>positions.map(position=>({position,role:'R',duty:'1',instructions:{1:0,2:0}}));
 const shape=['GK','DL','DCL','DCR','DR','DML','DMR','AML','AMC','AMR','STC'];
 let number=0;
@@ -20,7 +21,7 @@ async function page(server={rows:null},browser={},pool=[]){
    server.rows=JSON.parse(JSON.stringify(data.rows));server.saves=(server.saves||0)+1;}};
  c.toast=text=>c.toasts.push(text);
  c.poolData=()=>c.state.away_tactic_pool;
- vm.createContext(c);
+ vm.createContext(c);c.esc=String;c.tacticsShown=()=>c.rows();c.tacticListChanged=c.focusTactic=c.drawTacticList=()=>{};
  vm.runInContext(logic+`;this.names=below=>tacticRows.filter(row=>row.below===below).map(row=>row.name).join('');
   this.boxes=name=>{const row=tacticRows.find(row=>row.name===name);return (row.test?'T':'')+(row.opponent?'O':'');};
   this.row=name=>tacticRows.find(row=>row.name===name);this.rows=()=>tacticRows;this.chosen=()=>chosenTactics().map(row=>row.name).join('');this.taking=box=>tacticsTaking(box).map(row=>row.name).join('');`,c);
@@ -43,6 +44,13 @@ c.placeTactics([c.row('A'),c.row('E')],true,c.row('A'));assert.equal(c.names(tru
 c.row('A').test=true;c.row('E').opponent=false;
 c.placeTactics([c.row('A'),c.row('E')],false,c.row('C'));
 assert.deepEqual([c.names(false),c.names(true),c.boxes('A'),c.boxes('E')],['AEC','BD','TO','T']);
+// Removed tactics come back to their places, with their boxes, also after the list has changed.
+{
+ const all=[c.names(false),c.names(true),c.boxes('A')];
+ c.removeTactics([c.row('A'),c.row('C'),c.row('D')]);assert.deepEqual([c.names(false),c.names(true)],['E','B']);
+ c.placeTactics([c.row('E')],true);c.undoRemoval();assert.deepEqual([c.names(false),c.names(true),c.chosen()],['AC','BED','ACD']);
+ c.placeTactics([c.row('E')],false,c.row('C'));c.row('E').opponent=false;assert.deepEqual([c.names(false),c.names(true),c.boxes('A')],all);
+}
 // Order on one side leaves the boxes alone, whatever they say.
 c.row('E').test=false;c.placeTactics([c.row('E')],false);assert.deepEqual([c.names(false),c.boxes('E')],['ACE','']);
 // The line is a place of its own: the end of one side is not the start of the other.
@@ -98,11 +106,11 @@ function b_(box){return b.ticks[box]||0;}
 vm.runInContext(bar,b);
 const says=(test,opponent)=>{b.ticks={test,opponent};b.showTacticsButton();return button.innerHTML.replace(/<[^>]*>/g,'');};
 assert.deepEqual([says(0,0),says(0,11),says(4,0),says(4,11)],['战术：战术板上的两队','战术：主队，11 个对手','战术：4 套测试，对客队','战术：4 套测试，11 个对手']);
-assert.match(b.boardNote(),/勾选的战术和对手，而不是战术板上的战术/);says(0,2);assert.match(b.boardNote(),/代替客队战术/);says(1,0);assert.match(b.boardNote(),/代替主队战术/);says(0,0);assert.match(b.boardNote(),/没有勾选/);
+assert.match(b.boardNote(),/勾选的战术和对手，而不是战术板上的战术/);says(0,2);assert.match(b.boardNote(),/代替客队战术/);says(1,0);assert.match(b.boardNote(),/代替主队战术/);says(0,0);assert.equal(b.boardNote(),'');
 // With Home v Away chosen the ticks say nothing about the run.
 b.plays=false;assert.equal(says(4,11),'button');assert.match(b.boardNote(),/note.*更改/);
-// A lab for one change tests the team on the board: there only the opponents count.
-Object.assign(b,{view:'lab',labKind:'role'});assert.equal(says(4,11),'战术：11 个对手');
-b.saveMode='save';says(4,11);assert.equal(button.hidden,true);b.view='tactics';assert.equal(says(4,11),'button');assert.equal(button.hidden,false);assert.match(b.boardNote(),/note/);
+// The Lab page has its own ways to the list.
+Object.assign(b,{view:'lab',labKind:'role'});says(4,11);assert.equal(button.hidden,true);
+b.saveMode='save';b.view='tactics';assert.equal(says(4,11),'button');assert.equal(button.hidden,false);assert.match(b.boardNote(),/note/);
 console.log('Tactic list verified');
 })().catch(error=>{console.error(error);process.exit(1);});

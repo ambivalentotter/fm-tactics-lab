@@ -1,8 +1,7 @@
 'use strict';
 
-// Results page: filters by tactic and by opponent. They narrow the list of experiments and the
-// opponent rows of the result tables. The record of a tactic has a choice of its own. Names and
-// fingerprints come from the server's index, which reads only small files.
+// Filters by tactic and by opponent in the list of experiments. Names and fingerprints come from the
+// server's index, which reads only small files.
 const resultFilters={tactics:[],opponents:[],index:null,key:null};
 const resultFiltering=()=>resultFilters.tactics.length+resultFilters.opponents.length>0;
 const resultOpponentShown=name=>!resultFilters.opponents.length||resultFilters.opponents.some(chosen=>chosen.name===name);
@@ -38,37 +37,33 @@ function resultFilterBar(){
  const field=(kind,title,options)=>`<label>${title} <input type="search" list="result-filter-${kind}" data-result-filter="${kind}" placeholder="输入以搜索"></label>
   <datalist id="result-filter-${kind}">${options.map(option=>`<option value="${esc(option.label)}"></option>`).join('')}</datalist>${
   resultFilters[kind].map((item,index)=>`<button type="button" class="button small filter-chip" data-result-filter-remove="${kind}:${index}" aria-label="移除"><span translate="no">${esc(item.label)}</span> ×</button>`).join('')}`;
- return `<div class="result-filters" id="result-filters">${field('tactics','战术',choices.tactics)}${field('opponents','对手',choices.opponents)}${
-  resultFiltering()?`<span class="tiny muted">已隐藏 ${hidden} 个实验</span><button type="button" class="button small" id="result-filter-clear">清除筛选</button>`:''}</div>`;
+ return `<div class="result-filters">${field('tactics','战术',choices.tactics)}${field('opponents','对手',choices.opponents)}${
+  resultFiltering()?`<span class="tiny muted">已隐藏 ${hidden} 个实验</span><button type="button" class="button small" data-result-filter-clear>清除筛选</button>`:''}</div>`;
 }
 async function resultFilterLoad(){
  const key=history.map(job=>`${job.id}:${job.status}`).join();
- if(key===resultFilters.key)return;
+ if(key===resultFilters.key)return false;
  resultFilters.key=key;
- try{resultFilters.index=(await api('/api/combined',{index:true})).jobs;}catch(error){resultFilters.key=null;return;}
- if(view==='results')render();
+ try{resultFilters.index=(await api('/api/combined',{index:true})).jobs;}catch(error){resultFilters.key=null;return false;}
+ return true;
 }
-function resultFilterChanged(){
- render();
+// Draws the filters into the list of experiments; changed() narrows that list.
+function resultFilterBind(place,changed){
+ const redraw=focus=>{
+  place.innerHTML=resultFilterBar();changed();
+  const all=(name,event,act)=>place.querySelectorAll(`[data-result-filter${name}]`).forEach(element=>element[event]=()=>act(element));
+  all('','onchange',input=>{
+   const kind=input.dataset.resultFilter,choices=resultFilterChoices()[kind],found=choices.find(choice=>choice.label===input.value);
+   if(!found||resultFilters[kind].some(item=>item.label===input.value))return;
+   resultFilters[kind].push(found);redraw(`[data-result-filter="${kind}"]`);
+  });
+  all('-remove','onclick',button=>{
+   const [kind,index]=button.dataset.resultFilterRemove.split(':');
+   resultFilters[kind].splice(+index,1);redraw(`[data-result-filter="${kind}"]`);
+  });
+  all('-clear','onclick',()=>{resultFilters.tactics=[];resultFilters.opponents=[];redraw('[data-result-filter]');});
+  if(focus)place.querySelector(focus)?.focus({preventScroll:true});
+ };
+ redraw();
+ resultFilterLoad().then(read=>{if(read&&place.isConnected)redraw();});
 }
-const resultFilterBind=bind;
-bind=function(){
- resultFilterBind();
- if(view!=='results')return;
- resultFilterLoad();
- $$('[data-result-filter]').forEach(input=>input.onchange=()=>{
-  const kind=input.dataset.resultFilter,choices=resultFilterChoices()[kind];
-  const found=choices.find(choice=>choice.label===input.value);
-  if(!found||resultFilters[kind].some(item=>item.label===input.value))return;
-  resultFilters[kind].push(found);resultFilterChanged();
-  $(`[data-result-filter="${kind}"]`)?.focus({preventScroll:true});
- });
- $$('[data-result-filter-remove]').forEach(button=>button.onclick=()=>{
-  const [kind,index]=button.dataset.resultFilterRemove.split(':');
-  resultFilters[kind].splice(+index,1);resultFilterChanged();
- });
- const clear=$('#result-filter-clear');
- if(clear)clear.onclick=()=>{resultFilters.tactics=[];resultFilters.opponents=[];resultFilterChanged();};
-};
-const resultFilterView=resultsView;
-resultsView=function(){return (history.length&&!combined.shown?resultFilterBar():'')+resultFilterView();};

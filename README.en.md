@@ -137,7 +137,7 @@ Imported tactics remain editable.
 
 **What to run**: the button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, players, attributes, set pieces, takers and opposition instructions. With **Tactic list** the ticks in the list are played. The ticks stay when you switch.
 
-**Tactic list**: one list for everything you test and play against. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. Order, names and ticks are kept between sessions.
+**Tactic list**: one list for everything you test and play against. Import FMF files or add the tactics on the board, then tick **Test** or **Opponent** on any row. Drag or use Shift and Ctrl to select several rows; a tick then applies to all of them. With one row selected, **Put on the board** loads it there for editing. Order, names and ticks are kept between sessions.
 
 - Nothing ticked: the two teams on the board play. With opponents ticked only, the home team on the board plays against them.
 - One or two tactics to test: each opponent gets its exact share of the matches, set in **Share** and spread evenly over the seeds. Two tactics play the same seeds.
@@ -218,7 +218,7 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 
 1. **Which tactics**: the tactics ticked as tests in the tactic list, up to eight, or a tactic on the board when none is ticked.
 2. **What may change**: roles, positions, player instructions, team instructions and mentality, and which players. The two pitches show the team with and without the ball; click a player or drag a box around several. For positions, click the places where the selected players may play. ⇄ lets a player change places with a teammate.
-3. **Matches and start**: three search sizes. Several tactics are searched one after another. An optional final round then plays every original and new version against the same opponents. **Player quality** gives both teams standard players and shows their CA: underdog, evenly matched or favourite, one or several. With none ticked, the edited players on the board play. Every search can be played home and away.
+3. **Matches and start**: three search sizes. Several tactics are searched one after another. An optional final round then plays every original and new version against the same opponents. **Team quality** gives both teams standard players and shows their CA: underdog, evenly matched or favourite, one or several. With none ticked, the edited players on the board play. Every search can be played home and away.
 
 The running or latest experiment is one click away at the top of the page. The result can be saved as an FMF file. The method is described in [Statistics](docs/STATISTICS.en.md).
 

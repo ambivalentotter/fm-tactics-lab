@@ -190,9 +190,9 @@ const abBounds=range=>range?`${abSigned(range[0])} ～ ${abSigned(range[1])}`:'�
 const abTone=range=>!range?'':range[0]>0?'up':range[1]<0?'down':'';
 function abVerdict({range}){
  if(!range)return '比赛太少，还不能给出 95% 区间';
- if(range[0]>0)return '按净 xG，B 更好：95% 区间全部高于 0';
- if(range[1]<0)return '按净 xG，B 更差：95% 区间全部低于 0';
- return '按净 xG，没有明确差别：95% 区间包含 0';
+ if(range[0]>0)return '净 xG：B 更好';
+ if(range[1]<0)return '净 xG：B 更差';
+ return '净 xG 没有明确差别';
 }
 function abSorted(rows){
  if(!abSort)return rows;
@@ -225,8 +225,7 @@ const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.transla
 // An opponent unfolds to its result at each team quality, when more than one was played.
 function abOpponentTable(job,matches){
  const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
- const shown=typeof resultFilters==='object'?abOpponents(matches).filter(row=>resultOpponentShown(row.name)):abOpponents(matches);
- return abBreakdown(matches,shown,'对手战术',abOpponentName,true,lines);
+ return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
 }
 // One tactic per line: points and xG difference with their ranges first, then what they are made of.
 const abLineHead=first=>`<thead><tr><th>${first}</th><th>场数</th><th>场均积分</th><th>95% 区间</th><th>场均净 xG</th><th>95% 区间</th><th>xG</th><th>对手 xG</th><th>场均净胜球</th><th>胜 / 平 / 负</th></tr></thead>`;
@@ -252,7 +251,7 @@ function abReport(job){
  return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
   <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead(job.setups?'所用方案':'战术')}<tbody>
   ${row('a',comparedName(job,'A'))}${row('b',comparedName(job,'B'))}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.pointsRange)}">${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>${job.setups?setupReport(job):''}
-  ${tables}${tables&&!job.tactic_pool?.enabled?'':abOpponentTable(job,matches)}</section>`;
+  ${tables}${new Set(matches.map(match=>match.key)).size>1?abOpponentTable(job,matches):''}</section>`;
 }
 // Every figure comes from what the engine reports for a team in every mode: score, xG, shots, shots on
 // target, passes, completed passes and possession. Ratios are ratios of totals. A figure is read for one
@@ -361,8 +360,7 @@ function experimentOverview(job){
 
 function openExperimentPicker(baseline){
  const id=selectedJob.id;
- const jobs=(baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history)
-  .filter(job=>typeof resultExperimentShown!=='function'||resultExperimentShown(job));
+ const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
  const choice=historyBaselines.get(id);
  const dialog=document.createElement('dialog');
  dialog.className='experiment-picker';
@@ -371,14 +369,15 @@ function openExperimentPicker(baseline){
   ${baseline?`<div class="experiment-picker-options">
    <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
    <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
-  <div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
+  ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
    <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.completed} / ${job.total} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
- const entries=[...dialog.querySelectorAll('[data-experiment]')];
+ const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
  dialog.querySelector('[data-filter]').oninput=event=>{
-  const text=event.target.value.trim().toLocaleLowerCase();
-  entries.forEach(button=>button.hidden=!button.textContent.toLocaleLowerCase().includes(text));
+  search=event.target.value.trim().toLocaleLowerCase();narrow();
  };
+ const narrow=()=>entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+ if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
  const applyChoice=value=>{
   if(value===undefined)historyBaselines.delete(id);else historyBaselines.set(id,value);
   dialog.close();

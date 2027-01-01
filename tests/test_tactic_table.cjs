@@ -12,8 +12,8 @@ const model={key:'one',counts:[['matches','场数']],rows:[row('x','Press',.5,10
  compared:false,sort:null,open:new Set()};
 let html=c.tacticTableHtml(model);
 // The 95% range is the A/B report's: 2.262 standard errors at 9 degrees of freedom.
-assert.match(html,/\+0\.27 ～ \+0\.73/);assert.doesNotMatch(html,/NaN|undefined|null|净 xG 差/);
-const order=()=>[...c.tacticTableHtml(model).matchAll(/<\/i><span translate="no">(\w+)/g)].map(x=>x[1]).join();
+assert.match(html,/\+0\.27 ～ \+0\.73/);assert.doesNotMatch(html,/NaN|undefined|null|与对照之差/);
+const order=()=>[...c.tacticTableHtml(model).matchAll(/class="tactic-name"[^>]*>(\w+)/g)].map(x=>x[1]).join();
 assert.equal(order(),'Press,Block,Wide');
 for(const [key,direction,want] of [['net',-1,'Block,Press,Wide'],['matches',-1,'Block,Wide,Press'],['name',1,'Block,Press,Wide']]){
  model.sort={key,direction};assert.equal(order(),want,key);

@@ -5,7 +5,7 @@ const freeTeamSides=editableTeamSides;
 editableTeamSides=()=>saveMode==='save'?[0]:freeTeamSides();
 const modePanel=document.createElement('section');modePanel.className='card save-mode-panel';
 $('#engine-settings').after(modePanel);
-const experimentLabel=document.createElement('label');experimentLabel.innerHTML='实验名称<input id="experiment-name" maxlength="100" placeholder="留空自动命名">';
+const experimentLabel=document.createElement('label');experimentLabel.innerHTML='实验名称<input id="experiment-name" maxlength="100" placeholder="自动">';
 $('#seed').closest('label').before(experimentLabel);
 const executionOptions=document.createElement('details');
 executionOptions.className='match-settings-section';
@@ -285,7 +285,9 @@ function updateSaveTotal(){
  const valid=input.checkValidity()&&count>0&&(!career||count%2===0&&(!careerTwoRounds||$('#career-retest')?.checkValidity()));
  const qualities=career?1:runQualities().length||1,plan=runPlan(),tactics=plan.compares?2:Math.max(1,plan.tests.length);
  const total=career?opponents*(count+(careerTwoRounds?careerRetest:0))*tactics:valid&&state?tacticRunSize().total:0;
- runMatchCount.textContent=!valid||!total?'':`预计 ${total} 场`;
+ // With several opponents the matches of a tactic are rounded up to an equal share for each.
+ const each=career||!valid?count:tacticRunSize().matches;
+ runMatchCount.textContent=!valid||!total?'':!career&&plan.tests.length&&total!==each?`每套 ${compareCount(each)} 场 · 共 ${compareCount(total)} 场`:`${compareCount(total)} 场`;
  runMatchCount.title=!runMatchCount.textContent||!career&&tactics>2||qualities*tactics*(career?1:opponents)===1?'':
   `${count}${tactics>1?' × 2 套战术':''}${opponents>1?' × 2 个场地':''} × ${qualities} 种实力 = ${total} 场`;
 }
@@ -475,7 +477,7 @@ function enhanceOpponentPicker(dialog,report,initialScope){
 const saveApiPrevious=api;
 function opponentPreviewBoard(t,p){
  const ps=positions(),rs=roles();
- return `<section class="preview-board"><div class="board-title"><h3>${p?'无球阶段':'有球阶段'}</h3><small>进攻方向 ↑</small></div><div class="pitch preview-pitch"><div class="pitch-lines"><div class="halfway"></div><div class="centre-circle"></div><div class="box top"></div><div class="box bottom"></div><div class="six-yard top"></div><div class="six-yard bottom"></div></div>${t.phases[p].map((c,i)=>{const player=t.players[t.lineup[i]],pos=ps[c.position];return `<button type="button" class="pitch-slot preview-player" data-preview-phase="${p}" data-preview-slot="${i}" style="--pitch-x:${pos.x}cqw;left:${pos.x}%;top:${pos.y}%" title="${esc(playerCaption(player)+' · '+(rs[c.role]?.label||c.role))}" aria-label="${p?'无球':'有球'} · ${esc(displayName(player))} · ${esc(rs[c.role]?.label||c.role)}"><span class="shirt">${kitNumber(player,i)}</span><span class="slot-name" translate="no">${esc(displayName(player))}</span><span class="slot-role" data-code="${esc(c.position)}">${esc(boardPositionName(c.position))}</span></button>`;}).join('')}</div></section>`;
+ return `<section class="preview-board"><div class="board-title"><h3>${p?'无球阶段':'有球阶段'}</h3><small>进攻方向 ↑</small></div><div class="pitch preview-pitch"><div class="pitch-lines"><div class="halfway"></div><div class="centre-circle"></div><div class="box top"></div><div class="box bottom"></div><div class="six-yard top"></div><div class="six-yard bottom"></div></div>${t.phases[p].map((c,i)=>{const player=t.players[t.lineup[i]],pos=ps[c.position];return `<button type="button" class="pitch-slot preview-player" data-preview-phase="${p}" data-preview-slot="${i}" style="--pitch-x:${pos.x}cqw;--name-room:${nameRoom(t.phases[p],pos,ps)}cqw;left:${pos.x}%;top:${pos.y}%" title="${esc(playerCaption(player)+' · '+(rs[c.role]?.label||c.role))}" aria-label="${p?'无球':'有球'} · ${esc(displayName(player))} · ${esc(rs[c.role]?.label||c.role)}"><span class="shirt">${kitNumber(player,i)}</span><span class="slot-name" translate="no">${esc(displayName(player))}</span><span class="slot-role" data-code="${esc(c.position)}">${esc(boardPositionName(c.position))}</span></button>`;}).join('')}</div></section>`;
 }
 function opponentPreviewPlayer(t,index,p=null,slot=null){
  const player=t.players[index],cell=p===null?null:t.phases[p][slot],rs=roles();
@@ -574,7 +576,7 @@ function historicalConditions(job){
 }
 function careerOpponentTable(j){
  const totalScope=careerResultScope(j,true);
- const rows=Object.entries(j.opponent_metrics||{}).filter(([key])=>typeof resultFilters!=='object'||resultOpponentShown(Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent)).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
+ const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const name=Object.values(j.schedule).find(v=>v.opponent_key===key)?.opponent;return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td><td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
  return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th><th>场数</th><th>场均积分</th><th>预期进球／预期失球</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
@@ -612,11 +614,11 @@ resultsView=function(){
   if(new Set(Object.values(j.schedule).map(game=>game.venue)).size>1||j.experiment_type==='save_opponents')html=careerVenueSummary(j)+html;
  }
  const busy=['queued','running'].includes(j.status);
- return `<div class="card experiment-heading"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
+ return `<div class="card experiment-heading"><div class="experiment-name"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
   <button class="button small" id="open-experiment-history">历史实验</button>
   <button class="button small" id="rename-experiment">重命名</button>
   <button class="button small" id="delete-experiment" ${busy?'disabled title="请等待实验结束或取消后再删除"':''}>删除实验</button>
- </div>${experimentOverview(j)}<p class="experiment-conditions tiny muted"><strong>本次实验设置</strong> · ${[historicalConditions(j),...runConditionsText(j)].map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
+ </div></div>${experimentOverview(j)}<p class="experiment-conditions tiny muted">${[historicalConditions(j),...runConditionsText(j),startConditionText(j)].filter(Boolean).map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
  ${html}${saveEventLeaderboards(j)}`;
 };
 async function deleteExperiment(button){

@@ -120,8 +120,9 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}});
  assert.match(view.text,/No proven improvement: keep your tactic[^]*Prove further: 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
- assert.match(view.text,/Each proof has its own 95% range\. With two proofs, a tactic that is no better is called better about 3\.2% of the time\./);
- assert.match(view.text,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
+ const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
+ assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better is called better about 3\.2% of the time\./);
+ assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);
  // The second proof before its first check: no figure of its own, the first proof named as unclear.

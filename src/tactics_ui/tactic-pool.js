@@ -22,7 +22,7 @@ function editedPlayersNote(side,career){
  const average=team=>{const all=team.lineup.map(slot=>team.players[slot]?.native_profile?.current_ability??0);return all.every(ca=>ca>0)?Math.round(all.reduce((sum,ca)=>sum+ca,0)/all.length):0;};
  const [own,other]=[side,1-side].map(index=>average(state.teams[index]));
  const known=!own||!career&&!other?'CA 未知。':career?`首发平均 CA ${own}。`:`首发平均 CA ${own} 对 ${other}。`;
- return `<span>使用战术板上编辑后的球员，并修正位置熟练度。</span> <b>${known}</b>`;
+ return `<span>使用战术板上的球员。</span> <b>${known}</b>`;
 }
 // The opponents are those ticked in the tactic list; without any it is the other team on the board.
 function labConditions(root,{career,side:testedSide,onChange,onEdit=()=>{}}){
@@ -30,7 +30,7 @@ function labConditions(root,{career,side:testedSide,onChange,onEdit=()=>{}}){
  <div class="lab-against" data-cond-list></div></fieldset>`}
  <fieldset class="attribute-slot-picker lab-teams"><legend>球队实力</legend>
  <label class="attribute-slot-all"><input type="checkbox" data-cond-teams ${career?'':'checked'}>自动设置双方球队</label>
- <p class="tiny muted">双方按所选对阵使用标准球员。您的球队不会改变。</p>
+ <p class="tiny muted">双方都使用标准球员。</p>
  <div class="lab-matchups" role="group" aria-label="实力对阵（被测球队在前）">${catalog.lab_matchups.map(row=>`<label class="attribute-slot-option"><input type="checkbox" data-cond-matchup="${row.id}" ${row.id==='even'?'checked':''}><span>${labMatchupLabel(row)}</span></label>`).join('')}</div>
  <p class="tiny muted" data-cond-note></p></fieldset>`;
  const get=name=>root.querySelector(`[data-cond-${name}]`),matchups=()=>[...root.querySelectorAll('[data-cond-matchup]:checked')].map(input=>input.dataset.condMatchup);

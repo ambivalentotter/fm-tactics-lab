@@ -18,13 +18,13 @@ const named=(id,name,more={})=>({id,name,also:[],variant:0,differs:[],whole:true
 const clean=html=>assert.doesNotMatch(html,/NaN|undefined|null|\[object/);
 
 // The tab: nothing is asked for before it is opened.
-assert.match(c.resultsView(),/data-results-tab="combined"[^>]*>战术战绩<\/button><\/div><div>one<\/div>/);
+assert.match(c.resultsView(),/data-results-tab="combined"[^>]*>战术战绩<\/button><\/div><\/div><div>one<\/div>/);
 assert.equal(asked.length,0);
 state.shown=true;
 let html=c.resultsView();
-assert.match(html,/正在读取…/);assert.match(html,/先选择一套战术/);clean(html);
+assert.match(html,/正在读取…/);assert.match(html,/请先选择战术/);clean(html);
 state.progress={done:1,total:3,name:'Test b'};
-assert.match(c.resultsView(),/正在读取实验 2 \/ 3/);state.progress=null;
+assert.match(c.resultsView(),/正在读取实验：2 \/ 3/);state.progress=null;
 
 // The list: equal names are numbered and say what differs and where they were played.
 state.tactics=[{...named('x','Press',{also:['Press v2']}),matches:40,experiments:2},
@@ -86,7 +86,7 @@ record.experiments[0].changed=20;assert.match(c.resultsView(),/30 场<\/small><s
 state.minimum=5;state.changed=true;
 Object.assign(record,{hidden:{tactics:2,matches:7},changed:95,duplicates:3,conflicts:2,where:{quality:'underdog'}});
 html=c.resultsView();
-assert.match(html,/已隐藏 2 套少于 5 场的对手战术（7 场），合计不含它们。/);assert.match(html,/修改版的 95 场比赛/);assert.match(html,/3 场在多个实验中重复/);assert.match(html,/2 份记录/);
+assert.match(html,/已隐藏 2 套少于 5 场的对手战术（7 场），合计不含它们。/);assert.match(html,/版本的 95 场比赛/);assert.match(html,/3 场在多个实验中重复/);assert.match(html,/2 份记录/);
 assert.match(html,/<option value="underdog" selected>/);assert.match(html,/id="combined-changed" checked/);
 // Long records are drawn in parts; the total still counts every row of the table.
 const rows=record.rows;
@@ -124,7 +124,7 @@ record.chosen=[];assert.match(c.resultsView(),/没有勾选实验/);
  state.record=record;record.total={...figures(40,18,8,.3),mix:[quality]};record.chosen=['a'];state.progress={done:1,total:3,name:'x',matches:9,match:1,unit:'tactics'};
  state.tactics=long;state.left={record:1,inputs:1,version:1,unverified:1,noxg:1,unreadable:1};
  // A tactic that the limit hides stays chosen.
- state.above=200;assert.match(c.resultsView(),/没有超过 200 场的战术[^]*对每套战术的战绩/);
+ state.above=200;assert.match(c.resultsView(),/正在读取…[^]*对每套战术的战绩/);state.progress=null;assert.match(c.resultsView(),/没有超过 200 场的战术[^]*对每套战术的战绩/);
  const limited=c.resultsView();state.above=0;
  const text=(limited+c.resultsView()).replace(/<(\w+)[^>]*translate="no"[^>]*>[^<]*<\/\1>/g,'');
  const patterns=Object.keys(messages).filter(key=>key.includes('{}')).map(key=>RegExp('^'+key.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*?')+'$'));

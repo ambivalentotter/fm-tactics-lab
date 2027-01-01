@@ -21,10 +21,10 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 
 ## Comparison of several tactics
 
-- Every tactic plays every opponent at every chosen venue and team quality equally often. Its net xG is the mean over these contexts, each weighted alike, also when some have more matches. The error comes from the spread inside each context, with Satterthwaite's degrees of freedom.
+- Every tactic plays every opponent at every chosen venue and team quality equally often. Its xG difference is the mean over these contexts, each weighted alike, also when some have more matches. The error comes from the spread inside each context, with Satterthwaite's degrees of freedom.
 - When the tested tactics are also the opponents, with equal teams and both venues, "A at home to B" is the same match as "B away to A". It is played once and counts for both. The error of a difference allows for the matches two tactics share.
 - A tactic is called behind when it is below the leader by a one-sided t test. All tests together have a 5% chance of calling the truly best tactic behind: 4% for the matches first planned, divided by the number of other tactics and by the rounds, and half of what is left for each later addition of matches. No test uses more than 2.5%.
-- The range of a difference to the leader uses the same limit, because the leader was picked for being highest. So it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. The leader's own net xG is on average somewhat too high for the same reason.
+- The range of a difference to the leader uses the same limit, because the leader was picked for being highest. So it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. The leader's own xG difference is on average somewhat too high for the same reason.
 - "Drop weak tactics early" tests after a quarter and after half of the matches. Tactics that are behind leave, and their remaining matches go to the others, so the total stays the same.
 - Simulated with 2 to 24 tactics, equal and unequal, with and without dropping, shared matches and up to six additions: the best tactic was called behind in at most 4.1% of cases at any look, and the ranges to the leader covered the true difference in 94% to 99.8%. After additions that were chosen by the result the ranges are approximate.
 

@@ -19,7 +19,7 @@ async function openAttributeScreen() {
  }
  const sides = editableTeamSides();
  const initialSide=sides.includes(side)?side:sides[0];
- dialog.innerHTML = `<p class="tiny muted">${labAbout.attribute}</p>
+ dialog.innerHTML = `<p class="lab-tests" data-screen-about></p>
   <form class="attribute-form">
    <label class="attribute-team-picker">分析球队 ${select(sides.map(id => ({id, label: state.teams[id].name})), initialSide, 'data-screen-side')}</label>
    <fieldset class="attribute-slot-picker"><legend>分析范围</legend>
@@ -52,7 +52,7 @@ async function openAttributeScreen() {
    </div></details>
    <p data-screen-estimate class="tiny muted"></p><p data-screen-status role="status"></p>
    <div class="dialog-actions"><button type="button" class="button" data-screen-reset>重置</button>
-    <button type="submit" class="button primary">开始分析</button></div>
+    <button type="submit" class="button primary">开始</button></div>
   </form>`;
  const get = name => dialog.querySelector(`[data-screen-${name}]`);
  const submit=dialog.querySelector('button[type="submit"]');
@@ -76,6 +76,7 @@ async function openAttributeScreen() {
  const conditions=labConditions(get('conditions'),{career,side:()=>Number(get('side').value),onChange:()=>estimate()});
  const estimate = () => {
   const team = state.teams[Number(get('side').value)];
+  get('about').innerHTML=labTests(Number(get('side').value));
   const slots = selectedSlots();
   const problem=conditions.problem();
   submit.disabled=!slots.length || (career&&!selected.length) || !!problem;
@@ -98,9 +99,9 @@ async function openAttributeScreen() {
   const total=get('validation-mode').value==='two_stage'
    ? explorationVariants*Number(get('discovery').value)+validationVariants*Number(get('count').value)
    : explorationVariants*(Number(get('discovery').value)+Number(get('count').value));
-  get('estimate').textContent = `最多预计 ${total} 场完整比赛。已达到 20 的属性会跳过；每项属性以同种子配对。`;
+  get('estimate').innerHTML=`<span>最多 ${total.toLocaleString('en-US')} 场</span>${labMinutes(total)}`;
   const squadNote=conditions.squadNote(career?[team]:state.teams,get('both').checked);
-  if(squadNote)get('estimate').textContent+=squadNote+'。';
+  if(squadNote)get('estimate').innerHTML+=` · <span>${squadNote}</span>`;
  };
  get('side').onchange = () => {
   const team = state.teams[Number(get('side').value)];
@@ -188,7 +189,7 @@ async function openAttributeScreen() {
    dialog.close();
    activeJob = response.id;
    polledJob = selectedJob = null;
-   view = 'results';
+   showExperiment();
    await poll();
   } catch (error) {
    get('status').textContent = error.message;

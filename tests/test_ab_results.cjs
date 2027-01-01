@@ -53,7 +53,7 @@ assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]
 }
 // Critical values against published t tables.
 near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,1.984,1.962]);
-assert.match(c.abVerdict({range:[.1,.3]}),/净 xG，B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
+assert.match(c.abVerdict({range:[.1,.3]}),/净 xG：B 更好/);assert.match(c.abVerdict({range:[-.3,-.1]}),/B 更差/);
 assert.match(c.abVerdict({range:[-.1,.3]}),/没有明确差别/);assert.match(c.abVerdict({range:null}),/太少/);
 const order=()=>{const html=c.abReport(job);return html.indexOf('>Press<')<html.indexOf('>Block<');};
 c.setSort({key:'d.xgd',direction:1});assert.equal(order(),false);
@@ -115,10 +115,10 @@ assert.equal(c.abDifference(c.abMatches(many({...strata,even:[]})).matches).rang
 // Pairs never cross qualities.
 const crossed=all.filter(m=>m.group==='A'?m.quality==='even':m.quality==='favourite');
 assert.equal(c.abDifference(crossed).paired,false);
-// Report: a row per quality and the combined row; the opponent table only with a mix.
+// Report: a row per quality and the combined row; the opponent table only with several opponents.
 const report=c.abReport(three);
 for(const text of ['劣势','势均力敌','优势','合计','+0.35','+1.20','-0.05','+0.50'])assert.ok(report.includes(text),text);
-assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,3);
+assert.equal(report.match(/<table/g).length,2);assert.equal(c.abReport({...three,tactic_pool:{enabled:true}}).match(/<table/g).length,2);
 assert.doesNotMatch(report,/NaN|undefined|null/);
 // More statistics stays one narrow table: a team quality is chosen, not listed beside the others.
 const xg=()=>[.../<th scope="row">xG<\/th>(.*?)<\/tr>/.exec(c.matchStatistics({...three,id:'q'}))[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(x=>x[1]);
@@ -171,10 +171,10 @@ assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/l
  c.setSort({key:'name',direction:1});assert.equal(order(),'Block,Press,Wide');
  assert.deepEqual(under(c.abReport(crossed),'2').map(line=>line[0]),['劣势','势均力敌','优势']);
  c.setSort(null);assert.equal(order(),'Press,Block,Wide');
- // One opponent: the team qualities have nothing to unfold, the opponent still has.
+ // One opponent: the team qualities have nothing to unfold, and no table repeats them.
  c.open.add('0');
  const lone=c.abReport({...crossed,runs:crossed.runs.filter(r=>r.tactic_pool_entry.index===0)});
- assert.doesNotMatch(lone,/data-ab-open="quality-/);assert.equal(under(lone,'0').length,3);
+ assert.doesNotMatch(lone,/data-ab-open="quality-/);assert.doesNotMatch(lone,/对手战术/);
  // A quality without matches has no arrow.
  const early=c.abReport({...crossed,runs:crossed.runs.filter(r=>!r.variant.includes('_2_'))});
  assert.doesNotMatch(early,/data-ab-open="quality-favourite"/);assert.match(early,/data-ab-open="quality-even"/);

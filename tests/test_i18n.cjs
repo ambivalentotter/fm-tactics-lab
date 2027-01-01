@@ -41,7 +41,7 @@ async function environment(system,browser){
  assert.equal(translate('保持队形'),'Hold Shape');
  assert.equal(translate('有球阶段配置'),'In-possession phase Configuration');
  assert.equal(translate('导入客队战术池'),'Import into away tactic pool');
- assert.equal(translate('主队球员 01'),'Home Player 01');
+ assert.equal(translate('主队球员 01'),'Home player 01');
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');

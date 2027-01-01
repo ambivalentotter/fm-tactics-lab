@@ -3,12 +3,13 @@ const tacticalLabNames={role:'角色实验室',team:'球队指令实验室',play
 
 const automaticPromise=(confidence=.95)=>`在得到确认的选项中，平均至少 ${Math.round(confidence*100)}% 确有作用。`;
 function automaticEstimate(plan){
- const count=value=>value.toLocaleString('en-US'),lines=[`${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场`];
- lines.push(plan.mode==='pooled'?'先同时初筛全部选项，再单独复测有希望的选项':'逐项与原战术直接比较，提前得出结论时停止');
- lines.push(`最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）`);
- if(plan.pair_target)lines.push(`可发现 ${plan.pair_target.toFixed(2)} 或更大的两项组合效应`);
- return lines.map(line=>`<span class="lab-estimate-line">${line}</span>`).join('');
+ const count=value=>value.toLocaleString('en-US');
+ return `<span class="lab-estimate-line" title="最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）"><span>${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场</span>${labMinutes(plan.typical)}</span>`;
 }
+// How long this many matches take at the speed of the latest experiment.
+const labMinutes=matches=>{const speed=matchSpeed();return speed?` · <span>约 ${bestMinutes(matches/speed)}</span>`:'';};
+// The labs of one change take their tactic from the board, not from the ticks of the list.
+const labTests=side=>`<span>${saveMode==='save'?'测试：战术板上您的球队':side?'测试：战术板上的客队':'测试：战术板上的主队'}</span>${state.teams[side].tactic_name?` · <span translate="no">${esc(state.teams[side].tactic_name)}</span>`:''}`;
 
 // The Lab page: one row of tabs, Find best tactic first, and the chosen lab below it. A lab is an element with what
 // its code uses of a dialog: open, showModal(), close() and the close event. It is drawn anew with the page, and
@@ -127,7 +128,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  }
  let snapshot=clone(state);const sides=editableTeamSides();
  let selected=career?saveOpponents.filter(row=>saveChosen.has(row.key)&&row.available):[];
- dialog.innerHTML=`<p class="tiny muted" data-lab-about></p>
+ dialog.innerHTML=`<p class="lab-tests" data-lab-about></p>
  <form><div class="attribute-options">
  <label>分析球队 ${select(sides.map(id=>({id,label:snapshot.teams[id].name})),sides.includes(side)?side:sides[0],'data-lab-side')}</label>
  <label>阶段 ${select([{id:'0',label:'有球阶段'},{id:'1',label:'无球阶段'},{id:'both',label:'有球与无球'}],String(phase),'data-lab-phase')}</label>
@@ -159,7 +160,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label></div>
  <p data-lab-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button>
- <button type="submit" class="button primary" disabled>开始战术实验</button></div></form>`;
+ <button type="submit" class="button primary" disabled>开始</button></div></form>`;
  const get=name=>dialog.querySelector('[data-lab-'+name+']'),form=dialog.querySelector('form');
  const submit=form.querySelector('[type=submit]');
  const chosenPositions=new Set();
@@ -195,7 +196,6 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
     if(current!==requestNumber||!dialog.open)return;
     const line=text=>`<span class="lab-estimate-line">${text}</span>`;
     get('estimate').innerHTML=(result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
-     +line(`${career?selected.length:conditions.opponentCount()} 个对手 × ${conditions.matchupCount()} 种对阵 × ${get('both').checked?2:1} 个场地 = ${result.contexts} 组条件`)
      +(squadNote=>squadNote?line(squadNote):'')(conditions.squadNote(experimentTeams(),get('both').checked))
      +result.left_out.map(row=>line(leftOutPosition(row))).join('');
     submit.disabled=false;
@@ -230,7 +230,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   const order=opponent.lineup.concat(bench);
   get('player').innerHTML='<option value="">无需指定</option>'+order.map((index,i)=>`<option value="${i}">${esc(displayName(opponent.players[index]))}</option>`).join('');
   if([...get('player').options].some(o=>o.value===player))get('player').value=player;
-  markLabTab(dialog,kind);get('about').textContent=labAbout[kind];
+  markLabTab(dialog,kind);get('about').innerHTML=labTests(Number(get('side').value));
   estimate();
  }
  function drawPitch(cells,team){
@@ -289,7 +289,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   starting=true;submit.disabled=true;
   try{
    const response=await api('/api/run-tactical-screen',payload());
-   dialog.close();activeJob=response.id;polledJob=selectedJob=null;view='results';await poll();
+   dialog.close();activeJob=response.id;polledJob=selectedJob=null;showExperiment();await poll();
   }catch(error){get('estimate').textContent=error.message;submit.disabled=false;starting=false;}
  };
  const memory=labMemory('lab',dialog,'lab',{conditions,career:career&&saveId+'/'+clubId,opponents:{get:()=>selected,set:rows=>{selected=rows;showCount();}},
@@ -460,14 +460,6 @@ resultsView=function(){
  // Settings and progress come first, then the results table.
  const report=tacticalReport(selectedJob),marker='<!--after-batch-status-->';
  return html.includes(marker)?html.replace(marker,()=>report):report+html;
-};
-// What each lab is for, above its form.
-const labAbout={
- role:'比较一个或全部首发位置可用的角色。',
- team:'比较球队指令的改动。',
- player:'比较一个或全部首发位置的个人指令。',
- position:'比较一名球员踢不同位置和角色的效果。',
- attribute:'逐项调整属性，用同种子比赛比较，再用新种子复测。',
 };
 function openLab(kind){
  labPaneNow?.close();

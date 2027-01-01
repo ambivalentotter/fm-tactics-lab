@@ -60,10 +60,10 @@ function tacticTableCells(model,item){
   +`<td class="ab-first">${abNumber(figures?.xg)}</td><td>${abNumber(figures?.xga)}</td><td>${abSigned(figures?.net)}</td><td>${abBounds(tacticRange(figures,'net'))}</td>`
   +`<td class="ab-first">${abNumber(figures?.gf)}</td><td>${abNumber(figures?.ga)}</td><td>${abNumber(figures?.points)}</td>`;
 }
-const tacticTableName=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('手动战术'))}</span>${row.variant?` <small translate="no">#${row.variant}</small>`:''}`;
+const tacticTableName=row=>`<span class="tactic-name" translate="no" title="${esc(row.name||'')}">${esc(row.name||FM27I18n.translate('手动战术'))}</span>${row.variant?` <small translate="no">#${row.variant}</small>`:''}`;
 function tacticTableRow(model,row,width){
  const open=model.open.has(row.id),title=tacticTableName(row)+(row.mark?` <span class="tag">${row.mark}</span>`:'');
- let html=`<tr><th scope="row">${row.lead||''}${row.unfolds?`<button type="button" class="ab-toggle" data-table-open="${esc(row.id)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i>${title}</button>`:title}${
+ let html=`<tr><th scope="row"><div class="tactic-cell">${row.lead||''}${row.unfolds?`<button type="button" class="ab-toggle" data-table-open="${esc(row.id)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i><span>${title}</span></button>`:`<span>${title}</span>`}</div>${
   (row.notes||[]).map(note=>`<small class="tactic-note">${note}</small>`).join('')}</th>${tacticTableCells(model,row)}</tr>`;
  for(const {title:heading,items} of open&&row.lines||[]){
   if(!items.length)continue;
@@ -74,7 +74,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta','净 xG 差',true)+'<th>差值 95% 区间</th>'+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name','战术')+(model.compared?header('delta','与对照之差',true)+'<th>差值 95% 区间</th>'+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;
@@ -100,7 +100,7 @@ function tacticTableBind(model,changed){
 function tacticTableCsv(model){
  const quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
  const header=['战术','版本',...model.counts.map(column=>column[1]),'xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','积分',
-  ...(model.compared?['净 xG 差','差值下限','差值上限',...(model.shared===false?[]:['共同情境'])]:[])].map(text=>FM27I18n.translate(text));
+  ...(model.compared?['与对照之差','差值下限','差值上限',...(model.shared===false?[]:['共同情境'])]:[])].map(text=>FM27I18n.translate(text));
  const rows=tacticTableSorted(model).map(row=>{
   const figures=row.figures||{},range=tacticRange(row.figures,'net'),delta=tacticRange(row.difference,'value');
   return [row.name,row.variant||'',...model.counts.map(([key])=>row[key]),figures.xg,figures.xga,figures.net,range?.[0],range?.[1],

@@ -126,7 +126,6 @@
 .tactic-list-dialog[data-view=lab] :is(.tactic-box small, .tactic-share, .tactic-run, .tactic-columns > [data-tactic-run-only]) { visibility: hidden; }
 .tactic-list-dialog[data-view=lab] .tactic-run { display: none; }
 .tactic-list-dialog[data-single=true] :is(.tactic-columns > :nth-child(2), .tactic-row > :nth-child(2)) { visibility: hidden; }
-.tactic-share input:disabled { opacity: .35; }
 
 /* The bar: the labs start their own experiments. */
 .runbar[data-view=lab] :is(label:has(#count), label:has(#quick-score-mode), #run-match-count, #run, [data-run-only]) { display: none; }

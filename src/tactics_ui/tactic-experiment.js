@@ -6,12 +6,22 @@
 const tacticTestKey='fm27-tactic-experiment';
 let tacticTest={drop:false};
 try{tacticTest={...tacticTest,...JSON.parse(localStorage.getItem(tacticTestKey)||'{}')};}catch(_){}
-const tacticEntry=row=>({name:row.name,weight:1,tactic:row.tactic});
-// The team on the board with the tactic of a row.
-function wearingTactic(scenario,row){
- const team={...scenario.teams[0],...clone(row.tactic),tactic_name:row.name};
+// The name in the list goes with the tactic, not the one in its file.
+const tacticEntry=row=>({name:row.name,weight:1,tactic:{...row.tactic,tactic_name:row.name}});
+// A team on the board, the home team unless told otherwise, with the tactic of a row.
+function wearingTactic(scenario,row,to=0){
+ const team={...scenario.teams[to],...clone(row.tactic),tactic_name:row.name};
  if(!row.tactic.native_source_plan)delete team.native_source_plan;
- return {...scenario,teams:[team,scenario.teams[1]]};
+ return {...scenario,teams:scenario.teams.map((other,index)=>index===to?team:other)};
+}
+// Three or more tactics always play in fast mode: the bar shows it, and gives the own choice back afterwards.
+let fastModeOwn=null;
+function showFastMode(){
+ const box=$('#quick-score-mode'),many=playsList()&&tacticsTaking('test').length>2;
+ if(!box||many===(fastModeOwn!==null))return;
+ if(many){fastModeOwn=box.checked;box.checked=true;}else{box.checked=fastModeOwn;fastModeOwn=null;}
+ box.disabled=many;box.closest('label').title=many?'三套或更多战术总是使用快速模式':'只保存比分与球队统计';
+ box.dispatchEvent(new Event('change',{bubbles:true}));
 }
 // The ticked opponents in the scenario, with equal shares: where this is used, every opponent plays equally often.
 function withOpponents(scenario){
@@ -66,9 +76,9 @@ function estimateTacticRun(){
 function drawTacticRun(size){
  const dialog=tacticListDialog;if(!dialog)return;
  const {tests,opponents,many,against,matches,total,known,compares}=size,lines=[],idle=against.filter(value=>!value).length;
- const qualities=runQualities(),range=tests.length>1||compares?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
+ const qualities=runQualities(),conditions=`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'与战术板相同'} · ${$('#run-venues').value?'主场和客场':'主场'}</span>`,range=tests.length>1||compares?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
  if(!playsList()){
-  const each=saveMode==='save'?'':`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'不变'} · ${$('#run-venues').value?'主场和客场':'主场'}</span> <span>（在底部“选项”中更改）</span>`;
+  const each=saveMode==='save'?'':`${conditions}`;
   const all=saveMode==='save'?runMatchCount.textContent:compares?`2 套方案 · 每套 ${compareCount(matches)} 场 · 共 ${compareCount(total)} 场`:`共 ${compareCount(total)} 场`;
   lines.push(all?`<b>${all}</b>`:'',each,compares&&saveMode!=='save'?`两套方案之差的 95% 区间：约 ±${range.toFixed(2)} 净 xG`:'');
   dialog.querySelector('[data-tactic-run]').innerHTML=lines.filter(Boolean).map(line=>`<span>${line}</span>`).join(' ');
@@ -76,17 +86,15 @@ function drawTacticRun(size){
   return;
  }
  lines.push(!tests.length&&!opponents.length?`<b>共 ${compareCount(total)} 场</b>`:`<b>${Math.max(1,tests.length)} 套测试战术 × ${Math.max(1,opponents.length)} 个对手 · 每套 ${compareCount(matches)} 场 · 共 ${compareCount(total)} 场</b>`);
- if(!tests.length)lines.push('没有勾选测试战术：由战术板上的主队出场。');
- if(!opponents.length)lines.push('没有勾选对手：对手是战术板上的客队。');
- lines.push(`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'不变'} · ${$('#run-venues').value?'主场和客场':'主场'}</span> <span>（在底部“选项”中更改）</span>`);
+ const board=[!tests.length&&'测试：主队',!opponents.length&&'对手：客队'].filter(Boolean);
+ if(board.length)lines.push(board.map(text=>`<span>${text}</span>`).join(' · '));
+ lines.push(conditions);
  if(range)lines.push(`两套战术之差的 95% 区间：约 ±${range.toFixed(2)} 净 xG`);
- if(tests.length)lines.push('所有战术都使用战术板上球队的定位球、主罚人选和对位指令。');
- if(many&&!$('#quick-score-mode').checked)lines.push('三套或更多战术总是以快速模式进行。');
- if(many&&!qualities.length)lines.push('使用编辑后的球队，并修正位置熟练度。');
- if(known?.result?.shared)lines.push('两套测试战术之间的比赛只进行一次，双方都计入。');
+ if(tests.length)lines.push(qualities.length?'定位球和针对性指令：与战术板相同':'球员、定位球和针对性指令：与战术板相同');
  if(idle&&!many)lines.push(`<span class="over">场数太少：${idle} 个对手没有比赛</span>`);
  if(known?.problem)lines.push(`<span class="over">${esc(known.problem)}</span>`);
  dialog.querySelector('[data-tactic-run]').innerHTML=lines.map(line=>`<span>${line}</span>`).join(' ');
+ dialog.querySelector('[data-tactic-run]').title=known?.result?.shared?'两套测试战术之间的比赛只进行一次，双方都计入。':'';
  dialog.querySelector('[data-tactic-early]').hidden=!many;
 }
 function bindTacticRun(dialog){

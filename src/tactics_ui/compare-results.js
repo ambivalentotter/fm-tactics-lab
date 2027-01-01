@@ -63,9 +63,8 @@ function compareVerdict(job){
  if(table.stage!=='done')return `<div class="best-verdict unclear"><span>目前净 xG 最高：</span> <b>${compareName(settings,table.leader)}</b></div>
   <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}</p>`;
  return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>净 xG 最高。</span>
- ${level.length?`<span>与它无法区分（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
- <p class="tiny muted">${chosen?'<span>真正最好的战术被误判为落后的机会不超过 5%，已考虑战术数量。</span> <span>差值区间只针对单独两套战术。</span>':'<span>真正最好的战术被误判为落后的机会不超过 5%，已考虑战术数量，差值区间也一样。</span>'}
- <span>第一名自己的净 xG 多半略偏高，因为它正是因最高而排在第一。</span>${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}</p>`;
+ ${level.length?`<span title="真正最好的战术被误判为落后的机会不超过 5%，已考虑战术数量。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
+ <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的净 xG 多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}</p>`;
 }
 function compareReport(job){
  const settings=job.tactical_screen,table=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:null,view=compareView(job);
@@ -76,10 +75,10 @@ function compareReport(job){
  if(!table?.tactics)return head+plan+labConditionsSummary(settings)+'</div></section>';
  const model=compareModel(job),more=job.status==='complete'&&table.stage==='done';
  const reference=`<label>对照 <select data-compare-reference><option value="">排名第一</option>${settings.tactics.map((row,index)=>`<option value="${index}" translate="no" ${view.reference===String(index)?'selected':''}>${esc(row.name)}</option>`).join('')}</select></label>`;
- return head+compareVerdict(job)+`<div class="combined-tools">${reference}<button type="button" class="button small" data-compare-export>导出 CSV</button></div>${tacticTableHtml(model)}
+ return head+compareVerdict(job)+`<div class="combined-tools">${reference}</div>${tacticTableHtml(model)}
  ${more?`<div class="combined-tools compare-more"><label>每套再赛 <input type="number" min="1" max="100000" step="1" value="${settings.plan.each*settings.contexts.length}" data-compare-matches> 场</label>
  <button type="button" class="button small" data-compare-more ${view.ticked.size?'':'disabled'}>勾选的战术继续比赛（${view.ticked.size}）</button></div>`:''}
- <h4>各对手净 xG</h4>${compareGrid(job)}${plan}${settings.shared?'<p class="tiny muted">两套测试战术之间的比赛只进行一次，双方都计入。</p>':''}${labConditionsSummary(settings)}</div></section>`;
+ <h4>各对手净 xG</h4>${compareGrid(job)}${plan}${labConditionsSummary(settings)}</div></section>`;
 }
 function compareCsv(job){
  const settings=job.tactical_screen,table=job.tactical_report,quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
@@ -110,7 +109,7 @@ function compareBind(){
  const shown=compareView(job),model=compareModel(job);
  tacticTableBind(model,focus=>{shown.sort=model.sort;compareRedraw(focus);});
  $('[data-compare-reference]').onchange=event=>{shown.reference=event.target.value;compareRedraw('[data-compare-reference]');};
- $('[data-compare-export]').onclick=()=>downloadFile(`fm27-${job.id}.csv`,compareCsv(job),'text/csv');
+ if($('[data-compare-export]'))$('[data-compare-export]').onclick=()=>downloadFile(`fm27-${job.id}.csv`,compareCsv(job),'text/csv');
  $$('[data-compare-tick]').forEach(box=>box.onchange=()=>{
   const tactic=Number(box.dataset.compareTick);
   box.checked?shown.ticked.add(tactic):shown.ticked.delete(tactic);

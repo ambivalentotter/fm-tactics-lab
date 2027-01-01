@@ -1,9 +1,8 @@
 /* What Run plays: the two teams on the board and the comparison with a kept setup, in the place of the tactic list. */
-.tactic-list-dialog[data-shows=board] { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - var(--runbar-height, 60px) - 24px); overflow: auto; }
-.tactic-list-dialog[data-shows=board] :is(.tactic-rows, .tactic-status, .tactic-chosen, [data-tactic-search], [data-tactic-do]:not([data-tactic-do=close])) { display: none; }
+.tactic-list-dialog[data-shows=board] :is(.tactic-rows, .tactic-under, [data-tactic-search], [data-tactic-do]:not([data-tactic-do=close])) { display: none; }
 .tactic-list-top [data-run-choice][hidden], .run-board[hidden] { display: none; }
 .tactic-list-top [data-run-choice] button { padding: 6px 12px; }
-.run-board { display: grid; gap: 12px; }
+.run-board { display: grid; flex: 1 1 auto; align-content: start; gap: 12px; min-height: 0; overflow: auto; }
 .run-board p { margin: 0; }
 .run-teams { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px; }
 .run-teams > span { display: grid; gap: 1px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }

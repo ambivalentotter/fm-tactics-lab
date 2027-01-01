@@ -134,3 +134,9 @@ footer.runbar { display: block; padding: 9px 16px 11px; }
 .stat-quality { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .guide :is(p, li) { color: #cfcad6; }
 #lab-pane .empty h2 { color: var(--text); }
+html { scrollbar-gutter: stable; }
+/* Results: the tabs with Collapse and Expand on one line, then one card with the experiment's name and state. */
+.result-tabs { align-items: center; justify-content: space-between; }
+.result-tabs .fold-bar { margin: 0; }
+.experiment-heading .batch-status { margin: 0; padding: 6px 0 0; }
+.batch-active[open] { order: 2; flex: 1 0 100%; }

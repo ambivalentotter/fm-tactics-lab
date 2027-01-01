@@ -31,13 +31,13 @@ assert.equal(c.playsList(),false);c.ticked={test:rows,opponent:rows};assert.equa
 c.chooseRun({plays:'board'});
 let [url,sent]=await c.tacticRun(request(c));
 assert.deepEqual([url,plain(sent.scenario.teams),sent.reference,sent.scenario.away_tactic_pool,sent.setups],['/api/run',plain(c.state.teams),undefined,undefined,undefined]);
-assert.deepEqual([c.tacticRunSize().total,c.runButtonText(),c.ticked.test.length],[100,'运行：主队对客队',2]);assert.match(c.runNoteText(),/勾选不使用/);
+assert.deepEqual([c.tacticRunSize().total,c.runButtonText(),c.ticked.test.length],[100,'对阵：主队对客队',2]);assert.equal(c.runNoteText(),'');
 c.chooseRun({plays:'list'});[url,sent]=await c.tacticRun(request(c));
 assert.deepEqual([sent.reference.teams[0].tactic_name,sent.scenario.teams[0].tactic_name,sent.scenario.away_tactic_pool.enabled],['One','Two',true]);
 
 // A/B: everything the home team had when it was saved plays as A against today's opponent, on the same seeds.
 c=page();c.keepSetup();
-assert.deepEqual([c.comparesSetups(),c.tacticRunSize().total,c.runButtonText()],[true,200,'运行 A/B：对已保存的 A']);assert.match(c.runNoteText(),/种子和对手相同/);
+assert.deepEqual([c.comparesSetups(),c.tacticRunSize().total,c.runButtonText()],[true,200,'对阵：A/B，对已保存的 A']);assert.match(c.runNoteText(),/A 为已保存的方案，B 为战术板/);
 assert.equal(JSON.parse(c.store.get('fm27-mode-reference-free')).away_tactic_pool,undefined);
 Object.assign(c.state.teams[0],{tactic_name:'Changed',players:[{name:'New'}],setpieces:{new:1}});c.state.teams[1].tactic_name='Other away';
 [url,sent]=await c.tacticRun(request(c));
@@ -64,7 +64,7 @@ c.dropKeptSetup();await c.readKeptSetups();assert.equal(c.kept().free,null);
 // Save match mode: A is the tactic as imported or a setup of the user's own, from the same club.
 const original=team('Home','Imported',{roster_source:{id:'s',club_uid:1}});
 c=page({'fm27-career-original':original},'save');c.chooseRun({ab:{free:false,save:true}});
-sent=await c.addSetupA(request(c));assert.deepEqual([sent.reference.teams[0].tactic_name,sent.setups.kind,sent.setups.saved_at,c.runButtonText()],['Imported','imported',null,'运行 A/B：对导入时的战术']);
+sent=await c.addSetupA(request(c));assert.deepEqual([sent.reference.teams[0].tactic_name,sent.setups.kind,sent.setups.saved_at,c.runButtonText()],['Imported','imported',null,'对阵：A/B，对导入时的战术']);
 c.state.teams[0].tactic_name='Mine';c.keepSetup();c.state.teams[0].tactic_name='Later';
 sent=await c.addSetupA(request(c));assert.deepEqual([sent.reference.teams[0].tactic_name,sent.scenario.teams[0].tactic_name,sent.setups.kind],['Mine','Later','saved']);
 c.state.teams[0].roster_source={id:'s',club_uid:2};await assert.rejects(c.addSetupA(request(c)),/其他存档或球队/);
@@ -82,7 +82,7 @@ c.differences=[{key:'positions',count:2,names:[]},{key:'attributes',count:5,name
 get('[data-setup=keep]').click();c.drawRunBoard();await new Promise(resolve=>setTimeout(resolve));
 assert.deepEqual([get('[data-setup-on]').checked,!!get('[data-setup=view]'),c.asked.at(-1)[0]],[true,true,'/api/setup-differences']);
 assert.match(get('[data-setup-differences]').text,/站位：2 处球员属性：5 名球员 P1, P2, P3 …/);
-c.qualities=['even'];c.drawRunBoard();await new Promise(resolve=>setTimeout(resolve));assert.match(get('[data-setup-differences]').text,/球员的不同不计入/);
+c.qualities=['even'];c.drawRunBoard();await new Promise(resolve=>setTimeout(resolve));assert.match(get('[data-setup-differences]').text,/球员的改动不计入/);
 c.chooseRun({plays:'list'});c.drawRunBoard();assert.deepEqual([dialog.dataset.shows,get('[data-run-board]').hidden],['list',true]);
 // The labs use the window for their list only.
 dialog.openedOn='lab';c.chooseRun({plays:'board'});c.drawRunBoard();assert.deepEqual([dialog.dataset.shows,get('[data-run-choice]').hidden],['list',true]);
@@ -90,6 +90,6 @@ dialog.openedOn='lab';c.chooseRun({plays:'board'});c.drawRunBoard();assert.deepE
 // In the results A and B are setups, or the two tactics they were.
 const job={setups:{kind:'saved',saved_at:5,differences:[{key:'setpieces'}]}};
 assert.deepEqual([c.comparedName(job,'A'),c.comparedName(job,'B'),c.comparedName({},'A'),c.comparedName({setups:{kind:'imported'}},'A')],['A：已保存的方案','B：本次方案','战术 A','A：导入时的战术']);
-assert.match(c.setupReport(job),/B 与 A 的不同[^]*定位球[^]*方案 A 保存于/);assert.match(c.setupReport({setups:{differences:[]}}),/完全相同/);
+assert.match(c.setupReport(job),/B 的改动[^]*定位球[^]*方案 A 保存于/);assert.match(c.setupReport({setups:{differences:[]}}),/完全相同/);
 console.log('Run choice verified');
 })().catch(error=>{console.error(error);process.exit(1);});

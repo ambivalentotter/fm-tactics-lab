@@ -32,13 +32,13 @@ async function readKeptSetups(){
   }catch(_){keptSetups[mode]=null;}
  }
 }
+let setupSaid=''; // shown in the window until it closes
 function keepSetup(){
  const mode=saveMode,kept={scenario:clone(state),saved_at:Date.now()};
  delete kept.scenario.away_tactic_pool;
  try{storeKeptSetup(mode,kept);}catch(_){toast('方案 A 没有保存：浏览器的存储空间已满');return;}
- keptSetups[mode]=kept;
+ keptSetups[mode]=kept;setupSaid='已保存为 A。修改战术板，再运行 A/B 对比。';
  chooseRun({ab:{...runChoice.ab,[mode]:true},...(mode==='save'?{with:'saved'}:{})});
- toast('已保存为方案 A。现在可以修改战术板，再运行 A/B 对比');
 }
 function storeKeptSetup(mode,kept){
  localStorage.setItem(keptKey(mode),JSON.stringify(kept.scenario));
@@ -49,6 +49,7 @@ function storeKeptSetup(mode,kept){
 }
 function dropKeptSetup(){
  if(!confirm('移除已保存的方案 A？战术板不受影响。'))return;
+ setupSaid='';
  const mode=saveMode;
  keptSetups[mode]=null;localStorage.removeItem(keptKey(mode));
  if(mode==='free')localStorage.removeItem(keptBefore);
@@ -92,7 +93,7 @@ function withoutOpponents(scenario){const {away_tactic_pool,...rest}=scenario;re
 const differenceNames={
  mentality:()=>'比赛心态',positions:n=>`站位：${n} 处`,roles:n=>`角色与职责：${n} 处`,player_instructions:n=>`球员指令：${n} 处`,
  instructions:n=>`球队指令：${n} 项`,lineup:n=>`首发：${n} 个位置`,squad:n=>`比赛名单：${n} 名新球员`,attributes:n=>`球员属性：${n} 名球员`,
- setpieces:()=>'定位球',takers:()=>'主罚人选',captains:()=>'队长人选',opposition:()=>'对位指令',
+ setpieces:()=>'定位球',takers:()=>'主罚人选',captains:()=>'队长人选',opposition:()=>'针对性指令',
 };
 function differencesHtml(rows){
  return `<ul class="setup-differences">${rows.filter(row=>differenceNames[row.key]).map(row=>`<li><span>${differenceNames[row.key](row.count)}</span>${row.names?.length?` <small translate="no">${esc(row.names.map(name=>FM27I18n.label(name)).join(', '))}${row.count>row.names.length?' …':''}</small>`:''}</li>`).join('')}</ul>`;
@@ -100,7 +101,7 @@ function differencesHtml(rows){
 // On the results page: what B had different from A.
 function setupReport(job){
  const {differences,saved_at}=job.setups;
- return `<div class="setup-report"><h4>B 与 A 的不同</h4>${differences.length?differencesHtml(differences):'<p class="tiny muted">两套方案完全相同</p>'}${
+ return `<div class="setup-report"><h4>B 的改动</h4>${differences.length?differencesHtml(differences):'<p class="tiny muted">两套方案完全相同</p>'}${
   saved_at?`<p class="tiny muted"><span>方案 A 保存于</span> <time>${esc(keptTime(job.setups))}</time></p>`:''}</div>`;
 }
 
@@ -111,11 +112,12 @@ function runBoardHtml(){
  const keptRow=kept?`<span class="setup-kept"><b>A</b> <strong translate="no">${esc(keptName(kept.scenario.teams[0]))}</strong> <small>${kept.saved_at?`<span>保存于</span> <time>${esc(keptTime(kept))}</time>`:'<span>由较早版本保存</span>'}</small></span>
    <button type="button" class="button small" data-setup="view">查看</button><button type="button" class="button small" data-setup="drop">移除</button>`:'<span class="tiny muted">还没有保存方案 A</span>';
  return `<p class="run-teams"><span>${runBoardFacts(state.teams[0])}</span><i translate="no">vs</i><span>${career?`<strong>所选的存档对手</strong><small>${saveChosen.size} 支球队</small>`:runBoardFacts(state.teams[1])}</span></p>
-  <p class="tiny muted">${career?'您的球队使用战术板上的战术、球员和定位球。':qualities.length?'已在“选项”中选择球队实力：双方使用标准球员，战术、定位球和对位指令取自战术板。':'两队各用自己的战术、球员、属性、定位球、主罚人选和对位指令。'}</p>
+  <p class="tiny muted">${career?'您的球队使用战术板上的战术、球员和定位球。':qualities.length?'双方使用标准球员，其余按战术板。':'两队按战术板上的设置出场。'}</p>
   <fieldset class="setup-compare"><legend>与已保存的方案对比（A/B）</legend>
-   <p class="tiny muted">把当前方案保存为 A，再随意修改战术、球员、属性、定位球或对位指令。A 和修改后的方案 B 使用相同的种子和对手。</p>
+   ${kept?'':'<p class="tiny muted">先把当前方案保存为 A，再修改任意内容，然后同时运行两者。</p>'}
    ${career?`<div class="setup-row"><label><input type="radio" name="setup-a" value="imported" ${usesImported()?'checked':''} ${importedTeam()?'':'disabled'}>导入时的战术</label><label><input type="radio" name="setup-a" value="saved" ${usesImported()?'':'checked'} ${kept?'':'disabled'}>已保存的方案</label></div>`:''}
    <div class="setup-row">${keptRow}<button type="button" class="button small ${kept?'':'primary'}" data-setup="keep">${kept?'用当前方案替换 A':'将当前方案保存为 A'}</button></div>
+   ${setupSaid?`<p class="tiny" role="status">${setupSaid}</p>`:''}
    <label class="setup-on"><input type="checkbox" data-setup-on ${on?'checked':''} ${teamOfA()?'':'disabled'}>运行 A/B 对比</label>
    ${on&&!career&&opponents?`<label class="setup-against">对手 ${select([{id:'board',label:'战术板上的客队'},{id:'list',label:`列表中勾选的 ${opponents} 个对手`}],runChoice.against,'data-setup-against')}</label>`:''}
    <div data-setup-differences></div></fieldset>`;
@@ -151,8 +153,8 @@ async function drawDifferences(target){
  try{
   const scenario=withoutOpponents(clone(state)),{differences}=await api('/api/setup-differences',{scenario,reference:await setupA(scenario)});
   const quality=saveMode!=='save'&&runQualities().length,away=!usesImported()&&saveMode!=='save'&&!setupOpponents().length&&JSON.stringify(keptSetups.free.scenario.teams[1])!==JSON.stringify(state.teams[1]);
-  html=(differences.length?`<h3>B 与 A 的不同</h3>${differencesHtml(differences)}`:'<p class="tiny">当前方案与 A 相同。修改战术板后再运行。</p>')
-   +(quality&&differences.some(row=>['lineup','squad','attributes'].includes(row.key))?'<p class="tiny over">选择了球队实力时，A 和 B 使用相同的标准球员：球员的不同不计入。</p>':'')
+  html=(differences.length?`<h3>B 的改动</h3>${differencesHtml(differences)}`:'<p class="tiny">当前方案与 A 相同。修改战术板后再运行。</p>')
+   +(quality&&differences.some(row=>['lineup','squad','attributes'].includes(row.key))?'<p class="tiny over">选择了球队实力，双方使用标准球员：球员的改动不计入。</p>':'')
    +(away?'<p class="tiny muted">保存 A 之后客队有改动。A 和 B 都对阵现在的客队。</p>':'');
  }catch(error){html=`<p class="tiny over">${esc(error.message)}</p>`;}
  if(asked===differencesAsked)target.innerHTML=html;
@@ -166,7 +168,7 @@ function viewKeptSetup(){
   <p class="tiny muted"><span translate="no">${esc(team.name||'')}</span> · <span>${esc(tacticMentality(team.mentality))}</span> · ${team.phases.map(cells=>tacticShape(cells)).join(' / ')}${kept.saved_at?` · <time>${esc(keptTime(kept))}</time>`:''}</p>
   <div class="table-scroll"><table><thead><tr><th>首发</th><th colspan="2">有球</th><th colspan="2">无球</th></tr></thead>
   <tbody>${team.lineup.map((player,index)=>`<tr><th scope="row" translate="no">${esc(displayName(team.players[player]))}</th>${cell(0,index)}${cell(1,index)}</tr>`).join('')}</tbody></table></div>
-  <div class="dialog-actions"><button type="button" class="button" data-restore title="主队的战术、球员、属性、定位球和对位指令">放回战术板</button><button type="button" class="button primary" data-close>关闭</button></div>`;
+  <div class="dialog-actions"><button type="button" class="button" data-restore title="主队的战术、球员、属性、定位球和针对性指令">放回战术板</button><button type="button" class="button primary" data-close>关闭</button></div>`;
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  dialog.querySelector('[data-restore]').onclick=()=>{
   if(!confirm('用方案 A 替换战术板上的主队？当前的修改会丢失。'))return;
@@ -177,16 +179,12 @@ function viewKeptSetup(){
 }
 
 // In words ---------------------------------------------------------------------
-// The bar's button and the board's note name the next run; on the pages of the labs the button is about the list.
+// The bar's button names the next run; the board's note only where something other than its two teams plays.
 function runButtonText(){
- if(!comparesSetups())return saveMode==='save'?'运行：您的球队':'运行：主队对客队';
- return usesImported()?'运行 A/B：对导入时的战术':'运行 A/B：对已保存的 A';
+ if(!comparesSetups())return saveMode==='save'?'对阵：您的球队':'对阵：主队对客队';
+ return usesImported()?'对阵：A/B，对导入时的战术':'对阵：A/B，对已保存的 A';
 }
 function runNoteText(){
- if(comparesSetups()){
-  if(usesImported())return '运行 A/B：导入时的战术为 A，战术板上的球队为 B，种子和对手相同。';
-  return setupOpponents().length?'运行 A/B：已保存的方案为 A，战术板上的主队为 B，双方都对阵列表中勾选的对手。':'运行 A/B：已保存的方案为 A，战术板上的球队为 B，种子和对手相同。';
- }
- if(saveMode==='save')return '运行：战术板上您的球队对所选的存档对手。';
- return listTicked()?'运行：战术板上的主队对客队。战术列表中的勾选不使用。':'运行：战术板上的主队对客队。';
+ if(!comparesSetups())return '';
+ return usesImported()?'运行 A/B：A 为导入时的战术，B 为战术板。':setupOpponents().length?'运行 A/B：A 为已保存的方案，B 为战术板，对阵列表中勾选的对手。':'运行 A/B：A 为已保存的方案，B 为战术板。';
 }

@@ -60,13 +60,13 @@ assert.match(card({searches:[row('1',{}),row('2',{status:'cancelled'})]}),/没�
 assert.match(card({searches:[row('1',{}),row('2',{status:'paused'}),row('3',{status:'paused'})]}),/data-series-resume>继续全部/);
 // Without the final round there is no ranking, and the page says why.
 html=card({final:false,searches:[row('1',{result,changes:4}),row('2',{nothing:true})]});
-assert.match(html,/战术之间没有排名/);assert.match(html,/data-series-resume>进行最后一轮/);assert.match(html,/没有找到更好的战术/);
+assert.match(html,/战术之间还没有排名/);assert.match(html,/data-series-resume>进行最后一轮/);assert.match(html,/没有找到更好的战术/);
 assert.match(card({problem:'disk full',searches:[row('1',{})]}),/最后一轮未能开始：<\/span>disk full/);
 // With it, the ranking of all of them stands first.
 const columns=['matches','net','variance','freedom','xg','xga','gf','ga','points'],figures=net=>({figures:[1000,net,.002,900,1.5+net,1.5,2,1,1.4]});
 const last={id:'9',status:'complete',completed:3000,total:3000,tactics:['T1','T2','T1 · new'],table:{stage:'done',columns,leader:2,behind:[0],tactics:[figures(.1),figures(.2),figures(.3)],pairs:[[],[[.003,900]],[[.003,900],[.003,900]]]}};
 html=card({last,searches:[row('1',{result,changes:4}),row('2',{nothing:true})]});
-assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(text(html),/T1 · new 净 xG 最高。 与它无法区分（1 套）： T2/);
+assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(text(html),/T1 · new 净 xG 最高。 未明显落后（1 套）： T2/);
 assert.ok(html.indexOf('data-tactic-table="series"')<html.indexOf('series-table'));assert.doesNotMatch(html,/data-table-open|data-compare-tick|data-series-resume/);
 assert.equal(c.tacticalReport({id:'x'}),'the report');
 console.log('Several searches verified');

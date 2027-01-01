@@ -76,7 +76,7 @@ function seriesState(row){
 function seriesRow(row,selected){
  const range=row.result&&`${bestSigned(row.result.gain)} <small>${bestSigned(row.result.low)} ～ ${bestSigned(row.result.high)}</small>`;
  return `<tr ${row.id===selected?'aria-current="true"':''}><th scope="row"><span translate="no">${esc(row.tactic)}</span></th><td>${seriesState(row)} <small>${compareCount(row.completed)} / ${compareCount(Math.max(row.total,row.completed))}</small></td>
- ${row.nothing?'<td colspan="4">没有找到更好的战术</td>':row.result?`<td>${bestSigned(row.result.own)}</td><td>${bestSigned(row.result.new)}</td><td class="${row.result.verdict}">${range}</td><td>${row.changes}</td>`:`<td colspan="4">${['queued','running'].includes(row.status)?'':'没有测得提升的数值'}</td>`}
+ ${row.nothing?'<td colspan="4">没有找到更好的战术</td>':row.result?`<td>${bestSigned(row.result.own)}</td><td>${bestSigned(row.result.new)}</td><td class="${row.result.verdict}">${range}</td><td>${row.changes}</td>`:`<td colspan="4">${['queued','running'].includes(row.status)||!row.completed?'':'没有测得提升的数值'}</td>`}
  <td>${row.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${row.id}">打开</button>`} ${row.result?`<button type="button" class="button small" data-best-save="${row.id}">${row.result.verdict==='better'?'保存新战术':'导出试过的战术'}</button>`:''}</td></tr>`;
 }
 // The final round as the comparison page understands it.
@@ -89,15 +89,15 @@ function seriesCard(id,selected){
  const view=seriesViews.get(id),head=`<section class="card best-series" data-fold-key="best-series" data-series="${id}"><div class="card-head"><h3>${view?`寻找最佳战术：${view.count} 套战术`:'寻找最佳战术'}</h3></div><div class="card-body">`;
  if(!view)return head+'</div></section>';
  const playing=row=>['queued','running'].includes(row.status),jobs=[...view.searches,...view.last?[view.last]:[]],busy=jobs.some(playing)||view.preparing;
- const left=jobs.some(row=>!['complete','queued','running'].includes(row.status)),measured=view.searches.some(row=>row.result);
+ const left=jobs.some(row=>!['complete','queued','running'].includes(row.status));
  const last=view.last,ranked=last?.table?.leader!=null,ranking=ranked&&last.id!==selected;
  // The report of the final round itself starts with the ranking.
- const note=view.problem?`<p class="notice"><span>最后一轮未能开始：</span>${esc(view.problem)}</p>`:!last&&!busy&&!left&&!view.final?'<p class="tiny muted">每套战术只与自己的原版比较过，所以战术之间没有排名。最后一轮让它们对阵相同的对手。</p>':'';
+ const note=view.problem?`<p class="notice"><span>最后一轮未能开始：</span>${esc(view.problem)}</p>`:!last&&!busy&&!left&&!view.final?'<p class="tiny muted">战术之间还没有排名：请进行最后一轮。</p>':'';
  const button=busy?'':left?'<button type="button" class="button primary" data-series-resume>继续全部</button>':!last?'<button type="button" class="button primary" data-series-resume>进行最后一轮</button>':'';
  return head+(ranking?compareVerdict(seriesFinalJob(view))+tacticTableHtml(seriesRanking(view)):'')+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
   `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
   ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
-  ${ranked?'<p class="tiny muted">最后一轮的对手就是搜索时的对手，排名只对这些对手成立。</p>':''}${measured?'<p class="tiny muted">提升来自新战术与原战术之间的新比赛，不来自搜索。</p>':''}</div></section>`;
+  </div></section>`;
 }
 const seriesReportPrevious=tacticalReport;
 tacticalReport=function(job){return (job.series?seriesCard(job.series.id,job.id):'')+seriesReportPrevious(job);};

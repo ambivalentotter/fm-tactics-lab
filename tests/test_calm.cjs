@@ -51,7 +51,7 @@ assert.doesNotMatch(overview({mode:'comparison',runs:[...runs('A',1,2),...runs('
 assert.doesNotMatch(shown,/战术 B/);
 
 // The state line keeps the count of failed matches, the error and the way to resume.
-const s=vm.createContext({resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:j=>j.completed+' / '+j.total,unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
+const s=vm.createContext({barJob:null,stopping:null,pausing:null,runSpeed:()=>'',isTacticComparison:()=>false,resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:j=>j.completed+' / '+j.total,unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
 vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration','bind=function')+';globalThis.show=j=>{selectedJob=j;return resultsView()}',s);
 const state=s.show({id:'f',batch_schema:1,status:'interrupted',completed:900,total:1000,failures:[{},{}],error:'engine stopped',elapsed_seconds:5,workers:4});
 for(const text of ['实验已中断','900 / 1000','失败 2 场','engine stopped','batch-resume','batch-csv','export-results'])assert.ok(state.includes(text),text);

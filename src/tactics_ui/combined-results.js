@@ -7,13 +7,23 @@ const combined={shown:false,tactics:null,left:{},search:'',above:200,variants:fa
  tactic:'',without:new Set(),changed:false,minimum:0,where:{},open:new Set(),record:null,
  sort:{key:'n',direction:-1},limit:200,ready:0,progress:null,error:'',turn:0};
 const combinedListed=100;
+// The tab, the tactic, its experiments and the filters stay when the page is loaded again.
+const combinedKept=['shown','tactic','above','variants','changed','minimum','where'];
+try{
+ const {without=[],...kept}=JSON.parse(sessionStorage.getItem('fm27-tactic-record')||'{}');
+ for(const key of combinedKept)if(key in kept)combined[key]=kept[key];
+ combined.without=new Set(without);
+}catch(_){}
+function combinedKeep(){
+ try{sessionStorage.setItem('fm27-tactic-record',JSON.stringify({...Object.fromEntries(combinedKept.map(key=>[key,combined[key]])),without:[...combined.without]}));}catch(_){}
+}
 const combinedParts={mentality:'心态',team:'球队指令',positions:'位置与角色',player:'球员指令',opposition:'针对对手'};
 const combinedAbout={players:'球员或首发',rival_players:'对手的球员或首发',setpieces:'定位球与队长',rival_setpieces:'对手的定位球与队长',engine:'引擎或比赛设置'};
 const combinedLeft={record:'没有引擎记录',inputs:'保存的比赛输入缺失或已改变',version:'此版本无法还原当时发给引擎的输入',
  unverified:'未通过校验',noxg:'没有 xG 记录',unreadable:'实验无法读取'};
 const combinedFields={quality:'球队实力',venue:'场地',familiarity:'战术熟悉度',importance:'比赛重要性',setup:'球员、定位球或引擎',experiment:'实验'};
 const combinedColumns=[['n','场数'],['won','胜'],['drawn','平'],['lost','负'],['points','场均积分'],['points_range','95% 区间'],
- ['net','场均 xG 差'],['net_range','95% 区间'],['xg','xG'],['xga','对手 xG']];
+ ['net','场均净 xG'],['net_range','95% 区间'],['xg','xG'],['xga','对手 xG']];
 const combinedGroups=new Set(['n','points','net','xg']);
 
 const combinedJob=id=>{const job=history.find(item=>item.id===id);return job?FM27I18n.label(job.name)||job.id:id;};
@@ -45,7 +55,7 @@ function combinedListHtml(){
  return found.slice(0,combinedListed).map(item=>`<label${item.id===combined.tactic?' class="chosen"':''}><input type="radio" name="combined-tactic" data-combined-tactic="${esc(item.id)}"${item.id===combined.tactic?' checked':''}>
   <span><b translate="no">${esc(combinedLabel(item))}</b>${combinedNotes(item)}</span><small>${item.matches} 场</small><small>${item.experiments} 个实验</small></label>`).join('')
   +(found.length>combinedListed?`<p class="tiny muted">另有 ${found.length-combinedListed} 套，请输入名称缩小范围</p>`:'')
-  ||`<p class="tiny muted">${named.length?`没有超过 ${combined.above} 场的战术`:combined.tactics?.length?'没有符合的战术':combined.progress||!combined.tactics?'正在读取…':'还没有已结束的比赛'}</p>`;
+  ||`<p class="tiny muted">${combined.progress||!combined.tactics?'正在读取…':named.length?`没有超过 ${combined.above} 场的战术`:combined.tactics?.length?'没有符合的战术':'还没有已结束的比赛'}</p>`;
 }
 function combinedTactics(){
  const left=Object.entries(combined.left).map(([reason,count])=>`<li><span>${combinedLeft[reason]??esc(reason)}</span> <span>${count} 场</span></li>`).join('');
@@ -53,8 +63,8 @@ function combinedTactics(){
   <div class="combined-tools"><input type="search" id="combined-search" aria-label="查找战术" placeholder="按名称搜索" value="${esc(combined.search)}">
    <label><span>多于</span> <input type="number" id="combined-above" min="0" step="1" value="${combined.above}" aria-label="只列出多于此场数的战术"> <span>场</span></label></div>
   <div class="combined-list" id="combined-tactic-list">${combinedListHtml()}</div>
-  <label class="combined-option"><input type="checkbox" id="combined-variants" ${combined.variants?'checked':''}> 也列出搜索或初筛只试过的修改版</label>
-  ${left?`<details class="combined-left tiny muted"><summary>有些比赛无法确定所用战术，未计入</summary><ul>${left}</ul></details>`:''}</div></section>`;
+  <label class="combined-option"><input type="checkbox" id="combined-variants" ${combined.variants?'checked':''}> 也显示搜索只试过的版本</label>
+  ${left?`<details class="combined-left tiny muted"><summary>未计入的比赛</summary><ul>${left}</ul></details>`:''}</div></section>`;
 }
 function combinedExperiments(){
  const jobs=[...(combined.record?.experiments||[])].reverse(),ticked=jobs.filter(job=>!combined.without.has(job.id)).length;
@@ -62,7 +72,7 @@ function combinedExperiments(){
    <button type="button" class="button small" data-combined-pick="all">全选</button><button type="button" class="button small" data-combined-pick="none">全不选</button>`:''}</div><div class="card-body">
   ${jobs.length?`<div class="combined-list">${jobs.map(job=>`<label><input type="checkbox" data-combined-job="${esc(job.id)}"${combined.without.has(job.id)?'':' checked'}>
    <span translate="no">${esc(combinedJob(job.id))}</span><small>${esc(combinedDate(job.id))}</small><small>${job.n} 场</small>${!combined.changed&&job.changed?`<small>${job.n-job.changed} 场计入</small>`:''}</label>`).join('')}</div>`
-   :'<p class="tiny muted">先选择一套战术，这里会列出它参加过的实验。</p>'}</div></section>`;
+   :'<p class="tiny muted">请先选择战术。</p>'}</div></section>`;
 }
 
 // The record -----------------------------------------------------------------------
@@ -117,7 +127,7 @@ function combinedFilters(){
    <select data-combined-where="${field}"><option value="*">全部</option>${values.map(({value})=>
    `<option value="${esc(value)}"${combined.record.where[field]===value?' selected':''}>${combinedValue(field,value)}</option>`).join('')}</select></label>`).join('')}
   <label>每个对手的最少场数 <input type="number" id="combined-minimum" min="0" step="1" value="${combined.minimum||''}" placeholder="0"></label>
-  ${changed?`<label class="combined-option"><input type="checkbox" id="combined-changed"${combined.changed?' checked':''}> 也计入对搜索或初筛修改版的 ${changed} 场比赛</label>`:''}</div>`;
+  ${changed?`<label class="combined-option"><input type="checkbox" id="combined-changed"${combined.changed?' checked':''}> 也计入对搜索只试过的版本的 ${changed} 场比赛</label>`:''}</div>`;
 }
 function combinedRecord(){
  const record=combined.record;
@@ -140,8 +150,7 @@ function combinedRecord(){
 function combinedStatus(){
  if(combined.error)return `<div class="results-error" role="alert">${esc(combined.error)}</div>`;
  const progress=combined.progress;
- return progress?`<div class="notice" role="status">正在读取实验 ${Math.min(progress.done+1,progress.total)} / ${progress.total} <span translate="no">${esc(FM27I18n.label(progress.name)||progress.name)}</span>${
-  progress.matches?` <span>${progress.unit==='tactics'?`${progress.match} / ${progress.matches} 套战术`:`${progress.match} / ${progress.matches} 场`}</span>`:''}</div>`:'';
+ return progress?`<div class="notice" role="status"><span>正在读取实验：${Math.min(progress.done+1,progress.total)} / ${progress.total}</span>${progress.match?` · <span>${Math.floor(100*progress.match/progress.matches)}%</span>`:''}</div>`:'';
 }
 const combinedView=()=>`<div id="combined-view" class="combined-view">${combinedStatus()}${combinedTactics()}${combinedExperiments()}${combinedRecord()}</div>`;
 
@@ -164,14 +173,17 @@ function combinedDraw(focus){
  if(focus||typing)target?.focus({preventScroll:true});
  if(place!=null)target?.setSelectionRange(place,place);
 }
+// To the experiment itself: a run that was started, or the one asked for elsewhere.
+function showExperiment(){view='results';combined.shown=false;combinedKeep();}
 // Asks for the record, and for the list of tactics where that can have changed. While the server is
 // still reading experiments, asks again.
 async function combinedLoad(focus,{list=false,have}={}){
+ combinedKeep();
  const turn=++combined.turn,jobs=combined.record?.id===combined.tactic?combined.record.experiments:null;
  combined.error='';
  try{
   const data=await api('/api/combined',{list,variants:combined.variants,have,tactic:combined.tactic||null,
-   ids:combined.without.size&&jobs?jobs.map(job=>job.id).filter(id=>!combined.without.has(id)):null,
+   ids:combined.without.size?(jobs??history).map(job=>job.id).filter(id=>!combined.without.has(id)):null,
    changed:combined.changed,minimum:combined.minimum,where:combined.where,open:[...combined.open]});
   if(turn!==combined.turn)return;
   if(data.tactics){combined.tactics=data.tactics;combined.left=data.left;}
@@ -188,7 +200,7 @@ async function combinedLoad(focus,{list=false,have}={}){
 }
 function combinedCsv(){
  const quote=value=>'"'+String(value??'').replaceAll('"','""')+'"',{rows,total}=combined.record;
- const header=['对手战术','场数','胜','平','负','场均积分','95% 下限','95% 上限','场均 xG 差','95% 下限','95% 上限','xG','对手 xG'].map(text=>FM27I18n.translate(text));
+ const header=['对手战术','场数','胜','平','负','场均积分','95% 下限','95% 上限','场均净 xG','95% 下限','95% 上限','xG','对手 xG'].map(text=>FM27I18n.translate(text));
  const line=(name,item)=>[name,item.n,item.won,item.drawn,item.lost,item.points,...item.points_range??['',''],item.net,...item.net_range??['',''],item.xg,item.xga];
  return '\ufeff'+[header,...combinedSorted().map(row=>line(combinedLabel(row),row)),line(FM27I18n.translate(`合计：表中 ${rows.length} 套战术`),total)]
   .map(row=>row.map(quote).join(',')).join('\r\n');
@@ -205,12 +217,14 @@ function combinedBind(){
  $$('[data-results-tab]').forEach(button=>button.onclick=()=>{
   combined.shown=button.dataset.resultsTab==='combined';render();
   $(`[data-results-tab="${button.dataset.resultsTab}"]`)?.focus({preventScroll:true});
+  combinedKeep();
   if(combined.shown)combinedLoad('',{list:true});
  });
  if(!$('#combined-view'))return;
+ if(!combined.tactics&&!combined.turn)combinedLoad('',{list:true});
  combinedChoose();
  const narrow=(name,set)=>$(name).oninput=event=>{
-  set(event.target.value);
+  set(event.target.value);combinedKeep();
   $('#combined-tactic-list').innerHTML=combinedListHtml();combinedChoose();
  };
  narrow('#combined-search',value=>combined.search=value);
@@ -250,7 +264,7 @@ const combinedResultsPrevious=resultsView;
 resultsView=function(){
  const tabs=[['one','单个实验',!combined.shown],['combined','战术战绩',combined.shown]].map(([key,label,on])=>
   `<button type="button" role="tab" data-results-tab="${key}" aria-selected="${on}">${label}</button>`).join('');
- return `<div class="result-tabs" role="tablist">${tabs}</div>`+(combined.shown?combinedView():combinedResultsPrevious());
+ return `<div class="result-tabs"><div role="tablist">${tabs}</div></div>`+(combined.shown?combinedView():combinedResultsPrevious());
 };
 const combinedBindPrevious=bind;
 bind=function(){

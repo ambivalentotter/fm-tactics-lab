@@ -65,7 +65,7 @@ test('one ticked tactic is one search with that tactic, several are searched in 
  const [url,body]=await one.start();
  assert.equal(url,'/api/run-tactical-screen');assert.deepEqual([body.scenario.teams[0].tactic_name,body.opponents,body.scenario.away_tactic_pool.entries.map(entry=>entry.name)],['Alpha','pool',['Foe']]);
  const two=await open({tests:[A(),B()]});
- assert.match(two.text('estimate'),/共 14,000 场/);assert.match(two.text('estimate'),/2 套战术，依次搜索/);
+ assert.match(two.text('estimate'),/共 14,000 场/);
  const [to,all]=await two.start();
  assert.equal(to,'/api/run-best-series');assert.deepEqual([all.tactics.map(tactic=>tactic.name),all.choices.length,all.final,all.opponents],[['Alpha','Beta'],2,true,['current']]);
  const many=await open({tests:Array.from({length:9},(_,i)=>({...A(),id:'t'+i}))});
@@ -96,7 +96,7 @@ test('the quality and its CA are in the open, and without one the players of the
  assert.deepEqual(lines(),catalog.lab_matchups.map(row=>[row.id==='even',row.id,`CA ${row.tested_ca} 对 ${row.opponent_ca}`]));
  assert.equal(p.find('details'),null);assert.equal(note(),'双方都使用标准球员。');assert.doesNotMatch(p.pane.text,/定位球/);
  p.find('[data-best-quality=even]').tick(false);await settle();
- assert.match(note(),/编辑后的球员.*CA 未知。$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
+ assert.match(note(),/战术板上的球员.*CA 未知。$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
  const rated=await open();rated.c.state.teams.forEach((team,side)=>team.players.forEach((player,i)=>{player.native_profile={current_ability:130+10*side+i%2};}));
  rated.find('[data-best-quality=even]').tick(false);await settle();assert.match(rated.text('players'),/首发平均 CA 130 对 140。$/);
  rated.all('[data-best-side]')[1].click();await settle();assert.match(rated.text('players'),/首发平均 CA 140 对 130。$/);

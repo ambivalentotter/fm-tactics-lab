@@ -52,8 +52,8 @@ const job=(stage='done',status='complete')=>({id:'j'+stage+status,status,tactica
 const text=html=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(),done=job();
 let html=c.tacticalReport(done);
 assert.doesNotMatch(html,/NaN|undefined|null/);assert.doesNotMatch(html,/共同情境/);
-assert.match(text(html),/Press 净 xG 最高。 与它无法区分（1 套）： Block/);
-const order=html=>[...html.matchAll(/<\/i><span translate="no">(\w+)/g)].map(x=>x[1]).join();
+assert.match(text(html),/Press 净 xG 最高。 未明显落后（1 套）： Block/);
+const order=html=>[...html.matchAll(/class="tactic-name"[^>]*>(\w+)/g)].map(x=>x[1]).join();
 assert.equal(order(html),'Press,Block,Wing');
 // Behind is said only when all matches are done, and nothing can be added before.
 assert.equal(html.match(/>落后</g).length,1);assert.match(html,/继续比赛（2）/);assert.equal(html.match(/data-compare-tick="\d" checked/g).length,2);

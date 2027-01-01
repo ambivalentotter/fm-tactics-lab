@@ -12,7 +12,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
  await context.window.FM27I18n.ready;
- vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false;',context);
+ vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false,isTacticComparison=()=>false,matchSpeed=()=>null,runSpeed=()=>"",barJob=null,stopping=null,pausing=null;',context);
  vm.runInContext(read('tactical-analysis.js'),context);
  const results=read('experiment-results.js');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),context);
@@ -135,7 +135,6 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
 
  // Estimate before a run.
  text=english(call('automaticEstimate(plan)',{plan:{...settings.plan,candidates:4,separate:5000,rounds:3,spread:1.3}}));
- assert.match(text,/Screens all options together, then retests the promising ones on their own/);
  assert.match(text,/4 options · usually about 900 matches\n/);
  // The maximum is given with the condition it rests on.
  assert.match(text,/\nAt most 6,000 matches if the spread is 1\.3$/);
