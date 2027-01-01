@@ -45,6 +45,11 @@ def finish(s, effects, runs=(), valid=None):
         runs += play(s, table['needs'], effects)
 
 
+def best_index(s, run):
+    """Place of a search match in the plan."""
+    return (run['seed'] - s['seed_start']) * pow(s['seed_step'], -1, best.SEEDS) % best.SEEDS
+
+
 EFFECTS = [.4, -.3, -.2, .5, .0, -.4, .1, .0, .45, -.1]
 
 
@@ -249,12 +254,76 @@ class Flow(unittest.TestCase):
                 weaker = {**s, 'contexts': [{**context, 'matchup': 'underdog'} for context in s['contexts']]}
                 self.assertEqual(best.split_runs(weaker, [run])[0][0][2], .75 * value)
                 for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
-                    self.assertRaises(ValueError, best.split_runs, s, [{**run, 'result': broken}])
+                    self.assertIsNone(best.split_runs(s, [{**run, 'result': broken}])[0][0][2])
                 del teams[side]['shots']
-                self.assertRaises(ValueError, best.split_runs, s, [run])
+                self.assertIsNone(best.split_runs(s, [run])[0][0][2])
             else:
                 self.assertAlmostEqual(value, 1.2)
         self.assertEqual(len({best.design_digest(s) for s in (self.s, {**self.s, 'measure': 'points'})}), 2)
+
+    def lacking(self, runs, gone):
+        """The search matches as they look with goals and shots, those in ``gone`` (numbers in playing order) without some of them."""
+        found = []
+        for number, run in enumerate(runs):
+            teams = [dict(xg=max(0., team['xg']), shots=12, shots_on_target=4) for team in run['statistics']['teams']]
+            run = {**run, 'statistics': {'teams': teams}, 'result': {'score': [1, 1]}}
+            if number in gone:
+                which = number % 3
+                if which == 2:
+                    run['result'] = {'score': [None, 1]}
+                else:
+                    teams[number % 2].pop(('shots', 'shots_on_target')[which])
+            found.append(run)
+        return found
+
+    def test_a_match_without_goals_or_shots_is_left_out_of_a_search_by_points(self):
+        s, runs, gone = make(key='gone'), [], {3, 4, 5, 200, 450, 610}
+        s['measure'] = 'points'
+        while True:
+            table = best.evaluate(s, *best.split_runs(s, runs))
+            if table['stage'] != 'search':
+                break
+            begun = len(runs)
+            self.assertEqual(table['unusable'], len([number for number in gone if number < begun]))
+            runs += self.lacking(play(s, table['needs'], EFFECTS), {number - begun for number in gone if number >= begun})
+            # Played is played: none of them is asked for again.
+            self.assertFalse({(run['variant'], run['seed']) for run in runs}
+                             & set(best.evaluate(s, *best.split_runs(s, runs))['needs']))
+        search, _ = best.split_runs(s, runs)
+        self.assertEqual((table['unusable'], table['matches'], len(runs)), (6, s['plan']['search'], s['plan']['search']))
+        self.assertEqual({number for number, (_, _, value) in search.items() if value is None}, {best_index(s, runs[i]) for i in gone})
+        # What is learned is what the other matches say.
+        rules, matches, size = best._rules(s, None), [search[i] for i in range(len(search))], s['plan']['rounds']
+        whole = desktop_best_search.learn(s, matches, size, rules)
+        part = desktop_best_search.learn(s, [match for match in matches if match[2] is not None], size, rules)
+        self.assertEqual((whole.effects, whole.noise, whole.best), (part.effects, part.noise, part.best))
+
+    def test_a_search_by_points_ends_when_most_matches_are_unusable(self):
+        s = make(key='few')
+        s['measure'], size = 'points', s['plan']['rounds'][0]
+        first = play(s, best.evaluate(s, {}, {})['needs'], EFFECTS)
+        half = self.lacking(first, set(range(size // 2)))
+        self.assertEqual(best.evaluate(s, *best.split_runs(s, half))['round'], 2)
+        most = self.lacking(first, set(range(size // 2 + 1)))
+        with self.assertRaisesRegex(ValueError, f'{size - size // 2 - 1} .*{size} '):
+            best.evaluate(s, *best.split_runs(s, most))
+        # Known before the round is complete: the rest of it could not change that.
+        with self.assertRaisesRegex(ValueError, '场'):
+            best.evaluate(s, *best.split_runs(s, most[:-1]))
+
+    def test_a_match_without_xg_still_ends_a_search_by_points(self):
+        s = make(key='noxg')
+        s['measure'] = 'points'
+        run = self.lacking(play(s, best.evaluate(s, {}, {})['needs'][:1], EFFECTS), ())[0]
+        run['statistics']['teams'][0]['xg'] = None
+        self.assertRaises(ValueError, best.split_runs, s, [run])
+
+    def test_a_rating_by_points_leaves_unusable_matches_out(self):
+        s = rated()
+        s['measure'] = 'points'
+        runs = self.lacking(play(s, best.evaluate(s, {}, {})['needs'], [.9, .2, .1, .0]), {7, 30})
+        table = best.evaluate(s, *best.split_runs(s, runs))
+        self.assertEqual((table['round'], table['unusable']), (2, 2))
 
     def test_design_digest(self):
         self.assertEqual(best.design_digest(self.s), best.design_digest(json.loads(json.dumps(self.s, sort_keys=True))))

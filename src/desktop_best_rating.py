@@ -58,7 +58,8 @@ class learn:
         cells = {(options, context): [] for options in everyone for context in range(contexts)}
         for number, size in enumerate(sizes, 1):
             for options, context, value in matches[offset:offset + size]:
-                cells[options, context].append(value)
+                if value is not None:
+                    cells[options, context].append(value)
             offset += size
             squares = freedom = 0
             self.mean, part = {}, {}
@@ -67,6 +68,8 @@ class learn:
                 part[options] = 0
                 for context in range(contexts):
                     values = cells[options, context]
+                    if not values:
+                        raise ValueError('a tactic has no usable match against one of the opponents')
                     means.append(sum(values) / len(values))
                     squares += sum((value - means[-1]) ** 2 for value in values)
                     freedom += len(values) - 1

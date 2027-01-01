@@ -218,6 +218,16 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   for(const text of ['Ann','Bea','Attacking Midfielder','Central Midfielder','互换位置'])assert.ok(rows[0].includes(text),text);
   assert.match(html,/<td>2<\/td><\/tr><\/tbody><\/table><\/div><\/details>/);
  }
+ // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
+ {
+  const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};
+  for(const table of [search,done]){
+   assert.match(show('running',{...table,unusable:1204}).text,/Matches left out of the search: 1,204, without goals, shots or shots on target\./);
+   assert.equal(show('running',{...table,unusable:0}).html,show('running',table).html);
+  }
+  assert.equal(english('最多只有 800 场搜索比赛可用（共 2000 场），无法继续搜索：1200 场没有进球、射门或射正数据。'),
+   'The search cannot go on. At most 800 of its 2000 matches can be used: 1200 have no goals, shots or shots on target.');
+ }
  // Experiments up to version 17 also saved the search's estimate: they read the same with it and without.
  {
   const step={round:1,matches:2000,options:[0]},old={gain:.3,low:-.04,high:.6},found={options:[0,1]};

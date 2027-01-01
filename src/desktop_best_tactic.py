@@ -3,7 +3,8 @@
 Stage 1 (search) makes no claims. How it searches is up to desktop_best_search.
 
 The search learns from one figure per match, settings['measure']: 'points' is the calm score of
-desktop_points, 'xg' (also when nothing is set) the xG difference.
+desktop_points, 'xg' (also when nothing is set) the xG difference. A match without goals, shots or
+shots on target has no calm score: it is left out of the learning, counted, and not played again.
 
 With settings['rating'] stage 1 is a rating of several whole tactics instead
 (desktop_best_rating), and everything after it is the same.
@@ -58,6 +59,7 @@ RATING_PROOF = 960      # proof matches after a rating
 SMALL = .1              # a proven gain whose range begins below this may be small
 AGAIN_MATCHES = 2400    # the second proof's size, or the first proof's if that is larger
 SEEDS = 1 << 32
+USABLE = .5             # least share of the search matches that must have the measure; with fewer the search ends
 ADDITIONS = ('search', 'proof', 'rest', 'again_rest')  # what may be in settings['more'], see offer()
 
 
@@ -261,7 +263,7 @@ def _value(run, side):
 
 
 def _calm_score(run, context):
-    """Calm score of one match for the user's side: points, with the least luck in them."""
+    """Calm score of one match for the user's side: points, with the least luck in them. None without goals or shots."""
     side = context['side']
     _value(run, side)
     try:
@@ -272,14 +274,15 @@ def _calm_score(run, context):
     except (KeyError, IndexError, TypeError, ValueError):
         figures = [math.nan]
     if not all(math.isfinite(value) and value >= 0 for value in figures):
-        raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid goals or shots')
+        return None
     return desktop_points.QUALITY[context.get('matchup') or 'even'] * desktop_points.measures(*figures)[2]
 
 
 def split_runs(settings, runs):
     """Recorded matches as search {index: (options, context, value)} and
     proof {(options, context, number): value}. In the search the value is the measure chosen for it,
-    in the proof the xG difference for the user's side.
+    in the proof the xG difference for the user's side. A search match without the figures of its measure
+    has the value None: it is played, but nothing can be learned from it.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
@@ -363,6 +366,10 @@ def _finished_round(settings, matches, sizes, number, valid):
                 rating=state.rating() if settings.get('rating') else None)
 
 
+def _unusable(search):
+    return sum(value is None for _, _, value in search.values())
+
+
 def replay_search(settings, search, rule=None):
     """Replay every round: the finished rounds, and what the current one still needs."""
     layout, planned_search = _layout(settings), settings['plan']['search']
@@ -379,6 +386,10 @@ def replay_search(settings, search, rule=None):
         for i in planned:
             if i in search and search[i][:2] != tuple(rows[(i - offset) % len(rows)]):
                 raise ValueError(f'search match {i} was played with another tactic than planned')
+        lacking = sum(i in search and search[i][2] is None for i in range(offset + size))
+        if offset + size - lacking < USABLE * (offset + size):
+            # The best that is still possible, so this can be said before the round is complete.
+            raise ValueError(f'最多只有 {offset + size - lacking} 场搜索比赛可用（共 {offset + size} 场），无法继续搜索：{lacking} 场没有进球、射门或射正数据。')
         missing = [i for i in planned if i not in search]
         if missing:
             if any(i >= offset + size for i in search):
@@ -500,6 +511,7 @@ def evaluate(settings, search, proof, valid=None):
     the experiment only. No match is ever requested for a tactic it refuses. Pass the same function object
     throughout a run: slow steps are remembered per function.
 
+    ``unusable`` counts the search matches that were left out, which are part of ``matches``.
     ``total`` counts every match of the plan; with ``open_total`` the proof may still end before that.
     """
     plan, layout = settings['plan'], _layout(settings)
@@ -507,7 +519,7 @@ def evaluate(settings, search, proof, valid=None):
     progress = replay_search(settings, search, valid)
     last = progress['last']
     table = dict(stage='search', needs=progress['needs'], round=progress['round'], rounds=len(layout['rounds']),
-                 matches=len(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
+                 matches=len(search), unusable=_unusable(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
                  noise=None, proof=None, again=None, rating=None, open_total=bool(plan.get('stop')))
     if last:
         table.update(best=copy.deepcopy(last['best']), noise=last['noise'],
