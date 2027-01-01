@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import source_path  # noqa: F401  (src and a place for the engine, which no test starts)
 import desktop_save_mode as saves
+from desktop_storage import LEFT_OVER_SECONDS
 
 KEY = '0123456789abcdef'
 
@@ -85,7 +86,7 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual(ask()['status'], 'idle')
 
     def test_only_leftovers_are_removed(self):
-        old, new = self.lib.LEFT_OVER_SECONDS+60, self.lib.LEFT_OVER_SECONDS-60
+        old, new = LEFT_OVER_SECONDS+60, LEFT_OVER_SECONDS-60
         kept = [self.put('dataset.json', '{}', old), self.put('opponents_1.json', '{}', old),
                 self.put('opponent_progress_1.json', {'status': 'complete'}, old),
                 self.put('opponent_progress_2.json', {'status': 'reading'}, new),

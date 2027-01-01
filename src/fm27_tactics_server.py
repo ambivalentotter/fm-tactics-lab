@@ -49,6 +49,7 @@ import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_generation_catalog
 import desktop_source_plans
+import desktop_storage
 from desktop_storage import require_space, replace_file, page_run
 
 ROOT = Path(os.environ["FM27_ENGINE_ROOT"])
@@ -1881,6 +1882,33 @@ class DesktopPresence:
             return {'pages':len(self.pages),'seen':self.seen,'close_ready':self.empty_since is not None and now-self.empty_since>=8}
 DESKTOP_PRESENCE=DesktopPresence()
 
+def open_data_directory():
+    """Show the data folder in Explorer. Which folder that is never comes from a request."""
+    folder=RUNS.parent.resolve()
+    if not folder.is_dir():raise ValueError('数据目录不存在：'+str(folder))
+    try:os.startfile(str(folder))
+    except OSError as error:raise ValueError('无法打开数据目录：'+str(error.strerror or error))
+    return {'path':str(folder)}
+
+
+def remove_leftovers():
+    """Remove old errors and temporary files that are certainly left over, and say what went.
+
+    Experiments, saves, imported and exported files and settings stay. Called with IMPORT_LOCK and LOCK held."""
+    import desktop_player_display
+    if not desktop_player_display.LOCK.acquire(blocking=False):raise ValueError(BUSY)
+    try:
+        if SAVE_LIBRARY.busy()or any(j['status']in('queued','running')or'_runner'in j or j.get('preparing')for j in JOBS.values()):raise ValueError(BUSY)
+        removed=SAVE_LIBRARY.remove_leftovers()
+        for path in RUNS.glob('*/*.tmp'):
+            if desktop_storage.left_over(path):desktop_storage.remove_file(path,removed,'temporary')
+        return removed
+    finally:desktop_player_display.LOCK.release()
+
+
+BUSY='有操作正在进行，请等待任务结束后再清理。'
+
+
 class TacticsApi:
     def __init__(self, path):
         self.path = path
@@ -1910,7 +1938,7 @@ class TacticsApi:
                 return self.send({'idle':idle})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/data-directory':
-            return self.send({'path':str(RUNS.parent.resolve()),'can_change':bool(os.environ.get('FM27_DATA_DIR_SETTINGS'))})
+            return self.send({'path':str(RUNS.parent.resolve())})
         if path=='/api/locale':return self.send(desktop_locale.system_language())
         if path=='/api/catalog':return self.send(CATALOG)
         if path=='/api/defaults':return self.send(DEFAULT)
@@ -2162,48 +2190,9 @@ class TacticsApi:
                         return self.send({'team':team,'source':{**opponent,'match_roster_count':team.get('roster_size',len(team['players'])),'roster_pending':False}})
                 if path=='/api/save/run': return self.send(create_save_job(data),202)
             if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.update(data))
-            if path=='/api/data-directory/open':
-                if hasattr(os,'startfile'):os.startfile(str(RUNS.parent.resolve()))
-                return self.send({'ok':True,'path':str(RUNS.parent.resolve())})
-            if path=='/api/data-directory/clear-cache':
-                with IMPORT_LOCK,LOCK:
-                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active
-                            or any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values())):
-                        return self.send({'error':'有操作正在进行，请等待任务结束后再清理缓存。'},409)
-                    removed = SAVE_LIBRARY.cleanup_stale_progress()
-                    for sub in ('imports', 'exports'):
-                        target_dir = RUNS.parent / sub
-                        if target_dir.is_dir():
-                            for item in list(target_dir.iterdir()):
-                                try:
-                                    if item.is_dir(): shutil.rmtree(item)
-                                    else: item.unlink()
-                                    removed += 1
-                                except OSError:
-                                    pass
-                return self.send({'ok':True,'removed':removed})
-            if path=='/api/data-directory/change':
-                settings_file=os.environ.get('FM27_DATA_DIR_SETTINGS')
-                if not settings_file:raise ValueError('当前运行模式不支持更改数据目录')
-                with IMPORT_LOCK,LOCK:
-                    if (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active
-                            or any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values())):
-                        return self.send({'error':'有操作正在进行，请等待比赛、读档或生成任务结束后再更改数据目录。'},409)
-                chosen=desktop_save_mode.choose_folder()
-                if not chosen:return self.send({'changed':False,'path':str(RUNS.parent.resolve())})
-                target=Path(chosen).resolve()
-                current=RUNS.parent.resolve()
-                if target==current:return self.send({'changed':False,'path':str(current)})
-                if current in target.parents or target in current.parents:
-                    raise ValueError('请选择与当前数据目录互不包含的文件夹。')
-                target.mkdir(parents=True,exist_ok=True)
-                probe=target/'.fm27_write_probe'
-                probe.write_text('ok',encoding='utf8')
-                probe.unlink()
-                settings_path=Path(settings_file)
-                settings_path.parent.mkdir(parents=True,exist_ok=True)
-                settings_path.write_text(str(target),encoding='utf8')
-                return self.send({'changed':True,'path':str(target),'restart_required':True})
+            if path=='/api/data-directory/open':return self.send(open_data_directory())
+            if path=='/api/data-directory/leftovers':
+                with IMPORT_LOCK,LOCK:return self.send(remove_leftovers())
             if path=='/api/engine/select':
                 global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
                 selected=data.get('path')

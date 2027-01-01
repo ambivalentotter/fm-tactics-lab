@@ -34,7 +34,7 @@ import desktop_locale
 import desktop_save_export
 import fm27_fmf
 import fm27_tactic_pool
-from desktop_storage import GIB, SAVE_RESERVE_BYTES, require_space
+from desktop_storage import GIB, SAVE_RESERVE_BYTES, require_space, left_over, remove_file
 from desktop_save_compat import PROFILE as READER_PROFILE
 
 
@@ -97,8 +97,6 @@ class SaveLibrary:
     # Two pages can wait for the same reading; each asks every two seconds at most. Short enough that
     # a reading asked for again after the message is not answered with the old error.
     FAILED_SECONDS=4
-    # Run from source, two servers can share a folder: only what is this old is certainly left over.
-    LEFT_OVER_SECONDS=3600
 
     def __init__(self, app):
         self.app = app
@@ -1341,24 +1339,14 @@ class SaveLibrary:
         Saves, rosters, tactics and finished readings stay. Returns the files removed by kind, their bytes
         and the files that could not be removed."""
         removed=dict(errors=0,temporary=0,bytes=0,failed=0)
-        def old(path):return time.time()-path.stat().st_mtime>self.LEFT_OVER_SECONDS
-        def remove(path,kind):
-            try:
-                size=path.stat().st_size;path.unlink()
-                removed[kind]+=1;removed['bytes']+=size
-            except OSError:removed['failed']+=1
         for folder in self.root.iterdir()if self.root.is_dir()else():
             if not re.fullmatch('[0-9a-f]{16}',folder.name)or not folder.is_dir():continue
             for path in[path for kind in('opponent','league','real')for path in folder.glob(kind+'_progress_*.json')]:
                 try:status=read(path).get('status')
                 except (OSError,ValueError,AttributeError):status='error'
-                try:left=status=='error'or status=='reading'and old(path)
-                except OSError:continue
-                if left:remove(path,'errors')
+                if status=='error'or status=='reading'and left_over(path):remove_file(path,removed,'errors')
             for path in[*folder.glob('*.tmp'),*(path for part in('rosters','medical','coach_presets','league_presets')for path in(folder/part).rglob('*.tmp'))]:
-                try:left=old(path)
-                except OSError:continue
-                if left:remove(path,'temporary')
+                if left_over(path):remove_file(path,removed,'temporary')
         self.failed.clear()
         return removed
 

@@ -12,64 +12,40 @@ function showEngineStatus(status){
  if(typeof updateMatchExportAvailability==='function')updateMatchExportAvailability(e.can_simulate===true);
  if(typeof updateMatchImportanceAvailability==='function')updateMatchImportanceAvailability(e.match_importance_available===true);
 }
+function leftoverSummary({errors,temporary,bytes,failed}){
+ const removed=errors+temporary?`已清理 ${errors} 条旧错误和 ${temporary} 个临时文件（${(bytes/2**20).toFixed(1)} MB）`:'没有需要清理的内容';
+ return removed+(failed?`；${failed} 个文件正在使用，未清理`:'');
+}
 window.addEventListener('DOMContentLoaded',async()=>{
  const section=document.querySelector('#data-settings');
  const path=document.querySelector('#data-path');
- const button=document.querySelector('#change-data-directory');
- const openBtn=document.querySelector('#open-data-directory');
- const clearBtn=document.querySelector('#clear-data-cache');
+ const change=document.querySelector('#change-data-directory');
  const notice=document.querySelector('#data-status');
- if(desktopInvoke){
-  section.hidden=false;
-  try{path.value=await desktopInvoke('editor_data_directory');button.disabled=false;}
+ const act=(button,action)=>{button.onclick=async()=>{
+  button.disabled=true;
+  try{notice.textContent=await action()||'';}
   catch(e){notice.textContent=String(e?.message||e);}
-  button.onclick=async()=>{
-   button.disabled=true;
-   notice.textContent='如需复制，时间取决于数据大小。更改完成后工具会退出。';
-   try{
-    const storage=Object.fromEntries(Object.entries(localStorage).filter(([key])=>key.startsWith('fm27-')));
-    await desktopInvoke('editor_change_data_directory',{storage});
-    notice.textContent='';
-   }catch(e){notice.textContent=String(e?.message||e);}
-   finally{button.disabled=false;}
-  };
- }else if(section&&path&&button){
+  finally{button.disabled=false;}
+ };};
+ act(document.querySelector('#open-data-directory'),async()=>{await api('/api/data-directory/open',{});});
+ act(document.querySelector('#remove-leftovers'),async()=>leftoverSummary(await api('/api/data-directory/leftovers',{})));
+ // The desktop app can move its data; in a browser the folder is only shown.
+ change.hidden=!desktopInvoke;
+ try{
+  path.value=desktopInvoke?await desktopInvoke('editor_data_directory'):(await api('/api/data-directory')).path;
+  change.disabled=false;
+ }catch(e){notice.textContent=String(e?.message||e);}
+ section.hidden=false;
+ if(desktopInvoke)change.onclick=async()=>{
+  change.disabled=true;
+  notice.textContent='如需复制，时间取决于数据大小。更改完成后工具会退出。';
   try{
-   const info=await api('/api/data-directory');
-   if(info?.path){
-    section.hidden=false;
-    path.value=info.path;
-    if(openBtn){
-     openBtn.hidden=false;
-     openBtn.onclick=async()=>{try{await api('/api/data-directory/open',{});}catch(e){notice.textContent=String(e?.message||e);}};
-    }
-    if(clearBtn){
-     clearBtn.hidden=false;
-     clearBtn.onclick=async()=>{
-      clearBtn.disabled=true;
-      try{
-       const res=await api('/api/data-directory/clear-cache',{});
-       notice.textContent=`已清理 ${res?.removed||0} 项错误与临时缓存`;
-      }catch(e){notice.textContent=String(e?.message||e);}
-      finally{clearBtn.disabled=false;}
-     };
-    }
-    button.disabled=!info.can_change;
-    button.onclick=async()=>{
-     button.disabled=true;
-     notice.textContent='请选择新的数据目录…';
-     try{
-      const res=await api('/api/data-directory/change',{});
-      if(res?.changed){
-       path.value=res.path;
-       notice.textContent='新数据目录已保存，请关闭并重新打开工具生效。';
-      }else{notice.textContent='';}
-     }catch(e){notice.textContent=String(e?.message||e);}
-     finally{button.disabled=!info.can_change;}
-    };
-   }
-  }catch(_){}
- }
+   const storage=Object.fromEntries(Object.entries(localStorage).filter(([key])=>key.startsWith('fm27-')));
+   await desktopInvoke('editor_change_data_directory',{storage});
+   notice.textContent='';
+  }catch(e){notice.textContent=String(e?.message||e);}
+  finally{change.disabled=false;}
+ };
  try{showEngineStatus(await api('/api/status'));}catch(e){document.querySelector('#engine-summary').textContent='引擎诊断读取失败：'+e.message;}
  document.querySelector('#engine-check').onclick=async()=>{
   const button=document.querySelector('#engine-check');button.disabled=true;
