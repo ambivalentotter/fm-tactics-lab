@@ -222,12 +222,15 @@ class BatchRunner:
     def wanted(self):
         """How many workers this experiment has a use for now."""
         return self.unplayed
+    def resize(self,workers):
+        """Another number of workers, also while matches are played; those being played are finished first."""
+        self.workers=workers
     def run(self,tasks,on_result,on_progress=lambda active:None):
         tasks=list(tasks);pending={};given=0;self.unplayed=len(tasks)
         def finished(future):
             self.unplayed-=1
             if self.slots:self.slots.give()
-        with ThreadPoolExecutor(max_workers=self.workers,thread_name_prefix='fm27-match')as pool:
+        with ThreadPoolExecutor(max_workers=max(1,len(tasks)),thread_name_prefix='fm27-match')as pool:  # no more threads start than matches are played at once
             try:
                 while pending or given<len(tasks):
                     while given<len(tasks)and not self.stop.is_set()and len(pending)<self.workers:

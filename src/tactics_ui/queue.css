@@ -8,9 +8,11 @@
 #queue-toggle:focus-visible, .queue-name:focus-visible { outline: 2px solid #8c64bb; outline-offset: 2px; }
 #queue-summary { color: var(--muted); }
 .queue-head label { display: inline-flex; align-items: center; gap: 7px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+#queue-workers-part { display: inline-flex; align-items: center; gap: 7px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+#queue-workers-part label, #queue-workers-part:not([hidden]) + label { margin-inline-start: 0; }
 .queue-head input { inline-size: 56px; block-size: 28px; padding-block: 0; font-size: 12px; }
 #queue-list { max-block-size: min(25vh, 272px); margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
-#queue-list[hidden], #queue-hold[hidden] { display: none; }
+#queue-list[hidden], #queue-hold[hidden], #queue-workers-part[hidden] { display: none; }
 #queue-list li { display: grid; grid-template-columns: 20px minmax(8rem, 1.4fr) 8.5rem minmax(0, 2fr) auto; align-items: center; gap: 4px 12px; min-block-size: 34px; font-size: 12px; font-variant-numeric: tabular-nums; }
 #queue-list li + li { border-block-start: 1px solid var(--line); }
 #queue-list li[draggable="true"] .queue-place { cursor: grab; }

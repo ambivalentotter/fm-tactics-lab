@@ -2786,7 +2786,7 @@ class TacticsApi:
                         else:best_mode.more(sys.modules[__name__],job,data['kind'])
                         save_plan(job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
-                        job['_more_added']=True
+                        job['_more_added']=True;job.pop('workers_changed',None)
                         resume_job(job,workers)
                     except Exception:
                         job.pop('_more_added',None)
@@ -2804,7 +2804,7 @@ class TacticsApi:
                     if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
                 read=read_inputs(job)
                 with LOCK:
-                    resume_job(job,workers,read)
+                    resume_job(job,desktop_queue.own_workers(job,workers),read)
                     if POOL.entry(job):POOL.move(job,0)
                 return self.send({'id':job['id']},202)
             if path=='/api/queue/move':
@@ -2812,6 +2812,9 @@ class TacticsApi:
                 return self.send(POOL.status())
             if path=='/api/queue/settings':
                 POOL.change(at_once=integer(data.get('at_once'),1,desktop_queue.MOST_AT_ONCE,'同时运行数'))
+                return self.send(POOL.status())
+            if path=='/api/queue/workers':
+                POOL.resize(integer(data.get('workers'),1,worker_limits()['maximum'],'并行数'))
                 return self.send(POOL.status())
             if path in ('/api/queue/start','/api/queue/stop'):
                 POOL.change(held=path.endswith('stop'))

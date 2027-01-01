@@ -45,8 +45,9 @@ bind=function(){
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`FM27-${selectedJob.id}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
 };
+let workerLimits=null;
 api('/api/status').then(status=>{
- const limits=status.batch,element=$('#workers'),saved=Number(localStorage.getItem('fm27-workers'));
+ const limits=workerLimits=status.batch,element=$('#workers'),saved=Number(localStorage.getItem('fm27-workers'));
  const kept=Number.isInteger(saved)&&saved>=1&&saved<=limits.maximum;
  element.max=limits.maximum;element.value=kept?saved:limits.recommended;
  // The recommendation follows the free memory, so a number it gave once is kept as well.
@@ -55,9 +56,12 @@ api('/api/status').then(status=>{
  element.onchange=()=>{
   if(!element.checkValidity()){element.reportValidity();return}
   const value=Number(element.value);localStorage.setItem('fm27-workers',String(value));
-  if(value>limits.logical_processors)toast(`并行数超过本机的 ${limits.logical_processors} 个逻辑处理器，请留意内存和处理器占用`);
+  warnOfWorkers(value);
  };
 }).catch(e=>toast(e.message));
+function warnOfWorkers(value){
+ if(value>workerLimits?.logical_processors)toast(`并行数超过本机的 ${workerLimits.logical_processors} 个逻辑处理器，请留意内存和处理器占用`);
+}
 
 const workerMode=$('#worker-mode'),workerBudget=$('#worker-budget');
 workerMode.value=localStorage.getItem('fm27-worker-mode')==='auto'?'auto':'manual';

@@ -13,6 +13,7 @@ import threading
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
 import desktop_locale
+import desktop_queue
 import fm27_tactic_pool
 
 MOST = 8
@@ -126,7 +127,7 @@ def resume(app, key, workers):
     read = [app.read_inputs(job) for job in jobs]
     with app.LOCK:
         for job, inputs in zip(jobs, read):
-            app.resume_job(job, workers, inputs)
+            app.resume_job(job, desktop_queue.own_workers(job, workers), inputs)
         app.POOL.release(waiting)
     if jobs or waiting:
         return (jobs + waiting)[0]
@@ -178,9 +179,13 @@ def _final(app, searches, workers=None):
         series = dict(searches[0]['series'], place=searches[0]['series']['count'], tactic=desktop_locale.localize('最后一轮'), last=True)
         series.pop('problem', None)
         series.pop('due', None)
+        changed = next((job for job in searches if job.get('workers_changed')), None)
         made = created(app, {**request, 'plan': 'compare', 'tactics': distinct, 'matches': FINAL[request['budget']], 'drop': False,
-                             'workers': workers or request.get('workers')}, series)
+                             'workers': changed['workers'] if changed else workers or request.get('workers')}, series)
         with app.LOCK:
+            if changed:
+                made['workers_changed'] = True
+                app.persist(made)
             if searches[0]['series'].pop('due', None):
                 app.persist(searches[0])
         return made

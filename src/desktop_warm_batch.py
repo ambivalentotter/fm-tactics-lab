@@ -216,10 +216,17 @@ class EngineSessions:
             self.root=Path(tasks[0]['path']).parent;self.submitted=time.perf_counter()
             self.paths={id(task):task['path']for task in tasks}
             self.waiting.extend(tasks);self.changed.notify_all()
-        self.threads=[thread for thread in self.threads if thread.is_alive()]
-        for _ in range(min(self.runner.workers,len(tasks))-len(self.threads)):
-            thread=threading.Thread(target=self.lane,name='fm27-desktop-session',daemon=True)
-            self.threads.append(thread);thread.start()
+        self.staff(len(tasks))
+
+    def staff(self,matches=None):
+        """Start the engines that are missing for this many matches, or for those that wait while others are played."""
+        with self.changed:
+            if self.closing:return
+            self.threads=[thread for thread in self.threads if thread.is_alive()]
+            if matches is None:matches=len(self.threads)+len(self.waiting)
+            for _ in range(min(self.runner.workers,matches)-len(self.threads)):
+                thread=threading.Thread(target=self.lane,name='fm27-desktop-session',daemon=True)
+                self.threads.append(thread);thread.start()
 
     def busy(self):return any(thread.is_alive()for thread in self.threads)
 
@@ -259,7 +266,7 @@ class EngineSessions:
         self.leaving.discard(lane);self.slots.give(leaving)
 
     def gives_way(self,held):
-        """True if this engine takes no further match because another experiment is owed its worker.
+        """True if this engine takes no further match: there are fewer workers now, or another experiment is owed its one.
 
         The engines first play what they hold. The first one without a match closes.
         """
@@ -392,7 +399,7 @@ class EngineSessions:
                      '--output',str(startup),'--tick-step','1','--cancel-event',cancellation.name]
             # Limit simultaneous DLL activation. Workers release this slot
             # before simulating, so the configured match concurrency remains available.
-            while not runner.stop.is_set()and not self.over():
+            while not runner.stop.is_set()and not self.over()and not(self.fed and self.gives_way(0)):
                 if self.startup_slot.acquire(timeout=.1):
                     starting=True
                     break
@@ -568,6 +575,10 @@ class DesktopWarmRunner(BatchRunner):
         self.feeds=(os.name=='nt'and self.counted_sessions and
             self.capabilities.get('event_telemetry_version')==fm27_event_telemetry.VERSION)
 
+    def resize(self,workers):
+        """Another number of workers. Engines too many finish the matches they hold and close; missing ones start."""
+        self.workers=workers
+        if engines:=self._engines:engines.staff()
 
     def wanted(self):
         engines=self._engines or self._lists

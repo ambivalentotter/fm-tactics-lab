@@ -15,13 +15,13 @@ function page({jobs=[],shown=null,view='results'}={}){
   setAttribute(key,value){this.attributes[key]=value;},prepend(){},writes:0,set innerHTML(value){this.html=value;this.writes++;},get innerHTML(){return this.html;},
   querySelector:()=>null,querySelectorAll:()=>[]};
  const starts={run:new Button('运行比赛','')};
- const c=vm.createContext({$,toast:text=>toasts.push(text),render(){renders.push(vm.runInContext('selectedJob?.id',c));},showActionError:(...text)=>errors.push(text),bind(){},esc:String,window:{innerHeight:900,addEventListener(){}},
+ const c=vm.createContext({$,workerLimits:{maximum:256,logical_processors:32},warnOfWorkers(value){if(value>32)toasts.push('warning');},toast:text=>toasts.push(text),render(){renders.push(vm.runInContext('selectedJob?.id',c));},showActionError:(...text)=>errors.push(text),bind(){},esc:String,window:{innerHeight:900,addEventListener(){}},
   setTimeout:()=>1,clearTimeout(){},CSS:{escape:String},FM27I18n:{label:name=>name},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.projected??j.total}`,
   localStorage:{values:{},getItem(key){return this.values[key]??null;},setItem(key,value){this.values[key]=value;}},MutationObserver:class{observe(){}},
   document:{body:{},activeElement:null,createElement:()=>({setAttribute(){}}),querySelectorAll:()=>Object.values(starts)},
   api:async(url,data)=>{
    calls.push(data?[url,{...data}]:[url]);
-   if(url==='/api/queue')return structuredClone({at_once:server.at_once,held:server.held,experiments:server.rows});
+   if(url==='/api/queue')return structuredClone({at_once:server.at_once,held:server.held,workers:server.workers,experiments:server.rows});
    if(url==='/api/jobs?brief=1')return structuredClone([...server.jobs]).reverse();
    if(url.startsWith('/api/jobs/')&&!data)return structuredClone({runs:[],...server.jobs.find(job=>job.id===url.slice(10).split('?')[0])});
    if(url==='/api/resume')return {id:data.id};
@@ -145,6 +145,23 @@ test('moving, dragging, resuming, the number at once and starting a stopped queu
  await p.run("queueAct('d','resume',{})");assert.deepEqual(sent(),['/api/resume',{id:'d',workers:6}]);
  const field={value:'3',checkValidity:()=>true,reportValidity(){},blur(){}};await p.$('#queue-at-once').onchange({target:field});assert.deepEqual(sent(),['/api/queue/settings',{at_once:3}]);
  const before=p.calls.length;await p.$('#queue-at-once').onchange({target:{...field,value:'0',checkValidity:()=>false}});assert.equal(p.calls.length,before);
+});
+test('the workers of what plays: a number of their own, applied by a button or Enter',async()=>{
+ const p=page(),part=p.$('#queue-workers-part'),field=p.$('#queue-workers'),apply=p.$('#queue-workers-apply'),sent=()=>p.calls.filter(call=>call[0]==='/api/queue/workers').map(call=>call[1].workers);
+ Object.assign(field,{checkValidity:()=>Number(field.value)>=Number(field.min),reportValidity(){field.told=true;}});
+ p.server.set(playing('a'));p.server.workers={number:8,now:8,changing:false,resizable:false};await p.run('readQueue()');assert.equal(part.hidden,true); // a kind that cannot do it
+ p.server.workers.resizable=true;await p.run('readQueue()');
+ assert.deepEqual([part.hidden,field.value,field.min,field.max,apply.disabled,p.$('#queue-workers-now').textContent],[false,8,1,256,true,'']);
+ // What is typed stays while the figures come in, and nothing is sent before it is applied.
+ field.value='4';field.oninput();await p.run('readQueue()');assert.deepEqual([field.value,apply.disabled,sent()],['4',false,[]]);
+ p.server.workers={number:4,now:7,changing:true,resizable:true};apply.onclick();await settle();
+ assert.deepEqual([sent(),field.value,apply.disabled,p.$('#queue-workers-now').textContent],[[4],4,true,'现在 7 个']);
+ p.server.workers.changing=false;await p.run('readQueue()');assert.equal(p.$('#queue-workers-now').textContent,'');
+ // More than the computer's processors: the same warning as for a new experiment.
+ field.value='40';field.oninput();field.onkeydown({key:'Enter',preventDefault(){}});await settle();assert.deepEqual([sent(),p.toasts.at(-1)],[[4,40],'warning']);
+ // At least one for each experiment that plays.
+ p.server.set(playing('a'),playing('b'));await p.run('readQueue()');field.value='1';field.oninput();apply.onclick();await settle();assert.deepEqual([field.told,sent()],[true,[4,40]]);
+ p.server.rows=[];p.server.workers={number:0,now:0,changing:false,resizable:false};await p.run('readQueue()');assert.equal(part.hidden,true);
 });
 test('after opening, the queue shows before the rest is loaded and follows nothing until then',async()=>{
  const p=page();p.server.held=true;p.server.set(waiting('a'),paused('b'));

@@ -15,6 +15,7 @@ class Member:
         self.share, self.limit = share, limit
         self.used = self.leaving = 0
         self.demand = lambda: self.limit
+        self.resize = lambda workers: None
 
     def target(self):
         with self.share.lock:
@@ -36,8 +37,8 @@ class Member:
             self.leaving -= leaving
 
     def excess(self):
-        """Whether an engine of this experiment should close, because another one is owed its slot."""
-        if len(self.share.members) < 2:
+        """Whether an engine of this experiment should close: another one is owed its slot, or there are fewer workers now."""
+        if len(self.share.members) < 2 and self.used <= self.limit:
             return False
         with self.share.lock:
             return self._excess()
@@ -47,7 +48,8 @@ class Member:
             return False
         targets = self.share.targets()
         return (self.used - self.leaving > targets[self]
-                and any(member.used < target for member, target in targets.items() if member is not self))
+                and (sum(member.used - member.leaving for member in self.share.members) > self.share.total()
+                     or any(member.used < target for member, target in targets.items() if member is not self)))
 
     def claim(self):
         """True for the engine that is to close. The next one that asks sees one fewer to go."""
@@ -77,6 +79,7 @@ class WorkerShare:
         self.members = []
         self.several = False  # whether more than one may play: then engines hold fewer matches in advance
         self.changes = 0
+        self.changing = False  # from a new number of workers until as many engines play
         self._starts = None
 
     def join(self, limit):
@@ -92,6 +95,25 @@ class WorkerShare:
             if self._starts is None:
                 self._starts = threading.BoundedSemaphore(most)
             return self._starts
+
+    def resize(self, workers):
+        """Another number of workers for everything that plays. Engines too many close, missing ones start."""
+        with self.lock:
+            members = list(self.members)
+            for member in members:
+                member.limit = workers
+            self.changes += 1
+            self.changing = bool(members)
+        for member in members:
+            member.resize(workers)
+
+    def settling(self, matches):
+        """Whether engines still start or close after a new number of workers, with this many matches being played."""
+        with self.lock:
+            targets = self.targets()
+            if all(member.used == target for member, target in targets.items()) and matches >= sum(targets.values()):
+                self.changing = False
+            return self.changing
 
     def total(self):
         return max((member.limit for member in self.members), default=0)
@@ -111,7 +133,7 @@ class WorkerShare:
 class Pace:
     """(seconds, matches) from which speed and time left follow.
 
-    They start again when another experiment starts or ends, as the workers are divided anew then.
+    They start again when the workers are divided anew: another experiment starts or ends, or their number changes.
     Until a few matches are finished at the new speed, the last figures stand.
     """
     enough = 10
@@ -130,6 +152,11 @@ class Pace:
         if self.since == (0, 0) or part[1] >= self.enough:
             self.last = part
         return self.last or part
+
+
+def own_workers(job, workers):
+    """The number of workers to continue an experiment with: the one it was given while it played, else this one."""
+    return job['workers'] if job.get('workers_changed') else workers
 
 
 WAITING = '在队列中等待'
@@ -310,7 +337,35 @@ class ExperimentQueue:
                     job['_slots'] = self.share.join(job['workers'])
                 runner.slots = job['_slots']
                 runner.slots.demand = getattr(runner, 'wanted', lambda: 0)
+                # Older engines are given all their matches before the first one starts, so their number stays.
+                runner.slots.resize = getattr(runner, 'resize', None) if getattr(runner, 'feeds', True) else None
+                runner.workers = job['workers']  # changed since the runner was made, perhaps
         return runner
+
+    def resizable(self):
+        """Whether the number of workers of what plays now can be changed."""
+        return self.busy() and all('_slots' not in job or job['_slots'].resize for job in self.playing.values())
+
+    def resize(self, workers):
+        """Another number of workers for the experiments that play, at once. They keep it when they are continued later."""
+        app = self.app
+        with app.LOCK:
+            playing = [job for job in self.playing.values() if job['status'] in ('queued', 'running')]
+            if not playing:
+                raise ValueError('没有正在进行的实验')
+            if not self.resizable():
+                raise ValueError('此实验进行中不能更改并行数')
+            if workers < len(playing):
+                raise ValueError(f'同时进行 {len(playing)} 项实验，并行数至少为 {len(playing)}')
+            # What was started together goes on together: the searches after this one in a series of several tactics too.
+            series = {job['series']['id'] for job in playing if job.get('series')}
+            playing += [job for job in app.JOBS.values() if job['status'] in ('queued', 'paused') and job['id'] not in self.playing
+                        and (job.get('series') or {}).get('id') in series]
+            for job in playing:
+                job.update(workers=workers, workers_changed=True)
+                app.persist(job)
+            self.share.resize(workers)
+            self.advance()
 
     def pace(self):
         return Pace(self.share)
@@ -393,7 +448,10 @@ class ExperimentQueue:
                 job = self.app.JOBS.get(key)
                 if job and job['status'] == 'paused':
                     add(job, 'paused')
-            return {'at_once': self.at_once, 'held': self.held, 'most': MOST_AT_ONCE, 'experiments': rows}
+            matches = sum(len(job.get('active') or ()) for job in self.playing.values())
+            workers = {'number': max((job['workers'] for job in self.playing.values()), default=0),
+                       'now': matches, 'changing': self.share.settling(matches), 'resizable': self.resizable()}
+            return {'at_once': self.at_once, 'held': self.held, 'most': MOST_AT_ONCE, 'workers': workers, 'experiments': rows}
 
     # Over a restart ------------------------------------------------------------
 
