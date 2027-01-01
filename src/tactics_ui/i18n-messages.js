@@ -1218,6 +1218,7 @@ window.FM27EnglishMessages = {
  "95% 区间 {} · {} 场": "95% range {} · {} matches",
  "同一套战术": "The same tactic",
  "第 {}/{} 轮": "Round {}/{}",
+ "第 {} / {} 页": "Page {} of {}",
  "每套战术在每种情境都有比赛后，这里会显示排名。": "The ranking appears here once every tactic has played in every situation.",
  "比赛仍在进行，数字还会变化。": "Matches are still being played, so the figures will change.",
  "比赛没有全部完成，数字只供参考。": "Not all matches were played, so the figures are provisional.",

@@ -1422,7 +1422,6 @@ window.FM27English = {
  "每种情形最多三套": "Up to three routines per situation",
  "每队场数": "Matches per opponent",
  "每队场数沿用底部场数": "Uses the match count in the bottom bar",
- "每页": "Per page",
  "比分": "Score",
  "比分与球队统计已核对": "Scores and team statistics verified",
  "比分变化": "Score changes",
