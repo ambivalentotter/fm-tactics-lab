@@ -57,7 +57,12 @@ window.addEventListener('DOMContentLoaded',async()=>{
   }catch(e){notice.textContent=String(e?.message||e);}
   finally{change.disabled=false;}
  };
- try{showEngineStatus(await api('/api/status'));}catch(e){document.querySelector('#engine-summary').textContent='引擎诊断读取失败：'+e.message;showFolders(true);}
+ try{
+  const status=await api('/api/status'),version=`${status.application_version} · fork ${status.fork_version}`;
+  document.querySelector('#desktop-version').textContent=version;
+  document.title+=' · '+version;
+  showEngineStatus(status);
+ }catch(e){document.querySelector('#engine-summary').textContent='引擎诊断读取失败：'+e.message;showFolders(true);}
  document.querySelector('#engine-check').onclick=async()=>{
   const button=document.querySelector('#engine-check');button.disabled=true;
   try{

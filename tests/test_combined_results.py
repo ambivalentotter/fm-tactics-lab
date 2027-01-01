@@ -556,7 +556,7 @@ class Saving(Case):
             time.sleep(0.01)
         recorder.close()
         saved = json.loads((job['_dir'] / combined.FINGERPRINTS).read_text(encoding='utf8'))
-        self.assertEqual((saved['app_version'], list(saved['inputs'])), (app.APP_VERSION, ['B']))
+        self.assertEqual((saved['app_version'], saved['fork_version'], list(saved['inputs'])), (app.APP_VERSION, app.FORK_VERSION, ['B']))
         with patch.object(combined, 'fingerprint', side_effect=AssertionError('worked out again')):
             self.assertEqual(combined.prepare(app, job, job['runs']), worked_out)
         # A changed input is not believed.

@@ -22,6 +22,7 @@ import desktop_match_files as match_files
 import desktop_opponent_scope
 import fm27_season as rules
 import fm27_tactic_pool
+from app_version import FORK_VERSION
 from desktop_static_plans import POSITION_FIELDS
 from fm27_schedule_recovery import models
 from fm27_schedule_roster import select
@@ -566,7 +567,7 @@ def start(app, data):
         key = secrets.token_hex(6)
         directory = app.RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}'
         directory.mkdir()
-        job = {'batch_schema': 1, 'pack_logs': True, 'id': key, 'status': 'queued', 'preparing': True, 'stage': '正在准备赛季对手',
+        job = {'batch_schema': 1, 'fork_version': FORK_VERSION, 'pack_logs': True, 'id': key, 'status': 'queued', 'preparing': True, 'stage': '正在准备赛季对手',
                'workers': workers, 'completed': 0, 'total': total, 'runs': [], 'metrics': {}, 'failures': [], 'active': [],
                'created': time.time(), 'output_dir': str(directory), '_dir': directory, '_cancel': False, **name,
                'experiment_type': 'season', 'mode': 'single', 'season': settings, 'event_details': True,
