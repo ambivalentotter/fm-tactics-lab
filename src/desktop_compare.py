@@ -154,7 +154,7 @@ class Cells:
                 means = [math.fsum(row[part] for row in rows) / count for part in range(5)]
                 wins = [sum(3 if row[3] > row[4] else row[3] == row[4] for row in rows) / count,
                         sum(3 if row[4] > row[3] else row[3] == row[4] for row in rows) / count]
-                self.matches[cell] = rows
+                self.matches[cell] = [row for row in rows if None not in row[5]]    # those without shots have no estimated points
                 self.rows[cell] = (count, means, math.fsum((row[0] - means[0]) ** 2 for row in rows), wins)
         self.net = [[None] * self.layout.contexts for _ in range(self.layout.tactics)]
         for cell, credits in self.layout.played.items():
@@ -198,10 +198,10 @@ class Cells:
         Estimated points when every tactic has enough matches in these contexts, otherwise net xG. All tactics get the
         weights of the two with the most matches, so that the differences add up whichever two are compared.
         """
-        sizes = [math.fsum(1 / self.rows[self.net[tactic][context][0]][0] for context in contexts) / len(contexts) ** 2 for tactic in tactics]
-        used = {self.net[tactic][context] for tactic in tactics for context in contexts}
-        if (max(sizes) * points.LEAST > 1 + 1e-9 or any(self.rows[cell][0] < 2 for cell, _ in used)
-                or any(None in row[5] for cell, _ in used for row in self.matches[cell])):
+        counts = [[len(self.matches[self.net[tactic][context][0]]) for context in contexts] for tactic in tactics]
+        enough = min(map(min, counts)) > 1
+        sizes = [math.fsum(1 / count for count in row) / len(contexts) ** 2 for row in counts] if enough else []
+        if not enough or max(sizes) * points.LEAST > 1 + 1e-9:
             return ({tactic: self.value(tactic, contexts) for tactic in tactics},
                     lambda a, b: self.spread(self.weights(b, contexts, -1., self.weights(a, contexts))), False)
         weight = tuple(points.weights(sum(sorted(sizes)[:2])))
@@ -230,7 +230,7 @@ class Cells:
         if weight not in self.scores:
             found = self.scores[weight] = {}
             for cell, rows in self.matches.items():
-                if len(rows) < 2 or None in rows[0][5]:
+                if len(rows) < 2:
                     continue
                 factor = points.QUALITY.get(self.qualities[cell % self.layout.contexts], 1.)
                 a, b, c = weight[0], weight[1] * factor, weight[2] * factor

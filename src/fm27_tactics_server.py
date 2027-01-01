@@ -1767,12 +1767,12 @@ def points_gaps(job,runs):
         spec=(job.get('schedule') or {}).get(run['variant']) or {'group':run['variant'],'venue':'H','tested_side':0,'opponent_key':None}
         side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
-        if any(value is None for team in both for value in team):return {'':None}
+        if any(value is None for team in both for value in team):continue
         pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
     qualities,venues=({key[index] for key in pairs}for index in(1,0))
-    gaps={}
+    gaps={'':None}
     for quality in {None,*qualities}:
         for venue in (None,*venues):
             part={key:found for key,found in pairs.items() if quality in(None,key[1]) and venue in(None,key[0])}
