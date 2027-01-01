@@ -165,7 +165,7 @@ The code can also rate 2 to 20 whole tactics; the interface does not offer this.
 
 ### 2. Proof
 
-The tactic found plays the user's own on new seeds, half the matches each, after the search. The proof judges by the **estimated points gap**: points per match, estimated from goals, xG, shots and shots on target, and with many matches from the points themselves. Its range covers the luck of the matches and what the estimate itself misses. The xG difference and the points really won by both stand beside it.
+The tactic found plays the user's own on new seeds, half the matches each, after the search. The proof judges by the **estimated points gap**: points per match, estimated from goals, xG, shots and shots on target, and with many matches from the points themselves. Its range covers the luck of the matches and what the estimate itself misses. The xG difference and the points really won by both stand beside it. The table by opponent counts home and away together. From 100 matches per tactic against an opponent on it gives the estimated points gap with a plain 95% range, below that the xG difference only.
 
 A fifth of the matches is kept for the proof, at least 800, or 400 where the search needs the rest (about 960 after a rating). There are up to four looks, after each quarter. The estimate is checked from 100 matches per tactic on, so an earlier look is left out. Each look has its own small chance of a false result: after a share `t` of what the whole proof tells, `t²` of the 2.5% on each side is used (error spending [3, 6]). With 95% confidence the ranges of all looks contain the true gap, so the proof may end after any look, for any reason.
 

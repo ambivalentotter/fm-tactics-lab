@@ -464,6 +464,8 @@ class Rules(unittest.TestCase):
         self.assertEqual((look['verdict'], look['gain']), ('better', .3))
         self.assertAlmostEqual(look['new'] - look['own'], .3 - 2)
         self.assertTrue(all(abs(block['gain'] - (.3 - 2)) < 1e-9 and block['matches'] == size // 2 for block in look['blocks']))
+        # Without names the four blocks are one opponent: its estimate is that of all matches, with a plain 95% range.
+        self.assertEqual({block['estimate'][0] for block in look['blocks']}, {look['gain']})
         # The same figures as the method itself gives for these matches.
         sides = [{(context, None, 'even'): points.summary([proof[tactic, context, number][1:] for number in range(100)]) for context in range(4)}
                  for tactic in ((), (0,))]
@@ -785,6 +787,19 @@ class EndsByItself(unittest.TestCase):
         del kept[(0,), 3, size - 1]
         result, needs = best._proof(self.s, (0,), kept)
         self.assertEqual((result['look'], result['early'], len(needs)), (1, None, 1))
+
+    def test_points_against_an_opponent_count_home_and_away_together_from_100_matches_on(self):
+        values, settings = measured(self.s, (.05, .3, .3, .3)), copy.deepcopy(self.s)
+        settings['contexts'] = [dict(base=base, opponent=str(base), reverse=reverse) for base in (0, 1) for reverse in (0, 1)]
+        for look in (1, 2, 4):
+            result, size = best.proof_look(settings, (0,), values, look), settings['plan']['checks'][look - 1]
+            sides = [{(context, None, 'even'): points.summary([values[tactic, context, number][1:] for number in range(size)]) for context in range(4)}
+                     for tactic in ((), (0,))]
+            for block in result['blocks']:
+                members = {0, 1} if block['context'] < 2 else {2, 3}
+                wanted = points.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in sides))
+                self.assertEqual(block['estimate'], wanted)
+                self.assertEqual(wanted is None, 2 * size < 100)
 
     def test_a_proof_match_without_goals_or_shots_is_left_out_with_its_pair(self):
         values, lacking = measured(self.s, (.05, .3, .3, .3)), {((0,), 1, 3), ((), 2, 30), ((), 1, 40), ((0,), 1, 40)}

@@ -99,11 +99,18 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.html,/data-best-stop="j1"/);
  assert.match(view.text,/Stop and keep this result/);
  // Each opponent once, home and away together.
- assert.match(view.text,/xG difference by opponent\nOpponent\n(?!Venue)[^]*Rovers\n\+0\.20\n\+0\.55\n\+0\.35\n240\nUnited\n-0\.03\n\+0\.13\n\+0\.15\n120/);
+ assert.match(view.text,/Results by opponent\nOpponent\nxG difference\nYour tactic's xG difference\nNew tactic's xG difference\nMatches each\nRovers\n\+0\.35\n\+0\.20\n\+0\.55\n120\nUnited\n\+0\.15\n-0\.03\n\+0\.13\n60$/);
+ // Estimated points stand first where an opponent had enough matches for them.
+ {
+  const rated=proof(2,'better',.35,.05,.65);rated.blocks=rated.blocks.map((block,index)=>({...block,estimate:index<2?[.24,-.06,.54]:null}));
+  const {html,text}=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:rated});
+  assert.match(text,/Opponent\nEstimated points gap\n95% range\nxG difference\n[^]*Rovers\n\+0\.24\n-0\.06 to \+0\.54\n\+0\.35\n\+0\.20\n\+0\.55\n120\nUnited\n—\n—\n\+0\.15\n/);
+  assert.match(html,/<th title="估计积分需要每套至少 100 场">/);
+ }
  assert.doesNotMatch(view.text,/\b([Hh]ome|[Aa]way|[Vv]enue)\b/);
  // One row per team quality as well, where several were played.
  {const contexts=settings.contexts;context.labMatchupNames={underdog:'劣势',even:'势均力敌'};settings.contexts=contexts.map((row,index)=>({...row,opponent:'Rovers',matchup:index<2?'underdog':'even'}));
-  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.20[^]*Rovers\nEvenly matched\n-0\.03/);
+  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.35\n\+0\.20[^]*Rovers\nEvenly matched\n\+0\.15\n-0\.03/);
   settings.contexts=contexts;}
  // While the proof runs or is paused, the page gives the state so far, and no advice.
  for(const status of ['queued','running','paused']){

@@ -456,7 +456,9 @@ def proof_look(settings, options, proof, look, again=False):
     sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
 
     ``again``: a look of the second proof, which uses none of the first one's matches.
-    gain, low and high are the estimated points gap; own, new and the blocks are xG differences.
+    gain, low and high are the estimated points gap; own, new and those of the blocks are xG differences. A block's
+    ``estimate`` is [gap, low, high] in points of all matches against its opponent at its team quality, at home and
+    away, with a plain 95% range, or None below 100 matches per tactic.
     """
     plan = settings['plan']['again'] if again else settings['plan']
     begin, count, contexts = settings['plan']['per_block'] if again else 0, plan['checks'][look - 1], len(settings['contexts'])
@@ -476,6 +478,15 @@ def proof_look(settings, options, proof, look, again=False):
     for context in range(contexts):
         own, new = (average([side[context]], 0) for side in rows)
         blocks.append(dict(context=context, own=own, new=new, gain=new - own, matches=2 * len(usable[context])))
+    against = {}
+    for context, row in enumerate(settings['contexts']):
+        row = row or {}
+        key = row.get('opponent') if row.get('base') is None else row['base'], row.get('matchup')
+        against.setdefault(key, set()).add(context)
+    for members in against.values():
+        found = points.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
+        for context in members:
+            blocks[context]['estimate'] = found
     verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'
     return dict(look=look, looks=len(plan['checks']), total=_proof_matches(settings, plan),
                 matches=dict(own=each, new=each), unusable=2 * (count * contexts - each), gain=gain,

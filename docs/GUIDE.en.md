@@ -291,6 +291,8 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 - **Ahead so far** or **behind so far:** the proof is still being played, and this can change.
 - **Nothing found in this search.** No proof was played. This does not show that your tactic is already the best.
 
+**Results by opponent** gives the xG difference against each opponent, and the estimated points gap once each tactic has 100 matches against it. Home and away count together.
+
 If the points really won speak against the estimate by more than luck explains, the page says so. Be careful with such a result. Matches without figures for goals, shots or shots on target are left out, and the page counts them.
 
 **Going on.** The proof ends early when the answer is clear; **Play the rest of the proof** gives a narrower range, and the verdict can change. If the proof was unclear but in favour of the new tactic, **Prove further** plays a second one, which is judged alone. If nothing was found, **Search further** plays more matches. **Stop and keep this result** ends such an addition. The tactic can be saved as an FMF file.
