@@ -579,6 +579,8 @@ SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
 import desktop_packing
 PACKING=desktop_packing.Packing(sys.modules[__name__])
+import desktop_game_start
+GAME=desktop_game_start.GameStart(sys.modules[__name__])
 
 def packing_allowed(job):
     """Only a finished experiment that nothing works on. Asked under LOCK."""
@@ -2330,6 +2332,7 @@ class TacticsApi:
                 return self.send({'idle':not(packing or other),'packing':packing and not other,'stoppable':packing and asked and not other})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/queue':return self.send(POOL.status())
+        if path=='/api/game':return self.send(GAME.status())
         if path=='/api/data-directory':
             return self.send({'path':str(RUNS.parent.resolve())})
         if path=='/api/match-packs':return self.send({'report':PACKING.status()})
@@ -2881,6 +2884,8 @@ class TacticsApi:
                     resume_job(job,desktop_queue.own_workers(job,workers),read)
                     if POOL.entry(job):POOL.move(job,0)
                 return self.send({'id':job['id']},202)
+            if path=='/api/game/start':return self.send(GAME.start())
+            if path=='/api/game/resume':return self.send(GAME.resume())
             if path=='/api/queue/move':
                 with LOCK:POOL.move(JOBS.get(data.get('id')),integer(data.get('place'),0,100000,'队列位置'))
                 return self.send(POOL.status())
@@ -3058,6 +3063,7 @@ def main():
             for job in POOL.playing.values():
                 job['_cancel']=job.get('_cancel')or(True if resume_refusal(job)else 'pause')
                 if job.get('_runner'):job['_runner'].cancel()
+        GAME.hold(False)
         server.server_close()
 follow_engine_check()
 if __name__=='__main__':main()

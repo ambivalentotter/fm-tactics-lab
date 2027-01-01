@@ -198,6 +198,7 @@ class ExperimentQueue:
         self.waiting = []
         self.paused = []    # ids, the one paused last at the end
         self.held = False   # a stopped queue: nothing starts by itself
+        self.blocked = False  # the game is being started: nothing starts at all
         self.at_once = 1
         self.share.several = False
         self.written = None
@@ -265,7 +266,7 @@ class ExperimentQueue:
     # Playing -------------------------------------------------------------------
 
     def _next(self):
-        if self.closing:
+        if self.closing or self.blocked:
             return None
         ready = [entry for entry in self.waiting if not entry.job.get('preparing') and (entry.direct or not self.held)]
         if not ready:
