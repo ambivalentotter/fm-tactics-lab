@@ -77,7 +77,7 @@ function estimateTacticRun(){
 function drawTacticRun(size){
  const dialog=tacticListDialog;if(!dialog)return;
  const {tests,opponents,many,against,matches,total,known,compares}=size,lines=[],idle=against.filter(value=>!value).length;
- const qualities=runQualities(),conditions=`<span>球队实力：${qualities.length?qualities.map(id=>labMatchupNames[id]).join(' + '):'与战术板相同'} · ${$('#run-venues').value?'主场和客场':'主场'}</span>`,range=tests.length>1||compares?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
+ const qualities=runQualities(),conditions=`<span>球队实力： ${(qualities.length?qualities.map(id=>labMatchupNames[id]):['与战术板相同']).map(name=>`<span>${name}</span>`).join(' + ')} · <span>${$('#run-venues').value?'主场和客场':'主场'}</span></span>`,range=tests.length>1||compares?(known?.result?.range??1.96*1.35*Math.sqrt(2/Math.max(1,matches))):null;
  if(!playsList()){
   const each=saveMode==='save'?'':`${conditions}`;
   const all=saveMode==='save'?runMatchCount.textContent:compares?`2 套方案 · 每套 ${compareCount(matches)} 场 · 共 ${compareCount(total)} 场`:`共 ${compareCount(total)} 场`;
