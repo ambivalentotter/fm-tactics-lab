@@ -378,6 +378,34 @@ class Plan(unittest.TestCase):
                 thread.join()
         self.assertEqual(problems, [])
 
+    def test_several_requests_for_the_same_part_at_once_get_the_same_answer(self):
+        made = settings(tactics=6, opponents=2, shared=False, each=60, qualities=('even', 'underdog'))
+        runs, table = play(made, lambda tactic, context: 0)
+        alone = compare.split(made, lambda: runs, table, 'even')
+        cells, answers = compare.layout(made).latest[1], []
+        gate, slow = threading.Barrier(3), compare._measures
+
+        def measured(row, turned, calls=[0]):
+            calls[0] += 1
+            if calls[0] % 200 == 0:
+                time.sleep(.001)    # lets the other requests in between
+            return slow(row, turned)
+
+        def ask():
+            gate.wait()
+            try:
+                answers.append(compare.split(made, lambda: runs, table, 'even'))
+            except Exception as error:
+                answers.append(repr(error))
+        cells.scores.clear()
+        with patch.object(compare, '_measures', measured):
+            threads = [threading.Thread(target=ask) for _ in range(3)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(answers, [alone] * 3)
+
     def test_a_foreign_match_is_refused(self):
         made = settings()
         runs, _ = play(made, lambda *_: 0, stop=5)
