@@ -540,10 +540,10 @@ def released(job):
 def waiting_stage(job):
     """Say that a newly added experiment waits, if others play."""
     if POOL.busy():job['stage']=desktop_queue.WAITING
-def cancel_waiting(job):
-    """Cancel an experiment that has not begun; nothing else would ever read its cancel flag in time."""
+def cancel_waiting(job,status='cancelled'):
+    """Cancel or pause an experiment that has not begun; nothing else would ever read its cancel flag in time."""
     if job['status']!='queued' or job.get('_picked'):return False
-    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());as_before_more(job);persist(job);POOL.take_out(job)
+    job.update(status=status,preparing=False,stage=None,finished=time.time());as_before_more(job);persist(job);POOL.take_out(job)
     return True
 def save_plan(job,settings):
     """The saved record of the plan changes with it, so that a resume accepts the added part."""

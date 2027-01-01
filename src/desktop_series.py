@@ -104,9 +104,8 @@ def hold(app, job, pause):
         if other['status'] == 'paused' and not pause:
             other['status'] = 'cancelled'
             app.as_before_more(other)
-        elif app.cancel_waiting(other):
-            if pause and other['status'] == 'cancelled':
-                other['status'] = 'paused'
+        elif app.cancel_waiting(other, 'paused' if pause else 'cancelled'):
+            if pause:
                 app.POOL.remember_pause(other)
         else:
             continue

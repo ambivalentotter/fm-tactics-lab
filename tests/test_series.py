@@ -169,6 +169,25 @@ class Chain(SearchCase):
         self.work()
         self.check_final()
 
+    def test_a_pause_keeps_the_matches_added_to_another_search(self):
+        self.begin(final=False)
+        self.work()
+        jobs = self.jobs()
+        before = [job['completed'] for job in jobs]
+        for job in jobs:
+            offer = job['tactical_report']['result']['offer']['kind']
+            self.post('/api/jobs/best-more', {'id': job['id'], 'kind': offer, 'workers': 1}, 202)
+        self.stops = {len(self.played) + 20: [('/api/pause', None)]}
+        self.work()
+        self.assertEqual([(job['status'], job['completed']) for job in jobs], [('paused', before[0] + 20), ('paused', before[1])])
+        self.assertEqual([len(job['tactical_screen'].get('more', ())) for job in jobs], [1, 1])
+        self.start()
+        self.resume()
+        self.work()
+        jobs = self.jobs()
+        self.assertEqual([job['status'] for job in jobs], ['complete'] * 2)
+        self.assertTrue(all(job['completed'] > count for job, count in zip(jobs, before)), before)
+
     def test_without_a_final_round_it_can_still_be_asked_for(self):
         self.begin(final=False)
         self.work()
