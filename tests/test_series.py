@@ -138,11 +138,13 @@ class Chain(HistoryCase):
         app.WORKER['job'] = None
         self.start()
         self.assertEqual([job['status'] for job in self.jobs()], ['complete', 'interrupted'])
-        self.stops = {2050: [('/api/pause', None)]}
+        self.stops = {2003: [('/api/pause', None)]}
         self.resume()
         self.work()
         self.assertEqual([job['status'] for job in self.jobs()], ['complete', 'complete', 'paused'])
-        self.assertEqual(self.jobs()[2]['completed'], 50)
+        # The overview can be read before every tactic has a match.
+        self.assertEqual(self.jobs()[2]['completed'], 3)
+        self.assertNotIn('leader', self.view()['last']['table'])
         self.start()
         self.resume()
         self.work()

@@ -27,7 +27,8 @@ MOST = 48           # tactics in one comparison
 LEAST = 2           # matches per cell, so that each has a spread
 DROP_LEAST = 8      # matches per cell from which tactics can be dropped early
 SD = 1.35           # net xG of one match, for the forecast before anything is played
-SURE = .05
+SURE = .05         # the best tactic is called behind at most this often, all looks together
+FIRST = .8          # the part of it for the matches first planned; more matches share the rest
 SEEDS = 1 << 32
 COLUMNS = ('matches', 'net', 'variance', 'freedom', 'xg', 'xga', 'gf', 'ga', 'points')
 
@@ -202,6 +203,28 @@ def _short(value, digits=4):
     return None if value is None else round(value, digits)
 
 
+def _chance(tactics, rounds, look):
+    """One-sided chance for one tactic against the leader at the given look.
+
+    Every look adds its chance, and a user can ask for more matches as often as he likes. So the planned
+    rounds share one part, and each later look takes half of what is then left. The leader is picked for
+    being highest, so its difference to one other tactic needs no more than a two-sided 95% range.
+    """
+    part = FIRST / rounds if look <= rounds else (1 - FIRST) / 2 ** (look - rounds)
+    return min(SURE * part / (tactics - 1), .025)
+
+
+def critical(chance, freedom):
+    """The value Student's t exceeds with the given one-sided chance."""
+    low, high = 0., 2.
+    while tactical_analysis.t_test_p(high, freedom) / 2 > chance:
+        low, high = high, high * 2
+    while high - low > 1e-4:
+        middle = (low + high) / 2
+        low, high = (middle, high) if tactical_analysis.t_test_p(middle, freedom) / 2 > chance else (low, middle)
+    return high
+
+
 def _behind(cells, tactics, chance):
     """(leader, tactics clearly behind it): with the others, the best tactic is missed at most this often."""
     everywhere = range(cells.layout.contexts)
@@ -229,8 +252,9 @@ def size(settings, matches):
     each = max(LEAST, round(matches / plan.contexts))
     settings['plan'] = dict(each=each, rounds=3 if settings['drop'] else 1)
     total = _matches(settings, [each] * plan.tactics)
-    # Two tactics that play the same opponents; shared matches between the two count double in their difference.
-    variance = 2 * SD * SD / (each * plan.contexts) * (1 + (2 / plan.contexts if settings.get('shared') else 0))
+    # Two tactics that play the same opponents. Shared matches between the two count double in their difference, but
+    # a tactic's matches against itself add nothing to it, which comes to the same.
+    variance = 2 * SD * SD / (each * plan.contexts)
     settings['plan']['total'] = total
     return dict(each=each, matches=each * plan.contexts, total=total, range=1.96 * math.sqrt(variance),
                 can_drop=each >= DROP_LEAST, least=LEAST * plan.contexts, drop_least=DROP_LEAST * plan.contexts)
@@ -255,7 +279,7 @@ def _rounds(settings, found):
                 waiting = True
                 break
             _, behind = _behind(Cells(settings, found, layout(settings).targets(each)),
-                                [tactic for tactic in range(count) if tactic not in out], SURE / (count - 1) / plan['rounds'])
+                                [tactic for tactic in range(count) if tactic not in out], _chance(count, plan['rounds'], number))
             out.update({tactic: (number, each[tactic]) for tactic in behind})
             if len(out) == count - 1:
                 break
@@ -294,13 +318,19 @@ def evaluate(settings, runs):
     table['tactics'] = [dict(figures=cells.figures(tactic, everywhere), each=each[tactic]) for tactic in tactics]
     ready = [tactic for tactic in tactics if table['tactics'][tactic]['figures']]
     if len(ready) == plan.tactics:
-        looks = state['round'] if settings['drop'] or settings.get('more') else 1
-        leader, behind = _behind(cells, list(tactics), SURE / (plan.tactics - 1) / looks)
-        table.update(leader=leader, behind=sorted(behind))
+        # A tactic that left early was behind then, and stays so unless it was given more matches.
+        again = {tactic for part in settings.get('more', []) for tactic in part['tactics']}
+        left = {tactic for tactic in tactics if state['dropped'][tactic] and tactic not in again}
+        chance = _chance(plan.tactics, settings['plan']['rounds'], state['round'])
+        leader, behind = _behind(cells, [tactic for tactic in tactics if tactic not in left], chance)
+        table.update(leader=leader, behind=sorted(behind | left))
         # Variance and freedom of each difference; shared matches make them differ from the plain sum.
         table['pairs'] = [[[_short(part, digits) for part, digits in zip(
             cells.spread(cells.weights(b, everywhere, -1., cells.weights(a, everywhere))), (8, 1))]
             for b in range(a)] for a in tactics]
+        # The ranges of the differences to the leader use the same limit as the verdict, so the two agree.
+        freedom = [None if tactic == leader else table['pairs'][max(tactic, leader)][min(tactic, leader)][1] for tactic in tactics]
+        table['critical'] = [_short(critical(chance, value)) if value else None for value in freedom]
     table['groups'] = {name: [[cells.figures(tactic, members) for members in rows] for tactic in tactics]
                        for name, rows in groups(settings).items()}
     return table

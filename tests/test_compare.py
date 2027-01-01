@@ -124,6 +124,26 @@ class Plan(unittest.TestCase):
         alone = sum(row['figures'][2] for row in table['tactics'])
         self.assertGreater(table['pairs'][1][0][0] / alone, 1.4)
 
+    def test_the_ranges_to_the_leader_agree_with_the_verdict(self):
+        """However often more matches are asked for, all looks together miss the best tactic in 5% at most."""
+        for tactics in (2, 3, 24):
+            for rounds in (1, 3):
+                chances = [compare._chance(tactics, rounds, look) for look in range(1, 40)]
+                self.assertLessEqual(sum(chances) * (tactics - 1), .05)
+                self.assertLessEqual(max(chances), .025)
+        self.assertAlmostEqual(compare.critical(.025, 10), 2.228, 3)
+        made = settings(6, 3, False, 12)
+        _, table = play(made, lambda tactic, context: -.25 * tactic)
+        leader, net = table['leader'], [row['figures'][1] for row in table['tactics']]
+        self.assertTrue(0 < len(table['behind']) < 5)
+        for tactic in range(6):
+            if tactic == leader:
+                self.assertIsNone(table['critical'][tactic])
+                continue
+            variance, freedom = table['pairs'][max(tactic, leader)][min(tactic, leader)]
+            self.assertGreater(table['critical'][tactic], compare.critical(.025, freedom) - .001)
+            self.assertEqual(net[leader] - net[tactic] > table['critical'][tactic] * variance ** .5, tactic in table['behind'])
+
     def test_clearly_weaker_tactics_leave_early_and_the_total_stays(self):
         made = settings(5, 3, False, 16, True)
         strength = lambda tactic, context: -2. * (tactic > 2)
