@@ -1,4 +1,6 @@
 /* The queue: a line at the top of the bottom bar that unfolds to a list (queue.js). */
+/* A button that has just been used is greyed out under the mouse: it must not light up. */
+.queue .button:disabled { pointer-events: none; }
 .runbar .queue { grid-column: 1 / -1; order: -2; min-inline-size: 0; padding-block-end: 10px; border-block-end: 1px solid var(--line); }
 #queue[hidden] { display: none; }
 .queue-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
