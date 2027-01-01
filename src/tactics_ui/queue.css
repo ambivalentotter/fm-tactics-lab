@@ -1,0 +1,31 @@
+/* The queue: a line at the top of the bottom bar that unfolds to a list (queue.js). */
+.runbar .queue { grid-column: 1 / -1; order: -2; min-inline-size: 0; padding-block-end: 10px; border-block-end: 1px solid var(--line); }
+.queue-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+#queue-toggle { display: inline-flex; align-items: center; gap: 9px; min-inline-size: 0; padding: 0; border: 0; background: none; color: inherit; font-size: 12px; text-align: start; cursor: pointer; }
+#queue-toggle:disabled { cursor: default; opacity: 1; }
+#queue-toggle i { inline-size: 0; block-size: 0; border-style: solid; border-width: 5px 0 5px 7px; border-color: transparent transparent transparent currentColor; transition: transform .12s; }
+#queue-toggle:disabled i { visibility: hidden; }
+#queue-toggle[aria-expanded="true"] i { transform: rotate(90deg); }
+#queue-toggle:focus-visible, .queue-name:focus-visible { outline: 2px solid #8c64bb; outline-offset: 2px; }
+#queue-summary { color: var(--muted); }
+.queue-head label { display: inline-flex; align-items: center; gap: 7px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.queue-head input { inline-size: 56px; block-size: 28px; padding-block: 0; font-size: 12px; }
+#queue-list { max-block-size: min(25vh, 272px); margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
+#queue-list[hidden], #queue-hold[hidden] { display: none; }
+#queue-list li { display: grid; grid-template-columns: 20px minmax(8rem, 1.4fr) 8.5rem minmax(0, 2fr) auto; align-items: center; gap: 4px 12px; min-block-size: 34px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#queue-list li + li { border-block-start: 1px solid var(--line); }
+#queue-list li[draggable="true"] .queue-place { cursor: grab; }
+#queue-list li.queue-over { background: #ffffff14; }
+.queue-place { color: var(--muted); text-align: center; }
+.queue-name { overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.queue-name:hover { text-decoration: underline; }
+.queue-progress { white-space: nowrap; }
+.queue-detail { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.queue-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.queue-buttons .button { padding-block: 3px; }
+@media (max-width: 800px) {
+  #queue-list li { grid-template-columns: 20px minmax(0, 1fr) auto; padding-block: 4px; }
+  .queue-detail { grid-column: 2; }
+  .queue-progress { grid-column: 3; grid-row: 1; }
+  .queue-buttons { grid-column: 3; }
+}

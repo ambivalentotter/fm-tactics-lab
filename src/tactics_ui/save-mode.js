@@ -231,13 +231,11 @@ function rememberCareerContext(){
  }catch(_){}
 }
 async function setSaveMode(value){
- if(activeJob){toast('请先等待当前实验结束或取消');return;}
  clearTimeout(saveTimer);
  saveModeDraft();storeComparisonReference();
  let draft=null,compared=null;
  try{draft=await storedScenario('fm27-mode-draft-'+value);}catch(e){toast('模式草稿读取失败');}
  try{compared=await storedScenario('fm27-mode-reference-'+value);}catch(e){}
- if(activeJob)return;
  saveMode=value;
  localStorage.setItem('fm27-mode-value',value);
  if(draft)state=draft;
@@ -289,7 +287,7 @@ function drawSaveMode(){
   }catch(e){toast(e.message);}
   finally{readButton.disabled=false;}
  };
- if($('#career-club'))$('#career-club').onchange=async e=>{if(activeJob){e.target.value=saveClub;return toast('请等待当前实验结束');}saveClub=+e.target.value;clearCareerSelection();drawSaveMode();await readSaveClub();};
+ if($('#career-club'))$('#career-club').onchange=async e=>{saveClub=+e.target.value;clearCareerSelection();drawSaveMode();await readSaveClub();};
  if($('#league-round'))$('#league-round').onclick=previewLeagueRound;
  if($('#open-season'))$('#open-season').onclick=()=>openSeasonDialog();
  if($('#career-tactic'))$('#career-tactic').onchange=e=>{
@@ -453,7 +451,7 @@ function showLeagueRun(opponents,leagueSize,notes){
   </div>
   <p class="tiny muted" data-league-warning hidden>开启复测后，两轮都会关闭双方的针对性指令与指定盯人。</p>
   ${notes.length?`<details><summary>对手方案说明</summary>${notes.map(note=>`<p class="tiny">${esc(note)}</p>`).join('')}</details>`:''}
-  <div class="dialog-actions"><strong data-league-total aria-live="polite"></strong><button type="button" class="button" data-close>取消</button><button type="button" class="button primary" data-start>开始联赛测试</button></div>`;
+  <div class="dialog-actions"><strong data-league-total aria-live="polite"></strong><button type="button" class="button" data-close>取消</button><button type="button" class="button primary" data-start data-starts>开始联赛测试</button></div>`;
  const retest=dialog.querySelector('[data-league-retest]');
  const count=dialog.querySelector('[data-league-count]');
  const start=dialog.querySelector('[data-start]');

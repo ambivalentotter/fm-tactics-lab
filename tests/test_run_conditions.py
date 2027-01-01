@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
 import desktop_lab_conditions as lab
 import fm27_tactic_pool as pools
 
@@ -26,6 +26,7 @@ class RunTests(unittest.TestCase):
         required = patch.object(app.desktop_engine, 'require_available')
         required.start()
         self.addCleanup(required.stop)
+        self.addCleanup(stop_packing)
 
     def submitted(self, function, job, variants, seeds):
         self.variants = dict(variants)

@@ -12,7 +12,6 @@ from test_history import HistoryCase, match, without_private
 class PauseCase(HistoryCase):
     def setUp(self):
         super().setUp()
-        app.WORKER['job'] = None
         self.stops, self.played = {}, []
         test = self
 
@@ -129,7 +128,7 @@ class PauseTests(PauseCase):
         with patch.object(app, 'check_finished_runs', checking):
             self.work()
         self.assertEqual((job['status'], job['completed']), ('paused', 2))
-        self.assertIsNone(app.WORKER['job'])
+        self.assertNotIn('_picked', job)
         self.resume()
         self.work()
         self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
@@ -171,11 +170,11 @@ class PauseTests(PauseCase):
         self.stops[1] = ['/api/pause']
         self.work()
         job['_runner'] = object()
-        self.assertEqual(self.resume(409)['error'], '已有比赛运行中')
+        self.assertEqual(self.resume(400)['error'], '该实验正在运行或已在队列中')
         del job['_runner']
         other = {**without_private(job), 'id': 'other', 'status': 'running', '_dir': job['_dir']}
         app.JOBS['other'] = other
-        self.assertEqual(self.resume(409)['error'], '已有比赛运行中')
+        self.resume()  # another experiment is no reason to refuse: this one waits
 
     def test_pausing_between_the_rounds_of_an_automatic_plan(self):
         """The plan is asked again after every round; a pause while it decides starts no further round."""

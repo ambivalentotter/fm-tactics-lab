@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 import source_path
 import desktop_warm_batch as warm
+import match_packs
 FAKE=str(Path(__file__).with_name('fake_engine.py'));POPEN=subprocess.Popen
 ABLE=dict(protocol=2,max_jobs=1000000,execution_context_reset=True,per_match_resource_release=True,event_telemetry_version=1)
 
@@ -205,6 +206,19 @@ class FedEngines(unittest.TestCase):
         again=self.runner();seen=[];tasks=self.tasks(range(9));list(map(lambda t:t.update(config=self.root/'c.bin'),tasks))
         with patch.dict(os.environ,FM27_EXPECTED_DLL_SHA256='test'):again.run(tasks,seen.append)
         self.assertEqual((len(seen),len(self.engines())),(9,2))
+
+    def test_matches_that_were_packed_but_not_recorded_are_taken_over(self):
+        def tasks():return [{**t,'path':self.runs/f"B_seed_{t['seed']}.jsonl"}for t in self.tasks(range(5))]
+        runner=self.runner();runner.run(tasks(),lambda run:None);self.gone()
+        logs={p.name:p.read_bytes()for p in self.runs.glob('*.jsonl')};self.assertEqual(match_packs.pack_experiment(self.runs),[])
+        self.assertEqual([*self.runs.glob('*.jsonl'),*self.runs.glob('*.worker_done'),*self.runs.glob('worker_sessions/*/manifest.txt')],[])
+        again=self.runner();seen=[];started=len(self.engines())
+        with patch.dict(os.environ,FM27_EXPECTED_DLL_SHA256='test'):again.run(tasks(),seen.append)
+        self.assertEqual((sorted(r['seed']for r in seen),len(self.engines())),(list(range(5)),started))
+        # A name that is packed is taken: another attempt gets a new one.
+        task=tasks()[0];fields=warm.EngineSessions(again,False,False).manifest_fields(task)
+        self.assertEqual(Path(fields[2]).name,'B_seed_0.resume1.jsonl')
+        self.assertEqual({name:match_packs.read(self.runs,name)for name in logs},logs)
 
     def bounded(self,runner,tasks,results):
         """The run in a thread, so that one that never ends fails the test instead of stopping it."""

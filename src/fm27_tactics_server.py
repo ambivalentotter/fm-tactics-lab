@@ -47,6 +47,8 @@ import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import desktop_lab_conditions as lab_conditions
 import desktop_locale
+import desktop_queue
+import desktop_match_files as match_files
 import desktop_generation_catalog
 import desktop_source_plans
 import desktop_storage
@@ -509,27 +511,22 @@ def metrics(runs):
     p=w/n
     return {'n':n,'wins':w,'draws':draw,'losses':n-w-draw,'win_rate':p,'win_interval':win_interval(p,n),'goals_for':sum(a for a,b in scores)/n,'goals_against':sum(b for a,b in scores)/n,'points':(3*w+draw)/n}
 
-LOCK=threading.RLock();JOBS={};POOL=ThreadPoolExecutor(max_workers=1)
-# The one worker thread plays one job at a time. A queued job waits for it and for nothing else.
-WORKER={'job':None}
+LOCK=threading.RLock();JOBS={}
+POOL=desktop_queue.ExperimentQueue(sys.modules[__name__])
 def picked_up(job):
-    """A queued job reaches the worker thread. False if it was cancelled while it waited: there is nothing to do then."""
+    """An experiment's turn has come. False if it was cancelled while it waited: there is nothing to do then."""
     with LOCK:
-        if job.get('_stale'):
-            job['_stale']-=1;return False
-        job['_picked']=True;WORKER['job']=job['id'];return True
+        if job['status']=='cancelled':return False
+        job['_picked']=True;return True
 def released(job):
-    with LOCK:
-        job.pop('_picked',None)
-        if WORKER['job']==job['id']:WORKER['job']=None
+    with LOCK:job.pop('_picked',None)
 def waiting_stage(job):
-    """Say what a newly queued job waits for, if the worker thread is busy."""
-    if WORKER['job'] and WORKER['job']!=job['id']:job['stage']='正在等待上一项任务结束'
+    """Say that a newly added experiment waits, if others play."""
+    if POOL.busy():job['stage']=desktop_queue.WAITING
 def cancel_waiting(job):
-    """Cancel a queued job the worker thread has not reached yet; nothing else would ever read its cancel flag in time."""
+    """Cancel an experiment that has not begun; nothing else would ever read its cancel flag in time."""
     if job['status']!='queued' or job.get('_picked'):return False
-    job['_stale']=job.get('_stale',0)+1
-    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job)
+    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());persist(job);POOL.take_out(job)
     return True
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
@@ -540,11 +537,55 @@ import desktop_test_rounds
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
-def require_league_idle(label):
+import desktop_packing
+PACKING=desktop_packing.Packing(sys.modules[__name__])
+
+def packing_allowed(job):
+    """Only a finished experiment that nothing works on. Asked under LOCK."""
+    return job['status'] in desktop_packing.FINISHED and not any(key in job for key in ('_runner','_picked'))
+
+def folders_to_pack():
+    """The finished experiments, and the folders of older ones that are not in the list; runs_to_pack looks at those."""
+    with LOCK:
+        known={job['_dir'] for job in JOBS.values()}
+        fit=[job['_dir'] for job in JOBS.values() if packing_allowed(job)]
+    others={path.parent for name in ('experiment.json','summary.json') for path in RUNS.glob('*/'+name)}
+    return sorted(fit)+sorted(others-known)
+
+def pack_again(data):
+    """After a request that released an experiment or ended it: if it is finished, its inputs are packed again."""
+    try:
+        with LOCK:
+            job=JOBS.get(data.get('id'));folder=job['_dir'] if job and packing_allowed(job) else None
+        if folder and (job.get('pack_logs') or match_files.match_packs.packs(folder)):PACKING.finish_later([folder])
+    except (AttributeError,TypeError,OSError):pass  # the request has its answer; the next start looks again
+
+def remove_folder(directory):
+    """Delete an experiment's folder. A file that is just being read is tried again for a moment."""
+    for wait in (.1,.3,.6,1,None):
+        try:return shutil.rmtree(directory)
+        except PermissionError:
+            if wait is None:raise
+            time.sleep(wait)
+
+def runs_to_pack(directory,job):
+    """The finished matches with their hashes, or None if the experiment is not a finished one."""
+    if job:return saved_runs(job)
+    import desktop_match_log
+    from desktop_storage import read_summary
+    if (directory/desktop_match_log.PENDING).exists() or (directory/'summary.pending.json').exists():return None
+    saved=desktop_match_log.load(directory)
+    old=saved is None
+    if old:saved=read_summary(directory/'summary.json')
+    if saved.get('status') not in desktop_packing.FINISHED:return None
+    return saved['runs'] if old else desktop_match_log.read_runs(directory,saved['_log'],True)[0]
+
+def require_league_idle(engines_for=None):
+    """The save library is free; for work that starts as many engines as there are workers, so are those."""
     if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成')
     if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成')
-    with LOCK:
-        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('请等待比赛结束后再'+label)
+    if engines_for:
+        with LOCK:POOL.require_idle(engines_for)
 
 def experiment_name(value, fallback):
     if value is None: return fallback
@@ -565,7 +606,7 @@ def experiment_workers(data, default=None):
         budget = data.get('worker_memory_limit_gib')
         if budget is not None:
             budget = integer(budget, 1, 1024, '并行内存预算')
-        return automatic_workers(budget)
+        return automatic_workers(budget, sum(part.used for part in POOL.share.members))
     if mode != 'manual':
         raise ValueError('并行模式无效')
     limits = worker_limits()
@@ -619,9 +660,8 @@ def create_save_job(data):
     event_telemetry=event_telemetry_requested(data,event_details)
     with LOCK:
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
-        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('已有比赛运行中')
         key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir()
-        job={'batch_schema':1,'id':key,'status':'queued','preparing':True,'stage':'正在准备存档对手',
+        job={'batch_schema':1,'pack_logs':True,'id':key,'status':'queued','preparing':True,'stage':'正在准备存档对手',
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
              'runs':[],'metrics':{},'failures':[],'active':[],'created':time.time(),
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
@@ -636,7 +676,7 @@ def create_save_job(data):
         with LOCK:
             if job.get('_cancel'):raise CancelledError('已取消比赛准备')
             job['stage']=text;persist(job)
-    def prepare():
+    def prepare(job):
         if not picked_up(job):return
         try:
             admitted=SAVE_LIBRARY.inspect_opponents(data['save_id'],own)['opponents']
@@ -691,7 +731,7 @@ def create_save_job(data):
                     'save_source':{k:source[k]for k in ['id','source','source_sha256','date','build']},'schedule':schedule,
                     'test_rounds':rounds,'opposition_disabled':bool(rounds)}
                 (directory/'provenance.json').write_text(json.dumps(provenance,ensure_ascii=False),encoding='utf8')
-                prepared={'batch_schema':1,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,
+                prepared={'batch_schema':1,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,
                     'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,
                     'experiment_type':'save_opponents','schedule':schedule,'event_details':event_details,'event_telemetry':event_telemetry,
                     'engine_compatibility':copy.deepcopy(ENGINE_COMPATIBILITY),'runtime_mode':'reused_native_worker','jobs_per_native_session':64,
@@ -703,12 +743,12 @@ def create_save_job(data):
                         opponents=[choice['key'] for choice in selected],
                         rounds=rounds, fixture=provenance['fixture_sha256'])}
                 prepared['created']=job['created'];job.update(prepared);job['preparing']=False;job['stage']=None;persist(job)
-            execute(job,variants,seeds)
+            POOL.submit(execute,job,variants,seeds)
         except CancelledError:
             with LOCK:job.update(status='cancelled',preparing=False,stage='已取消比赛准备',finished=time.time());released(job);persist(job)
         except Exception as error:
             with LOCK:job.update(status='error',preparing=False,stage='比赛准备失败',error=str(error),finished=time.time());released(job);persist(job)
-    POOL.submit(prepare)
+    POOL.submit(prepare,job)
     return {'id':key}
 
 def match_opposition(owner, previous_opponent, opponent, save_id):
@@ -1279,9 +1319,10 @@ def play_automatic_plan(job, runner, settings, result, progress):
                 task['scenario'] = planned.scenario(label)
                 if label not in planned.written:
                     encoded = encode_scenario(task['scenario'])
-                    if config.exists() and config.read_bytes() != encoded:
+                    if not match_files.exists(directory, config.name):
+                        config.write_bytes(encoded)
+                    elif match_files.restore(directory, config.name) != encoded:
                         raise ValueError('保存的战术输入已改变')
-                    config.write_bytes(encoded)
                     planned.written.add(label)
         # Working out hundreds of tactics takes seconds, so the engines play the first while the rest are made.
         later = getattr(runner, 'feeds', False) and not any('save_player_state' in base for base in planned.bases)
@@ -1574,7 +1615,8 @@ def execute(job,scenarios,seeds):
         next_table=time.perf_counter()+TABLE_REFRESH_SECONDS
     try:
         host=native_host()
-        runner=BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
+        runner=POOL.attach(job,BatchRunner(ROOT,job['workers'],retries=1,host=host)if job.get('episode_settings')else DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
+        pace=POOL.pace()
         execution_settings = {label:s['experimental_execution'] for label,s in scenarios if 'experimental_execution' in s}
         if execution_settings:
             if runner.counted_sessions:
@@ -1588,6 +1630,7 @@ def execute(job,scenarios,seeds):
             job.update(jobs_per_native_session=None,session_scope='remaining_batch_lane')
         with LOCK:
             job['_run_json']={}
+            PACKING.begin(job)
             job['_runner']=runner;job['status']='running';job['started']=time.time();job['pausable']=not resume_refusal(job)
             if job.get('_cancel'):runner.cancel()
     except Exception as error:
@@ -1596,7 +1639,7 @@ def execute(job,scenarios,seeds):
         if check:check.finish(cancelled=True)
         with LOCK:
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
-            job.pop('_picked',None);WORKER['job']=None;persist(job)
+            released(job);PACKING.end(job);persist(job)
         return
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
@@ -1631,7 +1674,7 @@ def execute(job,scenarios,seeds):
         tasks = pending_tasks() if not job.get('tactical_screen') else []
         def result(run):
             nonlocal stale
-            log_sha256=None if run.get('failed') else hashlib.sha256((job['_dir']/run['log']).read_bytes()).hexdigest()
+            log_sha256=None if run.get('failed') else hashlib.sha256(match_files.read(job['_dir'],run['log'])).hexdigest()
             with LOCK:
                 if pool_variants:
                     entry_index=job['_pool_draws'][str(run['seed'])];entry=job['tactic_pool']['entries'][entry_index]
@@ -1640,14 +1683,15 @@ def execute(job,scenarios,seeds):
                 else:
                     run['log_sha256']=log_sha256
                     run['sequence']=len(job['runs'])+1
+                    PACKING.add(job,run)
                     bisect.insort(job['runs'],run,key=lambda r:(r['seed'],r['variant']));job['completed']=len(job['runs']);stale=True
                 if run.get('failed') or time.perf_counter()>=next_save:checkpoint()
             refresh_table()
         def progress(active):
             with LOCK:
-                elapsed=time.perf_counter()-began;n=job['completed']-initial
+                elapsed=time.perf_counter()-began;n=job['completed']-initial;seconds,part=pace(elapsed,n)
                 if getattr(runner,'start_retries',0):job['start_retries']=retried_before+runner.start_retries
-                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(n*60/elapsed,2)if elapsed else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*elapsed/n)if n else None)
+                job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(part*60/seconds,2)if seconds else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*seconds/part)if part else None)
                 if time.perf_counter()>=next_save:checkpoint()
         if job.get('attribute_screen'):
             details=job['attribute_screen']
@@ -1681,7 +1725,7 @@ def execute(job,scenarios,seeds):
                     if not restart_after_crash(job,crashes):
                         if stopped:raise stopped
                         break
-                    runner=DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host)
+                    runner=POOL.attach(job,DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
                     job['_runner']=runner;persist(job)
         elif job.get('tactical_screen'):
             settings = job['tactical_screen']
@@ -1738,9 +1782,11 @@ def execute(job,scenarios,seeds):
             job.pop('_runner',None);job['finished']=time.time();job['current']=None;job['active']=[];job['elapsed_seconds']=round(previous+time.perf_counter()-began,3)
             job.pop('_pool_variants',None);job.pop('_pool_draws',None);job.pop('_planned',None)
             if job['status']=='complete':job['eta_seconds']=0
-            persist(job);job.pop('_run_json',None)
+            saved=False
+            try:persist(job);saved=True
+            finally:job.pop('_run_json',None);PACKING.end(job,saved)
 
-def resume_automatic_plan(job, provenance, scenarios):
+def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
     if not tactical_analysis.supported(settings):
         raise ValueError('由早期版本生成，此版本无法继续')
@@ -1756,7 +1802,9 @@ def resume_automatic_plan(job, provenance, scenarios):
     for label, scenario in scenarios:
         if encode_scenario(planned.scenario(label)) != encode_scenario(scenario):
             raise ValueError('方案与已保存的比赛输入不一致')
-    if 'best' in settings:
+    if waited:
+        pass
+    elif 'best' in settings:
         # Its table replays the whole search, which can take a minute or more: never on a request, which
         # holds up every other answer. The saved table says whether it is finished; the run itself works out the rest.
         report = job.get('tactical_report') or {}
@@ -1777,9 +1825,21 @@ def resume_refusal(job):
     if job.get('batch_schema')!=1:return '旧任务缺少批量校验记录，请新建实验'
 
 
-def resume_job(job,workers):
+def saved_input(job,name,played=True):
+    """A saved match input. If it was packed and is still to be played, it is put back beside the packs:
+    the engine reads it as a file."""
+    try:return (match_files.restore if played else match_files.read)(job['_dir'],name)
+    except match_files.match_packs.PackError as error:raise ValueError('保存的比赛输入已损坏，此实验不能继续；已保存的结果仍可查看') from error
+
+
+def saved_inputs(job,waited=True):
+    """(scenarios, seeds, plan) of a saved experiment, each checked against its record.
+
+    One that waited was checked for being finished already when it was added.
+    """
     refusal=resume_refusal(job)
     if refusal:raise ValueError(refusal)
+    PACKING.release(job['_dir'])
     provenance=json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))
     if job.get('tactical_screen') != provenance.get('tactical_screen'):
         raise ValueError('战术实验方案已改变，无法续跑')
@@ -1793,10 +1853,10 @@ def resume_job(job,workers):
         if provenance[name]!=hashlib.sha256(path.read_bytes()).hexdigest():raise ValueError('引擎或比赛样本已改变，请新建实验以免混合结果')
     scenarios=[]
     for label,digest in provenance['config_hashes'].items():
-        config=job['_dir']/f'{label}.bin'
-        if hashlib.sha256(config.read_bytes()).hexdigest()!=digest:raise ValueError('保存的战术输入已改变')
+        config=saved_input(job,f'{label}.bin')
+        if hashlib.sha256(config).hexdigest()!=digest:raise ValueError('保存的战术输入已改变')
         scenario=json.loads((job['_dir']/f'{label}.json').read_text(encoding='utf8'))
-        if encode_scenario(scenario)!=config.read_bytes():raise ValueError('方案与已保存的比赛输入不一致')
+        if encode_scenario(scenario)!=config:raise ValueError('方案与已保存的比赛输入不一致')
         scenarios.append((label,scenario))
     pool=provenance.get('pool')
     if pool:
@@ -1807,11 +1867,11 @@ def resume_job(job,workers):
         if str(pool.get('salt'))!=str(job['id']):raise ValueError('客队战术池的安排与任务不符')
         groups={}
         for item in configs:
-            config=job['_dir']/item['config_file'];document=job['_dir']/item['scenario_file']
-            if hashlib.sha256(config.read_bytes()).hexdigest()!=item['config_sha256']:raise ValueError('保存的客队战术池输入已改变')
+            config=saved_input(job,item['config_file']);document=job['_dir']/item['scenario_file']
+            if hashlib.sha256(config).hexdigest()!=item['config_sha256']:raise ValueError('保存的客队战术池输入已改变')
             if hashlib.sha256(document.read_bytes()).hexdigest()!=item['scenario_sha256']:raise ValueError('保存的客队战术池方案已改变')
             scenario=json.loads(document.read_text(encoding='utf8'))
-            if encode_scenario(scenario)!=config.read_bytes():raise ValueError('客队战术池方案与已保存的比赛输入不一致')
+            if encode_scenario(scenario)!=config:raise ValueError('客队战术池方案与已保存的比赛输入不一致')
             groups.setdefault(item['label'],{})[item['entry']]=scenario
         if set(groups)!={label for label,_ in scenarios}:raise ValueError('客队战术池展开方案与实验方案不符')
         for label,items in groups.items():
@@ -1828,13 +1888,19 @@ def resume_job(job,workers):
                 'draws':{'total':len(draws),'counts':{str(index):0 for index in range(len(entries))}}}
     planned=None
     if tactical_analysis.planned(job.get('tactical_screen') or {}):
-        planned=resume_automatic_plan(job,provenance,scenarios)
-    if job.get('season'):planned=season_suite.resume(sys.modules[__name__],job,provenance)
+        planned=resume_automatic_plan(job,provenance,scenarios,waited)
+    if job.get('season'):planned=season_suite.resume(sys.modules[__name__],job,provenance,waited)
     # Paused with every match played: finished ones still have to be checked.
-    if not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    if not waited and not planned and job['status']!='paused' and job['completed']>=job['total']:raise ValueError('该实验已经完成')
+    return scenarios,provenance['seeds'],planned
+
+
+def resume_job(job,workers):
+    if job.get('status')in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+    scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
     job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
-    persist(job);POOL.submit(resume_checked,job,scenarios,provenance['seeds'],planned)
+    persist(job);POOL.submit(resume_checked,job,scenarios,seeds,planned)
 
 
 def resume_checked(job,scenarios,seeds,planned):
@@ -1901,7 +1967,7 @@ def remove_leftovers():
     import desktop_player_display
     if not desktop_player_display.LOCK.acquire(blocking=False):raise ValueError(BUSY)
     try:
-        if SAVE_LIBRARY.busy()or any(j['status']in('queued','running')or'_runner'in j or j.get('preparing')for j in JOBS.values()):raise ValueError(BUSY)
+        if SAVE_LIBRARY.busy()or POOL.clashing():raise ValueError(BUSY)
         removed=SAVE_LIBRARY.remove_leftovers()
         for path in RUNS.glob('*/*.tmp'):
             if desktop_storage.left_over(path):desktop_storage.remove_file(path,removed,'temporary')
@@ -1936,12 +2002,13 @@ class TacticsApi:
         path=urlparse(self.path).path
         if path=='/api/desktop-idle':
             with LOCK:
-                idle = not (SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or
-                            any(j['status'] in ('queued','running') or '_runner' in j for j in JOBS.values()))
+                idle = not (PACKING.busy() or SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
                 return self.send({'idle':idle})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
+        if path=='/api/queue':return self.send(POOL.status())
         if path=='/api/data-directory':
             return self.send({'path':str(RUNS.parent.resolve())})
+        if path=='/api/match-packs':return self.send({'report':PACKING.status()})
         if path=='/api/locale':return self.send(desktop_locale.system_language())
         if path=='/api/catalog':return self.send(CATALOG)
         if path=='/api/defaults':return self.send(DEFAULT)
@@ -2032,19 +2099,20 @@ class TacticsApi:
                 if len(parts)==5 and parts[3]=='events':
                     run=next((r for r in held_runs(job) if r['log']==parts[4] and r.get('event_telemetry')),None)
                     if run is None:return self.send({'error':'逐事件日志不存在'},404)
-                    artifact=job['_dir']/run['event_telemetry']['filename']
-                    if not artifact.is_file():return self.send({'error':'逐事件日志不存在'},404)
-                    with gzip.open(artifact,'rb') as stream:
-                        return self.send(stream.read(),kind='application/x-ndjson; charset=utf-8')
+                    name=run['event_telemetry']['filename']
+                    if not match_files.exists(job['_dir'],name):return self.send({'error':'逐事件日志不存在'},404)
+                    return self.send(gzip.decompress(match_files.read(job['_dir'],name)),kind='application/x-ndjson; charset=utf-8')
                 if len(parts)==5 and parts[3]=='logs':
                     name=parts[4]
                     if name not in [r['log']for r in held_runs(job)]:return self.send({'error':'日志不存在'},404)
-                    return self.send((job['_dir']/name).read_bytes(),kind='application/x-ndjson; charset=utf-8')
+                    try:return self.send(match_files.read(job['_dir'],name),kind='application/x-ndjson; charset=utf-8')
+                    except (OSError,ValueError) as error:return self.send({'error':f'无法读取比赛日志。{error}'},500)
         return self.send({'error':'不存在'},404)
 
     def post(self, data):
         """Answer a request. Tactics that come in or go out for editing or a new experiment have their duties corrected."""
         value,status,kind=self.answer(data)
+        if urlparse(self.path).path in ('/api/resume','/api/jobs/best-more','/api/jobs/delete','/api/cancel'):pack_again(data)
         if status<400 and isinstance(value,dict):
             try:value,loaded=self.correct_duties(value)
             except (KeyError,TypeError,ValueError) as error:return self.send({'error':str(error)},400)
@@ -2084,6 +2152,11 @@ class TacticsApi:
                             'event_details':old.get('event_details',True),'event_telemetry':old.get('event_telemetry',False),
                             'name':f"{spec['opponent']} · {'主场' if spec['venue']=='H' else '客场'}复测 · {count}场"}
                     path = '/api/run'
+            if path in ('/api/resume','/api/jobs/best-more','/api/jobs/delete'):
+                # The step in hand ends here, so that nothing waits for it under LOCK.
+                with LOCK:
+                    job=JOBS.get(data.get('id'));folder=job['_dir'] if job and packing_allowed(job) else None
+                if folder:PACKING.release(folder)
             data,self.duties=self.correct_duties(data)
             if path=='/api/jobs/rename':
                 job=JOBS.get(data.get('id'))
@@ -2116,12 +2189,13 @@ class TacticsApi:
                     if (directory.parent.resolve()!=root or directory.resolve().parent!=root
                             or directory.is_symlink() or directory.is_junction()):
                         raise ValueError('实验目录无效')
+                    PACKING.release(directory)
                     # If only part of the folder can be deleted, the experiment is written back whole.
                     import desktop_match_log
                     one_file=job.get('_one_file');names=('summary.json',) if one_file else desktop_match_log.FILES
                     saved={} if one_file and 'runs' in job else {name:(directory/name).read_bytes() for name in names if (directory/name).is_file()}
                     try:
-                        if directory.exists():shutil.rmtree(directory)
+                        if directory.exists():remove_folder(directory)
                     except OSError as e:
                         if directory.is_dir():
                             if one_file and not saved and not (directory/'summary.json').exists():persist(job)
@@ -2142,7 +2216,7 @@ class TacticsApi:
                         return self.send(SAVE_LIBRARY.league_library(data['id'],data['league']))
                 if path=='/api/save/league-export':
                     with IMPORT_LOCK:
-                        require_league_idle('导出存档战术')
+                        require_league_idle()
                         return self.send(SAVE_LIBRARY.export_league_tactics(data['id'],data['league'],data['directory']))
                 if path=='/api/save/real-generation-status':
                     with IMPORT_LOCK:
@@ -2155,11 +2229,12 @@ class TacticsApi:
                         return self.send(SAVE_LIBRARY.start_real_generation(data['id'],data['league'],data.get('clubs'),bool(data.get('force'))))
                 if path=='/api/save/league-pool':
                     with IMPORT_LOCK:
-                        require_league_idle('导入客队战术池')
+                        require_league_idle()
                         return self.send(SAVE_LIBRARY.import_league_tactics_pool(data['id'],data['league'],data['scenario']))
                 if path=='/api/save/import':
                     with LOCK:
-                        if season_suite.running(JOBS.values()):raise ValueError('赛季模拟运行中，请等待结束后再读取存档')
+                        if season_suite.running(JOBS.values()):raise ValueError('赛季模拟正在进行或等待中，请等它结束或将它移出队列后再读取存档')
+                        if POOL.preparing():raise ValueError('正在为新实验读取存档中的对手，请稍候')
                         return self.send(SAVE_LIBRARY.start(data['path']),202)
                 if path in ('/api/save/player-display','/api/save/import-player-display'):
                     import desktop_player_display as display
@@ -2172,14 +2247,13 @@ class TacticsApi:
                     return self.send(SAVE_LIBRARY.board_roster(data['id'],data['club_uid'],data['side'],data['scenario']))
                 if path=='/api/save/club': return self.send(SAVE_LIBRARY.club(data['id'],data['club_uid']))
                 if path=='/api/save/load':
-                    with IMPORT_LOCK,LOCK:
-                        if any(j['status']in ('queued','running')for j in JOBS.values()):raise ValueError('请等待比赛结束后载入新球队')
+                    with IMPORT_LOCK:
                         return self.send(SAVE_LIBRARY.load_team(data['id'],data['club_uid'],data['tactic_index'],data.get('lineup'),0,data['scenario'],data.get('bench')))
                 if path=='/api/save/selection':
                     return self.send({'scenario':SAVE_LIBRARY.select_squad(data['scenario'],0,data['lineup'],data['bench'])})
                 if path=='/api/save/opponents':
                     with LOCK:
-                        if any(j['status']in ('queued','running')for j in JOBS.values()): raise ValueError('请等待比赛结束后解析历史输入')
+                        if POOL.preparing(): raise ValueError('正在为新实验读取存档中的对手，请稍候')
                         return self.send(SAVE_LIBRARY.begin_opponents(data['id'],data['club_uid']))
                 if path=='/api/save/preview':
                     with IMPORT_LOCK:
@@ -2193,6 +2267,10 @@ class TacticsApi:
                         return self.send({'team':team,'source':{**opponent,'match_roster_count':team.get('roster_size',len(team['players'])),'roster_pending':False}})
                 if path=='/api/save/run': return self.send(create_save_job(data),202)
             if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.update(data))
+            if path=='/api/match-packs/start':
+                PACKING.pack_all(folders_to_pack());return self.send({'report':PACKING.status()})
+            if path=='/api/match-packs/cancel':
+                PACKING.cancel();return self.send({'report':PACKING.status()})
             if path=='/api/data-directory/open':return self.send(open_data_directory())
             if path=='/api/data-directory/leftovers':
                 with IMPORT_LOCK,LOCK:return self.send(remove_leftovers())
@@ -2204,17 +2282,19 @@ class TacticsApi:
                 with IMPORT_LOCK,LOCK:
                     if SAVE_LIBRARY.real_active:return self.send({'error':'真实AI战术生成中不能更换游戏目录'},409)
                     if SAVE_LIBRARY.active:raise ValueError('存档／历史输入解析中不能更换引擎')
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'比赛运行中不能更换游戏目录'},409)
+                    try:POOL.require_idle('更换游戏目录')
+                    except ValueError as error:return self.send({'error':str(error)},409)
                     ENGINE_COMPATIBILITY=desktop_engine.initialize(ROOT, selected)
                     ENGINE_DLL_SHA256=ENGINE_COMPATIBILITY['actual_dll_sha256']
-                    apply_engine_policy(ENGINE_COMPATIBILITY)
+                    apply_engine_policy(ENGINE_COMPATIBILITY);POOL.reload()
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
             if path=='/api/season/options':
                 return self.send(season_suite.dialog_options(sys.modules[__name__], data['save_id'], data['club_uid']))
             if path=='/api/season/run':
-                return self.send(season_suite.start(sys.modules[__name__], data), 202)
+                with IMPORT_LOCK:
+                    return self.send(season_suite.start(sys.modules[__name__], data), 202)
             if path=='/api/export-setpiece':
                 desktop_engine.require_available(ENGINE_COMPATIBILITY)
             if path=='/api/import-fmf':return self.send(import_fmf(data))
@@ -2300,7 +2380,6 @@ class TacticsApi:
                     scenario=next(item for label,item in variants if label[0]=='B')
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中，请等待或取消'},409)
                     key=secrets.token_hex(6);directory=RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}';directory.mkdir(parents=True)
                     for label,item in variants:
                         (directory/f'{label}.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8');(directory/f'{label}.bin').write_bytes(encode_scenario(item))
@@ -2340,7 +2419,7 @@ class TacticsApi:
                             'entries':copy.deepcopy(pool_summary['entries']),'draws':{str(seed):index for seed,index in pool_draws.items()}}
                         provenance['configs']=copy.deepcopy(configs)
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
-                    job={'batch_schema':1,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode}
+                    job={'batch_schema':1,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode}
                     tested_side=episode['tested_side'] if episode else (retest_fixture['tested_side'] if retest_fixture else 0)
                     name_base=scenario['teams'][tested_side].get('tactic_name')
                     if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
@@ -2396,7 +2475,6 @@ class TacticsApi:
                 load_runs(JOBS.get(data.get('id')))
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data.get('id'))
                     if not job:return self.send({'error':'实验不存在'},404)
                     if 'best' not in (job.get('tactical_screen') or {}) or job['status']!='complete' or data.get('kind') not in ('search','proof'):
@@ -2425,11 +2503,20 @@ class TacticsApi:
                 load_runs(JOBS.get(data['id']))
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    if any(j['status']in ('queued','running')or '_runner' in j for j in JOBS.values()):return self.send({'error':'已有比赛运行中'},409)
                     job=JOBS.get(data['id'])
                     if not job:raise ValueError('任务不存在')
                     resume_job(job,workers)
+                    if POOL.entry(job):POOL.move(job,0)
                 return self.send({'id':job['id']},202)
+            if path=='/api/queue/move':
+                with LOCK:POOL.move(JOBS.get(data.get('id')),integer(data.get('place'),0,100000,'队列位置'))
+                return self.send(POOL.status())
+            if path=='/api/queue/settings':
+                POOL.change(at_once=integer(data.get('at_once'),1,desktop_queue.MOST_AT_ONCE,'同时运行数'))
+                return self.send(POOL.status())
+            if path in ('/api/queue/start','/api/queue/stop'):
+                POOL.change(held=path.endswith('stop'))
+                return self.send(POOL.status())
             if path=='/api/cancel':
                 with LOCK:
                     j=JOBS.get(data['id']);runner=None
@@ -2464,8 +2551,8 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'fold.js', 'fold.css', 'best-tactic.js',
-        'enhanced.css', 'enhanced-analytics.js', 'season-panel.js',
+        'experiment-results.js', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js',
+        'enhanced.css', 'enhanced-analytics.js', 'season-panel.js', 'match-packs.js',
     }
 
     def refusal(self):
@@ -2532,7 +2619,8 @@ def initialize_service():
     import desktop_match_log
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
-    for folder in sorted(folders,reverse=True)[:40]:
+    queued=POOL.saved();listed=sorted(folders,reverse=True);named={*queued['waiting'],*queued['paused']}
+    for folder in listed[:40]+[folder for folder in listed[40:] if folder.name.rsplit('_',1)[-1] in named]:
         try:
             from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
             # The matches stay on disk until the experiment is opened.
@@ -2549,11 +2637,13 @@ def initialize_service():
                 job['_one_file']=True
             job['_dir']=folder
             job['output_dir']=str(folder)
-            if job.get('status')in ('queued','running'):
-                job.update(status='interrupted',error='服务重启，任务未完整完成；已完成比赛仍可查看。',current=None,active=[],eta_seconds=None)
+            if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
             JOBS[job['id']]=job
             if unpublished: persist(job)
         except (ValueError,OSError,KeyError):continue
+    POOL.restore(queued)
+    with LOCK:unfinished=[job['_dir'] for job in JOBS.values() if job.get('pack_logs') and packing_allowed(job)]
+    if unfinished:PACKING.finish_later(unfinished)
 
 
 def main():
@@ -2571,9 +2661,10 @@ def main():
     except KeyboardInterrupt:pass
     finally:
         with LOCK:
-            for job in JOBS.values():
-                if job.get('status')in ('queued','running'):
-                    job['_cancel']=True
-                    if job.get('_runner'):job['_runner'].cancel()
-        server.server_close();POOL.shutdown(wait=False,cancel_futures=True)
+            # What waits is waiting still when the program is opened again.
+            POOL.shutdown(wait=False,cancel_futures=True)
+            for job in POOL.playing.values():
+                job['_cancel']=job.get('_cancel')or(True if resume_refusal(job)else 'pause')
+                if job.get('_runner'):job['_runner'].cancel()
+        server.server_close()
 if __name__=='__main__':main()

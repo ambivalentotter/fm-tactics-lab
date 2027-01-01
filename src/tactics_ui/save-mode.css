@@ -189,8 +189,8 @@
 .ab-table small{color:var(--muted)}
 .ab-summary{margin-bottom:12px}
 .ab-difference>*,.ab-table tfoot tr:first-child>*{font-weight:600}
-.ab-report .ab-venue>*{color:var(--muted);border-top-style:dashed}
-.ab-table .ab-venue th{color:var(--muted);padding-inline-start:36px}
+.ab-report .ab-sub>*{color:var(--muted);border-top-style:dashed}
+.ab-table .ab-sub th{color:var(--muted);padding-inline-start:36px}
 .ab-more .ab-table tbody :is(th,td){padding-block:5px}
 .ab-table .stat-group th{color:var(--muted);font-weight:600;background:rgba(255,255,255,.03)}
 .ab-note{padding:0 16px}

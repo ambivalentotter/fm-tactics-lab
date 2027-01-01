@@ -7,6 +7,7 @@ presents the planner's table.
 import copy
 import hashlib
 import json
+import threading
 
 import desktop_best_tactic as best
 import desktop_role_duty as role_duty
@@ -198,6 +199,7 @@ def build(app, settings, team, chosen, made=None):
     return changed
 
 
+_RULES_LOCK = threading.Lock()
 _RULES = {}  # id(settings) -> (settings, valid), for the experiments in use
 REMEMBERED = 50_000  # answers kept per experiment; when full they are dropped and worked out again
 
@@ -253,9 +255,10 @@ def rules(app, settings):
             if not known[key]:
                 return False
         return True
-    while len(_RULES) >= 4:
-        del _RULES[next(iter(_RULES))]
-    _RULES[id(settings)] = settings, valid
+    with _RULES_LOCK:  # several experiments may play at once
+        while len(_RULES) >= 16:
+            _RULES.pop(next(iter(_RULES)), None)
+        _RULES[id(settings)] = settings, valid
     return valid
 
 

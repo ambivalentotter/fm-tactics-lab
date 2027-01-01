@@ -57,7 +57,7 @@ async function openAttributeScreen() {
    </div></details>
    <p data-screen-estimate class="tiny muted"></p><p data-screen-status role="status"></p>
    <div class="dialog-actions"><button type="button" class="button" data-screen-reset>重置</button><button type="button" class="button" data-screen-close>关闭</button>
-    <button type="submit" class="button primary">开始分析</button></div>
+    <button type="submit" class="button primary" data-starts>开始分析</button></div>
   </form>`;
  const get = name => dialog.querySelector(`[data-screen-${name}]`);
  const submit=dialog.querySelector('button[type="submit"]');
@@ -191,10 +191,7 @@ async function openAttributeScreen() {
     workers: Number($('#workers').value), event_details: false,
    });
    dialog.close();
-   activeJob = response.id;
-   polledJob = selectedJob = null;
-   view = 'results';
-   await poll();
+   await startedExperiment(response.id);
   } catch (error) {
    get('status').textContent = error.message;
    button.disabled = false;

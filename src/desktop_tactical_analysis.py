@@ -278,21 +278,25 @@ class PlannedScenarios:
 
 
 _screens = {}
+_screens_lock = threading.Lock()
 
 
 def screen_by_matchup(settings, screen, rounds, matchup):
     """The finished screen fitted again on one matchup's matches."""
     key = settings['design_key'], matchup, hash(tuple(sorted(screen.items())))
-    if key not in _screens:
+    found = _screens.get(key, _screens)
+    if found is _screens:
         contexts = settings['contexts']
         part = [row for row in sampling_plan._collect(settings, rounds, screen)
                 if contexts[row[1]]['matchup'] == matchup]
         fit = sampling_plan.fit_screen(settings, part)
-        while len(_screens) >= 12:
-            _screens.pop(next(iter(_screens)))
-        _screens[key] = [effect and {**{name: effect[name] for name in ('delta', 'error', 'matches')}, 'df': fit['df']}
-                         for effect in fit['effects']] if fit else None
-    return _screens[key]
+        found = [effect and {**{name: effect[name] for name in ('delta', 'error', 'matches')}, 'df': fit['df']}
+                 for effect in fit['effects']] if fit else None
+        with _screens_lock:  # several experiments may play at once
+            while len(_screens) >= 12:
+                _screens.pop(next(iter(_screens)))
+            _screens[key] = found
+    return found
 
 
 def retest_by_matchup(settings, option, base, matchup):

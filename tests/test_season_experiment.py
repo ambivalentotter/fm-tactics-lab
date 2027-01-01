@@ -8,10 +8,13 @@ import hashlib
 import json
 import random
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from server_inputs import app, scenario
+from server_inputs import app, scenario, stop_packing
+import desktop_match_files as match_files
+import desktop_queue
 import desktop_resume
 import desktop_save_mode
 import desktop_season_suite as suite
@@ -113,7 +116,6 @@ class SeasonCase(HistoryCase):
 
     def setUp(self):
         super().setUp()
-        app.WORKER['job'] = None
         folder = self.runs.parent/f'{self.runs.name}_save'
         folder.mkdir()
         self.addCleanup(__import__('shutil').rmtree, folder)
@@ -157,7 +159,7 @@ class SeasonCase(HistoryCase):
 
     def validated(self, job, known, planned, run):
         self.checked.append(run['variant'])
-        self.assertEqual(app.encode_scenario(planned.scenario(run['variant'])), (job['_dir']/f"{run['variant']}.bin").read_bytes())
+        self.assertEqual(app.encode_scenario(planned.scenario(run['variant'])), match_files.read(job['_dir'], f"{run['variant']}.bin"))
 
     def outcome(self, task):
         """What the engine would report. test.events[label] replaces parts of it."""
@@ -166,7 +168,7 @@ class SeasonCase(HistoryCase):
         states = task['scenario'].get('save_player_state')
         totals, minutes, live, injuries = [], [], [], []
         for side, team in enumerate(task['scenario']['teams']):
-            for slot, p in enumerate(team['players'][:team['roster_size']]):
+            for slot, p in enumerate(team['players'][:team.get('roster_size')]):
                 who = dict(side=side, native_id=p['native_id'])
                 minutes.append(dict(who, minutes=90 if slot < 11 else 0))
                 live.append(dict(who, percent=[states[str(p['source_uid'])]['condition'] / 100 if states else 100., 70.]))
@@ -211,14 +213,22 @@ class SeasonCase(HistoryCase):
         return app.JOBS[self.id]
 
     def work(self):
-        function, *args = self.submitted.pop(0)
-        function(*args)
+        """What was added is prepared, and then played."""
+        while self.submitted:
+            function, *args = self.submitted.pop(0)
+            function(*args)
 
     def play(self, **changes):
         job = self.begin(**changes)
         self.work()
         self.assertEqual((job['status'], job.get('error')), ('complete', None))
         return job
+
+    def bins(self, job):
+        """Every match input of an experiment, loose or packed."""
+        folder = job['_dir']
+        names = {path.name for path in folder.glob('*.bin')} | set(match_files.packed_in(folder).files)
+        return {name: match_files.read(folder, name) for name in names if name.endswith('.bin')}
 
     def resume(self, status=202):
         return self.post('/api/resume', {'id': self.id, 'workers': 2}, status)
@@ -239,6 +249,7 @@ class Seasons(SeasonCase):
         self.assertFalse(self.get('/api/desktop-idle')['idle'])
         self.work()
         self.assertEqual((job['status'], job['completed'], len(job['runs'])), ('complete', 8, 8))
+        stop_packing()
         self.assertTrue(self.get('/api/desktop-idle')['idle'])
         self.assertTrue((job['_dir']/'matches.log').is_file())
         self.start()
@@ -265,17 +276,10 @@ class Seasons(SeasonCase):
         known = [self.own(label, True) for label in sorted(self.inputs)]
         self.assertTrue(all(asked in known for asked in self.library.asked[-3:]))
 
-    def test_only_one_thing_runs_at_a_time(self):
+    def test_what_a_season_does_not_allow_beside_it(self):
         self.begin()
-        plain = dict(scenario=scenario(), workers=1, seed_mode='fixed', first_seed=1, count=2)
-        self.assertIn('运行', self.post('/api/run', plain, 409)['error'])
-        self.assertIn('已有比赛运行中', self.begin(400))
-        self.assertIn('赛季模拟运行中', self.post('/api/save/import', dict(path='x.fm'), 400)['error'])
-        self.assertIn('比赛结束后', self.post('/api/save/real-generation', dict(id=SAVE, league='x'), 400)['error'])
-        self.post('/api/cancel', {'id': self.id})
-        self.submitted.clear()
-        self.post('/api/run', plain, 202)
-        self.assertIn('已有比赛运行中', self.begin(400))
+        self.assertIn('赛季模拟正在进行或等待中', self.post('/api/save/import', dict(path='x.fm'), 400)['error'])
+        self.assertIn('请等待或取消实验', self.post('/api/save/real-generation', dict(id=SAVE, league='x'), 400)['error'])
         app.JOBS.clear()
         self.library.active = 'x'
         self.assertIn('解析完成', self.begin(400))
@@ -456,9 +460,6 @@ class TacticB(SeasonCase):
 
 
 class StopAndResume(SeasonCase):
-    def bins(self, job):
-        return {path.name: path.read_bytes() for path in job['_dir'].glob('*.bin')}
-
     def test_a_season_goes_on_exactly_where_it_stopped(self):
         whole = self.play(seasons=2)
         expected, table = self.bins(whole), whole['season_report']
@@ -594,6 +595,111 @@ class StopAndResume(SeasonCase):
         self.post('/api/cancel', {'id': self.id})
         self.work()
         self.assertEqual((job['status'], job['completed']), ('cancelled', 0))
+
+
+class Queue(SeasonCase):
+    """Seasons beside other experiments, with the app's own queue."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(app.POOL, 'submit', lambda *call: desktop_queue.ExperimentQueue.submit(app.POOL, *call))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        app.POOL.reset()
+        app.POOL.playing.clear()
+        self.gate = threading.Event()  # matches are played only while it is set
+        self.addCleanup(self.finish)
+        played = app.DesktopWarmRunner.run
+
+        def run(runner, tasks, *rest):
+            while not self.gate.wait(.01) and not runner.stop.is_set():
+                pass
+            return played(runner, tasks, *rest)
+        patcher = patch.object(app.DesktopWarmRunner, 'run', run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def finish(self):
+        self.gate.set()
+        app.POOL.change(held=False)
+        self.until(lambda: not app.POOL.playing and not app.POOL.waiting)
+        app.POOL.reset()
+        stop_packing()
+
+    def until(self, test, seconds=60):
+        end = time.time() + seconds
+        while time.time() < end and not test():
+            time.sleep(.01)
+        self.assertTrue(test())
+
+    def plain(self):
+        return app.JOBS[self.post('/api/run', dict(scenario=scenario(), workers=1, seed_mode='fixed', first_seed=1, count=2), 202)['id']]
+
+    def states(self):
+        return {row['id']: row['state'] for row in self.get('/api/queue')['experiments']}
+
+    def prepared(self, job):
+        self.until(lambda: not job['preparing'])
+
+    def test_a_season_waits_its_turn_and_plays_alone(self):
+        self.post('/api/queue/settings', {'at_once': 3})
+        first = self.plain()
+        season = self.begin()
+        later = self.plain()
+        self.prepared(season)
+        self.assertEqual(self.states(), {first['id']: 'playing', season['id']: 'waiting', later['id']: 'waiting'})
+        self.gate.set()
+        self.until(lambda: all(job['status'] not in ('queued', 'running') for job in (first, season, later)))
+        self.assertEqual([(job['status'], job.get('error')) for job in (first, season, later)], [('complete', None)] * 3)
+        self.assertGreaterEqual(season['started'], first['finished'])
+        self.assertGreaterEqual(later['started'], season['finished'])
+        self.assertEqual(season['completed'], 8)
+
+    def test_a_second_season_can_be_added_while_one_plays(self):
+        first, second = self.begin(), self.begin(first_seed=99)
+        self.prepared(second)
+        self.assertEqual(self.states(), {first['id']: 'playing', second['id']: 'waiting'})
+        self.gate.set()
+        self.until(lambda: first['status'] == second['status'] == 'complete')
+
+    def test_a_waiting_season_plays_the_same_after_a_restart(self):
+        self.gate.set()
+        whole = self.begin()
+        self.until(lambda: whole['status'] == 'complete' and not app.POOL.playing)
+        expected = self.bins(whole)
+        self.gate.clear()
+        first, season = self.plain(), self.begin()
+        self.prepared(season)
+        self.post('/api/pause', {'id': first['id']})
+        # The program ends before the season's turn.
+        app.POOL.change(held=True)
+        self.until(lambda: not app.POOL.playing)
+        self.start()
+        season = app.JOBS[season['id']]
+        self.assertEqual((season['status'], self.states()[season['id']]), ('queued', 'waiting'))
+        self.gate.set()
+        self.post('/api/queue/start', {'now': True})
+        self.until(lambda: season['status'] not in ('queued', 'running'))
+        self.assertEqual((season['status'], season.get('error')), ('complete', None))
+        self.until(lambda: not app.PACKING.busy())
+        self.assertEqual(self.bins(season), expected)
+
+    def test_a_packed_season_goes_on_like_a_loose_one(self):
+        self.gate.set()
+        whole = self.begin()
+        self.until(lambda: whole['status'] == 'complete' and not app.PACKING.busy())
+        self.assertEqual([path.name for path in whole['_dir'].glob('*.bin')] + [path.name for path in whole['_dir'].glob('S1*.jsonl')], [])
+        self.stops['S1_05'] = ['/api/cancel']
+        season = self.begin()
+        self.until(lambda: season['status'] == 'cancelled' and not app.POOL.playing and not app.PACKING.busy())
+        self.assertEqual((season['completed'], list(season['_dir'].glob('*.bin'))), (4, []))
+        self.checked.clear()
+        self.resume(202)
+        self.until(lambda: season['status'] not in ('queued', 'running') and not app.PACKING.busy())
+        self.assertEqual((season['status'], season.get('error')), ('complete', None))
+        self.assertEqual(len(self.checked), 4)
+        self.assertEqual(self.bins(season), self.bins(whole))
+        self.assertEqual(season['season_report'], whole['season_report'])
 
 
 class Calendar(SeasonCase):

@@ -94,6 +94,22 @@ The build script packages the save reader from the active Python environment. Th
 python scripts/build_from_release.py --release "<FM27>\data\FM27TacticsDesktop\releases\<release>" --output "dist\FM27-Tactics-Lab.exe"
 ```
 
+## How match logs are stored
+
+The engine writes one log for each match. `src/desktop_packing.py` moves them into packs of 64 matches, `packs/*.fm27pack` in the folder of the experiment, in one background thread: while matches are played, only those already counted in `matches.log`; the rest, with inputs, engine session records and completion markers, when the experiment has finished. `src/match_packs.py` defines the format and has no other dependency; `python src/match_packs.py verify|unpack <experiment folder>` checks or restores an experiment.
+
+A pack is written to a temporary file, flushed, read back and then renamed. A loose file is deleted only after it has been compared with the pack as read from disk, so after a crash each file is loose, packed or both, and the next start finishes the work. After any error the loose files stay and the service's log says why.
+
+Code that reads a log, marker, `.bin` input or session record has to use `src/desktop_match_files.py`, which takes the loose file first and then the pack.
+
+With several experiments at once each has its own list of matches to pack, and the thread serves them in turn. A finished experiment is packed while others are played, its inputs before its logs; only the experiments that the button asked for wait until nothing is played.
+
+## The queue of experiments
+
+`src/desktop_queue.py` decides what plays. `POOL.submit(execute, job, scenarios, seeds)` adds an experiment; it plays at once if there is room, in a thread of its own, otherwise it waits. An experiment marked `preparing` is prepared first, one at a time and apart from the matches; the function that prepares it ends with `POOL.submit(execute, ...)`. A season never plays beside another experiment. The order and the number at once are kept in `runs/queue.json`.
+
+Experiments that play at once share the largest of their worker counts. Each engine takes a slot before it starts and gives it back when it has closed, so the total is never exceeded. Code that refuses an action while matches are played should use `POOL.clashing()` or `POOL.require_idle()`, and only if the action really disturbs them. Nothing that decides which matches are played may depend on the slots.
+
 ## Validate and export source
 
 ```powershell

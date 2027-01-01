@@ -5,7 +5,6 @@
  const RULES={auto:'自动（按存档联赛）',premier_league:'英超规则',la_liga:'西甲规则',serie_a:'意甲规则',bundesliga:'德甲规则',ligue_1:'法甲规则',custom:'自定义规则'};
  const SWITCHES=[['off','不切换，全程使用战术 A'],['away_only','所有客场'],['top_n','对阵强队'],['away_top_n','客场对阵强队'],['strength_delta','对手实力更强']];
  const signed=(value,digits=1)=>`${value>0?'+':''}${value.toFixed(digits)}`;
- const busy=job=>['queued','running'].includes(job?.status);
  const seasonJobs=()=>(typeof history==='undefined'||!Array.isArray(history)?[]:history).filter(job=>job.experiment_type==='season');
  const nameOnly=text=>`<span translate="no">${esc(text??'—')}</span>`;
 
@@ -73,7 +72,7 @@
    </fieldset>
    <p class="season-total" data-season-total></p>
    <p class="results-error" data-season-error role="alert" hidden></p>
-   <div class="dialog-actions"><button type="button" class="button" data-season-close>取消</button><button class="button primary" data-season-start>开始模拟</button></div>
+   <div class="dialog-actions"><button type="button" class="button" data-season-close>取消</button><button class="button primary" data-season-start data-starts>开始模拟</button></div>
   </form>`;
  }
 
@@ -103,8 +102,6 @@
  }
 
  async function openSeasonDialog(){
-  const running=seasonJobs().find(busy);
-  if(running){show(running.id);return;}
   const last=seasonJobs()[0];
   const ready=saveMode==='save'&&saveInfo?.id&&saveClub!=null&&saveLoaded?.save_id===saveInfo.id&&saveLoaded.club_uid===saveClub;
   const saveId=saveInfo?.id,clubId=saveClub;
@@ -178,7 +175,7 @@
    try{
     const job=await api('/api/season/run',data);
     remember(form);dialog.close();
-    activeJob=job.id;polledJob=null;selectedJob=null;view='results';render();await poll();
+    await startedExperiment(job.id);
    }catch(error){
     if(dialog.open){fail(error.message);get('start').disabled=false;}else toast(error.message);
    }

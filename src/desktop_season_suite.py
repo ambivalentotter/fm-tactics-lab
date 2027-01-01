@@ -18,6 +18,7 @@ import time
 from collections import Counter
 from concurrent.futures import CancelledError
 
+import desktop_match_files as match_files
 import desktop_opponent_scope
 import fm27_season as rules
 import fm27_tactic_pool
@@ -368,14 +369,15 @@ class Seasons:
         label = lane.label()
         board, match = self.build(lane, lane.round, lane.state)
         config, encoded = directory/f'{label}.bin', self.app.encode_scenario(board)
-        if config.exists() and config.read_bytes() != encoded:
+        if not match_files.exists(directory, config.name):
+            config.write_bytes(encoded)
+        elif match_files.restore(directory, config.name) != encoded:
             raise ValueError('重新计算的比赛输入与保存的不同，请新建实验')
-        config.write_bytes(encoded)
         self.playing[label] = match
         self.before[label] = lane.state
         return dict(key=f'{label}:{self.seed(lane.season, lane.round)}', variant=label, seed=self.seed(lane.season, lane.round),
                     position_names={p['mask']: p['id'] for p in self.app.POSITIONS.values()}, episode=None,
-                    event_details=True, event_telemetry=False, scenario=board, config=config, path=directory/f'{label}.jsonl')
+                    event_details=True, event_telemetry=False, scenario=board, config=config, path=directory/f'{label}_seed_{self.seed(lane.season, lane.round)}.jsonl')
 
     def finish(self, run):
         """Take a finished match into its season and note in it what the page shows."""
@@ -398,7 +400,7 @@ class Seasons:
                 progress(done, len(runs))
                 label = lane.label()
                 board, match = self.build(lane, lane.round, lane.state)
-                if (job['_dir']/f'{label}.bin').read_bytes() != self.app.encode_scenario(board) or \
+                if self.app.saved_input(job, f'{label}.bin', False) != self.app.encode_scenario(board) or \
                         runs[label]['seed'] != self.seed(lane.season, lane.round):
                     raise ValueError('重新计算的比赛输入与保存的不同，请新建实验')
                 self.before[label] = lane.state
@@ -507,7 +509,7 @@ def require_free(library):
 
 
 def running(jobs):
-    """Whether a season is running: it reads the save again for every round."""
+    """Whether a season is running or waits to: it reads the save again for every round."""
     return any(job.get('season') and job['status'] in ('queued', 'running') for job in jobs)
 
 
@@ -522,7 +524,7 @@ def dialog_options(app, save_id, club):
 
 
 def start(app, data):
-    """Check a request, enter the experiment and hand it to the worker thread."""
+    """Check a request and add the experiment to the queue."""
     app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
     library = app.SAVE_LIBRARY
     require_free(library)
@@ -559,13 +561,11 @@ def start(app, data):
     workers = app.experiment_workers(data)
     with app.LOCK:
         require_free(library)
-        if any(job['status'] in ('queued', 'running') for job in app.JOBS.values()):
-            raise ValueError('已有比赛运行中')
         name = app.new_experiment_name(data, own.get('tactic_name'))
         key = secrets.token_hex(6)
         directory = app.RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}'
         directory.mkdir()
-        job = {'batch_schema': 1, 'id': key, 'status': 'queued', 'preparing': True, 'stage': '正在准备赛季对手',
+        job = {'batch_schema': 1, 'pack_logs': True, 'id': key, 'status': 'queued', 'preparing': True, 'stage': '正在准备赛季对手',
                'workers': workers, 'completed': 0, 'total': total, 'runs': [], 'metrics': {}, 'failures': [], 'active': [],
                'created': time.time(), 'output_dir': str(directory), '_dir': directory, '_cancel': False, **name,
                'experiment_type': 'season', 'mode': 'single', 'season': settings, 'event_details': True,
@@ -573,14 +573,13 @@ def start(app, data):
                'engine_compatibility': copy.deepcopy(app.ENGINE_COMPATIBILITY),
                'tactic_snapshots': {name: app.experiment_context.tactic_description(board) for name, board in boards.items()}}
         app.JOBS[key] = job
-        app.waiting_stage(job)
         app.persist(job)
     app.POOL.submit(prepare, app, job, boards, league)
     return {'id': key}
 
 
 def prepare(app, job, boards, league):
-    """Read the opponents, fix the seasons' settings on disk and play."""
+    """Read the opponents, fix the seasons' settings on disk and hand over what plays them."""
     if not app.picked_up(job):
         return
 
@@ -644,7 +643,7 @@ def prepare(app, job, boards, league):
             (job['_dir']/'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False), encoding='utf8')
             job.update(season=settings, preparing=False, stage=None, _planned=Seasons(app, settings, json.loads(content)))
             app.persist(job)
-        app.execute(job, [], [])
+        app.POOL.submit(app.execute, job, [], [])
     except CancelledError:
         with app.LOCK:
             job.update(status='cancelled', preparing=False, stage='已取消比赛准备', finished=time.time())
@@ -673,13 +672,13 @@ def resume_refusal(job):
         return '比赛准备尚未完成，请新建实验'
 
 
-def resume(app, job, provenance):
+def resume(app, job, provenance, waited=True):
     """The seasons of a saved experiment. restore() then brings them to where they stopped."""
     library, settings = app.SAVE_LIBRARY, job['season']
     require_free(library)
     if settings != provenance.get('season'):
         raise ValueError('赛季设置已改变，无法续跑')
-    if job['status'] != 'paused' and job['completed'] >= job['total']:
+    if not waited and job['status'] != 'paused' and job['completed'] >= job['total']:
         raise ValueError('该实验已经完成')
     content = (job['_dir']/INPUTS).read_bytes()
     if hashlib.sha256(content).hexdigest() != provenance['season_inputs_sha256']:

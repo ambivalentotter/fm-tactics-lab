@@ -28,6 +28,7 @@ import copy
 import hashlib
 import json
 import math
+import threading
 
 import desktop_best_rating as rating_strategy
 import desktop_best_search as search_strategy
@@ -280,15 +281,19 @@ def split_runs(settings, runs):
 # Search ----------------------------------------------------------------------
 
 _KEPT = {}
+_KEPT_LOCK = threading.Lock()
 
 
 def _kept(key, make):
     """Result of a slow step; kept, because every live update of the page asks for it again."""
-    if key not in _KEPT:
-        while len(_KEPT) >= 64:
-            _KEPT.pop(next(iter(_KEPT)))
-        _KEPT[key] = make()
-    return _KEPT[key]
+    found = _KEPT.get(key)
+    if found is None:
+        found = make()
+        with _KEPT_LOCK:  # several experiments may play at once
+            while len(_KEPT) >= 64:
+                _KEPT.pop(next(iter(_KEPT)))
+            _KEPT[key] = found
+    return found
 
 
 def _rows(source, valid):

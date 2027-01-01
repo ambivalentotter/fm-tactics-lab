@@ -9,8 +9,8 @@ function page(jobs=[]){
  const c=vm.createContext({$,calls,toasts,replies,setTimeout:()=>1,clearTimeout(){},toast:text=>toasts.push(text),render(){},showActionError(){},
   FM27I18n:{label:name=>name},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.total}`,
   api:async(url,data)=>{calls.push([url,data&&{...data}]);const reply=replies[url.split('?')[0]];if(reply instanceof Error)throw reply;return structuredClone(reply)}});
- vm.runInContext(`let view='tactics',activeJob=null,selectedJob={id:'other'},history=${JSON.stringify(jobs)},pollTimer,polledJob,loadingJob=null,loadingDuring=null;`
-  +part(app,'// The bottom bar shows','async function boot')+part(app,"$('#compare').onchange","$('#export').onclick"),Object.assign(c,{run(){}}));
+ vm.runInContext(`let view='tactics',activeJob=null,selectedJob={id:'other'},history=${JSON.stringify(jobs)},pollTimer,polledJob,loadingJob=null;`
+  +part(app,'async function startedExperiment','// Large experiments')+part(app,'// The bottom bar shows','async function boot')+part(app,"$('#compare').onchange","$('#export').onclick"),Object.assign(c,{run(){}}));
  const bar=()=>({state:$('.runbar').dataset.state,label:$('#run-label').textContent,pause:!$('#pause').hidden&&$('#pause').style.visibility!=='hidden'?$('#pause').textContent:null,
   ready:!$('#pause').disabled,cancel:!$('#cancel').hidden,run:!$('#run').disabled});
  return {$,calls,toasts,replies,bar,run:code=>vm.runInContext(code,c)};
@@ -20,7 +20,7 @@ const job=(id,status,more={})=>({id,name:'Name '+id,status,completed:60,total:40
 test('pause is offered while matches are played, and the same button resumes',async()=>{
  const p=page();p.run("activeJob='a'");
  p.replies['/api/jobs/a']=job('a','queued');await p.run('poll()');
- assert.deepEqual(p.bar(),{state:'queued',label:'正在模拟 60 / 400',pause:null,ready:true,cancel:true,run:false});
+ assert.deepEqual(p.bar(),{state:'queued',label:'正在模拟 60 / 400',pause:null,ready:true,cancel:true,run:true});
  assert.equal(p.$('#pause').hidden,false); // its place is kept
  p.replies['/api/jobs/a']=job('a','running',{pausable:true});await p.run('poll()');
  assert.equal(p.bar().pause,'暂停');
@@ -70,4 +70,15 @@ test('the English texts',()=>{
  const {FM27EnglishMessages:whole,FM27English:words}=messages.window;
  const text=key=>whole[key]??Object.values(messages.window).find(table=>table?.[key])?.[key];
  assert.deepEqual(['暂停','继续','已暂停','实验已暂停','正在暂停…','已暂停 {} / 约 {}'].map(text),['Pause','Resume','Paused','Experiment paused','Pausing…','Paused {} of about {}']);
+});
+test('the bar shows the speed and the time left while matches are played',async()=>{
+ const p=page(),speed=()=>p.$('#run-speed').textContent;p.run("activeJob='a'");
+ const show=async(status,more)=>{p.replies['/api/jobs/a']=job('a',status,more);await p.run("activeJob='a';poll()");return speed()};
+ assert.equal(await show('running',{matches_per_minute:0,eta_seconds:null}),'');
+ assert.equal(await show('running',{matches_per_minute:182.6,eta_seconds:1985}),'183 场/分钟 · 预计剩余 34 分钟');
+ assert.equal(await show('running',{matches_per_minute:1300,eta_seconds:8000}),'1,300 场/分钟 · 预计剩余 2 小时 14 分钟');
+ assert.equal(await show('running',{matches_per_minute:300,eta_seconds:3600}),'300 场/分钟 · 预计剩余 1 小时 0 分钟');
+ assert.equal(await show('running',{matches_per_minute:300,preparing:true}),'');
+ for(const status of ['paused','complete'])assert.equal(await show(status,{matches_per_minute:300,eta_seconds:60}),'');
+ for(const text of ['{} 场/分钟 · 预计剩余 {} 分钟','{} 场/分钟 · 预计剩余 {} 小时 {} 分钟'])assert.ok(read('i18n-messages.js').includes(JSON.stringify(text)+': "'));
 });

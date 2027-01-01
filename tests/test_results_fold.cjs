@@ -191,10 +191,10 @@ assert.doesNotMatch(panelHtml,/运行中：/);
 assert.equal(page.show({...job,active:[{variant:'B_0_H',seed:1}]}).match(/height:(\d+)px/)[1],'243');
 assert.doesNotMatch(page.show({...job,status:'complete',active:[]}),/batch-active/);
 assert.equal(page.jobProgress({completed:2,total:6}),'2 / 6');
-// Folding wraps what the other parts add, so its script is the last one of the page.
+// Folding wraps what the other parts add, so its script comes after theirs. The queue adds nothing to the results.
 {
  const scripts=[...fs.readFileSync(path.join(ui,'index.html'),'utf8').matchAll(/<script src="\/([^"]+)"/g)].map(found=>found[1]);
- assert.deepEqual(scripts.slice(-4),['experiment-results.js','enhanced-analytics.js','season-panel.js','fold.js']);
+ assert.deepEqual(scripts.slice(-5),['experiment-results.js','enhanced-analytics.js','season-panel.js','fold.js','queue.js']);
  // A season's tables and the analysis are folded one by one, and stay so after a redraw.
  const again=()=>{const root=new Element('div');root.innerHTML=fold.batchFirst(pages.season);return fold.apply(root);};
  const rounds=again().find(element=>element.dataset.foldKey==='season-rounds');

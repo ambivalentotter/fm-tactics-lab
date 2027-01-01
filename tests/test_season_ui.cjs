@@ -162,7 +162,7 @@ function seasonJob(change = {}, table = {}) {
 
  // Server messages.
  const translate = context.window.FM27I18n.translate;
- const messages = ['赛季模拟运行中，请等待结束后再读取存档', '自定义：每累计 4 张黄牌停赛 1 场；直接红牌停赛 2 场', '由早期版本生成，此版本无法继续', '比赛准备尚未完成，请新建实验'];
+ const messages = ['赛季模拟正在进行或等待中，请等它结束或将它移出队列后再读取存档', '自定义：每累计 4 张黄牌停赛 1 场；直接红牌停赛 2 场', '由早期版本生成，此版本无法继续', '比赛准备尚未完成，请新建实验'];
  for (const file of ['desktop_season_suite.py', 'fm27_season.py']) {
   const source = fs.readFileSync(path.join(ui, '..', file), 'utf8');
   messages.push(...[...source.matchAll(/(?:ValueError\(|stage\(|'stage': |\['stage'\] = |^ {4}'\w+': )f?(['"])(.*?[\u3400-\u9fff].*?)\1/gm)].map(found => found[2].replace(/\{[^}]*\}/g, '7')));
