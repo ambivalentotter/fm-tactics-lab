@@ -1480,7 +1480,6 @@ window.FM27EnglishMessages = {
  "重复": "duplicate",
  "球队实力：{} · {}": "Team quality: {} · {}",
  "场数太少：{} 个对手没有比赛": "Too few matches: {} opponents get none",
- "寻找最佳战术 →": "Find best tactic →",
  "多套对手战术": "Several opponents",
  "每套战术在每种球队实力和场地下的场数": "Matches for each tactic at each team quality and venue",
  "场数": "Matches",
