@@ -7,14 +7,15 @@ const bestDepths=[2500,5000,10000];
 const bestCount=value=>Number(value).toLocaleString('en-US');
 const bestSigned=value=>(value>0?'+':'')+value.toFixed(2);
 
-// One change is one row; two players who swap places are one change of two options.
+// One change is one row. The position a player has stands beside the name, so the cells repeat none but a new one. Two players who swap places are one change of two options.
+const bestNew=option=>option.kind==='cell'?(option.position===(option.baseline_position||option.position)?'':desktopPositionNames[option.position]+' · ')+rowText(option,option.option):optionTitle(option,option.kind);
 function bestChange(...options){
  const swap=options.length>1,phase=options[0].phase,name=option=>`<span translate="no">${esc(option.player)}</span>`;
  const each=cell=>options.map(option=>swap?`<div>${cell(option)}</div>`:cell(option)).join('');
  return `<tr><td><small>${phase==null?'':phase?'无球':'有球'}</small></td>
  <td>${each(option=>option.player?`${name(option)}<small>${esc(desktopPositionNames[option.baseline_position||option.position])}</small>`:'球队')}</td>
- <td>${swap?'<small>互换位置</small>':''}${each(option=>`${swap?name(option):option.kind==='cell'?`<small>${esc(option.group)}</small>`:''}<b>${esc(optionTitle(option,{cell:'position',player:'player',team:'team'}[option.kind]))}</b>${option.adjustments.length?`<small>恢复角色预设 · ${option.adjustments.map(esc).join('、')}</small>`:''}`)}</td>
- <td>${each(option=>(swap?name(option)+' ':'')+`<span>${esc(baselineTitle(option))}</span>`)}</td></tr>`;
+ <td>${swap?'<small>互换位置</small>':''}${each(option=>`${swap?name(option):option.kind==='cell'?`<small>${esc(option.group)}</small>`:''}<b>${esc(bestNew(option))}</b>${option.adjustments.length?`<small>恢复角色预设 · ${option.adjustments.map(esc).join('、')}</small>`:''}`)}</td>
+ <td>${each(option=>(swap?name(option)+' ':'')+`<span>${esc(rowText(option,option.baseline_option))}</span>`)}</td></tr>`;
 }
 // The changes of a tactic as the user reads them; reports saved before there were swaps list options only.
 const bestChanges=found=>found.changes??found.options.map(option=>[option]);
@@ -88,7 +89,7 @@ function bestReport(job){
  const unproven=tried||!!again&&!(done&&second&&proven);
  const changes=best?.options.length?`<h4>${table.stage==='search'?'目前最佳战术的改动':unproven?'试过的改动':'新战术的改动'}（${bestChanges(best).length}）</h4>
  <p class="tiny muted">一起测试，没有逐项测试。</p>
- <div class="table-scroll"><table class="best-changes"><thead><tr><th>阶段</th><th>球员</th><th>改为</th><th>原方案</th></tr></thead>
+ <div class="table-scroll"><table class="best-changes"><thead><tr><th>阶段</th><th>球员</th><th>改为</th><th>原战术</th></tr></thead>
  <tbody>${bestChanges(best).map(change=>bestChange(...change.map(index=>settings.options[index]))).join('')}</tbody></table></div>`:'';
  const buttons=[best?.options.length?`<button type="button" class="button${proven?' primary':''}" data-best-save="${job.id}">${proven?'保存新战术':unproven?'导出试过的战术':'导出此战术'}</button>`:'',
   running&&measured&&(!again||second)?`<button type="button" class="button" data-best-stop="${job.id}">停止并保留此结果</button>`:''].join('');
