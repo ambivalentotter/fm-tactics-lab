@@ -29,6 +29,10 @@ os.environ.setdefault('FM27_UI_LANGUAGE', 'en')
 
 import fm27_tactics_server as app
 
+# On a busy computer the check of the engine goes on behind the start.
+if following := app.follow_engine_check():
+    following.join()
+
 
 def stop_packing():
     """Ends the thread that packs match logs, before a test deletes its folder."""

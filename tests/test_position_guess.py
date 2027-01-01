@@ -69,7 +69,7 @@ class Guess(unittest.TestCase):
 
 class OneRolePerPlace(unittest.TestCase):
     def plan(self, positions, scenario=None, **changes):
-        data = dict(kind='position', side=0, phases=[0], slots=[5], plan='automatic', target=.3, confidence=.95,
+        data = dict(kind='position', side=0, phases=[0], slots=[5], plan='automatic', target=.16, confidence=.95,
                     opponents=['current'], seed_mode='fixed', first_seed=7, home_away=True, positions=positions, **changes)
         return app.tactical_screen_plan(data, app.validate_scenario(scenario or copy.deepcopy(app.DEFAULT)))
 

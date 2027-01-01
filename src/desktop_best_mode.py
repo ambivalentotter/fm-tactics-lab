@@ -366,6 +366,9 @@ def plan(app, data, scenario, side, contexts):
     budgets, default = depths()
     kinds, phases, slots = data.get('kinds'), data.get('phases'), data.get('slots', [])
     positions, budget = data.get('positions', {}), data.get('budget', default)
+    measure = data.get('measure', 'points')     # no control on the page: 'xg' searches as version 17 did
+    if measure not in ('points', 'xg'):
+        raise ValueError('unknown measure')
     if (not isinstance(kinds, list) or not kinds or set(kinds) - set(KINDS) or len(set(kinds)) != len(kinds)
             or not isinstance(phases, list) or not phases or not isinstance(slots, list)
             or not isinstance(positions, dict) or type(budget) is not int or budget not in budgets):
@@ -384,7 +387,7 @@ def plan(app, data, scenario, side, contexts):
     if not found:
         raise ValueError('当前战术没有符合条件的候选项')
     settings = dict(kind='best', best=VERSION, duties=True, legality=legality.RULES, side=side, options=found, forbidden=[],
-                    contexts=[None] * contexts, budget=budget, sd=best.SD, kinds=kinds, phases=phases, slots=slots,
+                    contexts=[None] * contexts, budget=budget, measure=measure, sd=best.SD, kinds=kinds, phases=phases, slots=slots,
                     tactic=own_tactic(app, scenario['teams'][side]), own=described(scenario['teams'][side]), design_key='estimate', seed_start=0, seed_step=1)
     estimate = dict(candidates=len(found), limit=best.MAX_OPTIONS, contexts=contexts, budgets=budgets,
                     default=default, budget=budget,

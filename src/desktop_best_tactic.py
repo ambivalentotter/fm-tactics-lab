@@ -2,6 +2,9 @@
 
 Stage 1 (search) makes no claims. How it searches is up to desktop_best_search.
 
+The search learns from one figure per match, settings['measure']: 'points' is the calm score of
+desktop_points, 'xg' (also when nothing is set) the xG difference.
+
 With settings['rating'] stage 1 is a rating of several whole tactics instead
 (desktop_best_rating), and everything after it is the same.
 
@@ -38,6 +41,7 @@ import threading
 
 import desktop_best_rating as rating_strategy
 import desktop_best_search as search_strategy
+import desktop_points
 
 VERSION = 1000 * search_strategy.VERSION + 5  # a new search must not continue an old experiment
 BUDGETS = (2500, 5000, 10000)  # on offer; experiments already saved keep their own
@@ -256,9 +260,26 @@ def _value(run, side):
     return value
 
 
+def _calm_score(run, context):
+    """Calm score of one match for the user's side: points, with the least luck in them."""
+    side = context['side']
+    _value(run, side)
+    try:
+        ours, theirs = run['statistics']['teams'][side], run['statistics']['teams'][1 - side]
+        score = run['result']['score']
+        figures = [float(value) for value in (score[side], score[1 - side], ours['xg'], theirs['xg'], ours['shots'], theirs['shots'],
+                                              ours['shots_on_target'], theirs['shots_on_target'])]
+    except (KeyError, IndexError, TypeError, ValueError):
+        figures = [math.nan]
+    if not all(math.isfinite(value) and value >= 0 for value in figures):
+        raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid goals or shots')
+    return desktop_points.QUALITY[context.get('matchup') or 'even'] * desktop_points.measures(*figures)[2]
+
+
 def split_runs(settings, runs):
     """Recorded matches as search {index: (options, context, value)} and
-    proof {(options, context, number): value}; value is xG difference for the user's side.
+    proof {(options, context, number): value}. In the search the value is the measure chosen for it,
+    in the proof the xG difference for the user's side.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
@@ -266,6 +287,7 @@ def split_runs(settings, runs):
     inverse = pow(settings['seed_step'], -1, SEEDS)
     plan, layout, search, proof = settings['plan'], _layout(settings), {}, {}
     contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
+    points = {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
         if not run.get('verified'):
             continue
@@ -286,7 +308,8 @@ def split_runs(settings, runs):
             fits = label[0] == 'T' and at == context and 0 <= number < (layout['again_block'] if later else plan['per_block'])
         if not fits or context >= contexts:
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
-        value = _value(run, settings['contexts'][context]['side'])
+        where = settings['contexts'][context]
+        value = _calm_score(run, where) if points and place is search else _value(run, where['side'])
         value = (options, context, value) if place is search else value
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
@@ -348,7 +371,7 @@ def replay_search(settings, search, rule=None):
     # Everything a decision depends on. The rule itself is part of every key: two experiments can have
     # equal settings and still start from different tactics.
     base = repr((VERSION, _rated(settings), settings['design_key'], settings['options'], settings.get('forbidden'), settings.get('own'), settings.get('start'),
-                 len(settings['contexts'])))
+                 settings.get('measure'), len(settings['contexts'])))
     rows = _kept(('first', base, sizes[0], rule), lambda: _rows(lambda: _strategy(settings).first_rows(settings, sizes[0], valid), valid))
     history, offset, last = [], 0, None
     for number, size in enumerate(sizes, 1):
@@ -549,6 +572,6 @@ def design_digest(settings, valid=None):
     settings['more'] is left out, so it stays the same when the user adds to the experiment.
     """
     first = _strategy(settings).first_rows(settings, settings['plan']['rounds'][0], _rules(settings, valid))
-    design = [VERSION, _rated(settings), settings.get('own'), settings.get('start'), settings['plan'], first]
+    design = [VERSION, _rated(settings), settings.get('own'), settings.get('start'), settings.get('measure'), settings['plan'], first]
     # Sorted keys: settings read back from disk may list them in another order.
     return hashlib.sha256(json.dumps(design, sort_keys=True).encode()).hexdigest()

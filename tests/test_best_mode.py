@@ -36,8 +36,8 @@ def started(**changes):
 
 def match(settings, label, seed, value):
     _, context = best.parse_label(settings, label)
-    teams = [{'xg': 5 + value}, {'xg': 5}]
-    return {'variant': label, 'seed': seed, 'verified': True,
+    teams = [{'xg': max(0., 1.5 + half), 'shots': 12, 'shots_on_target': 4} for half in (value / 2, -value / 2)]
+    return {'variant': label, 'seed': seed, 'verified': True, 'result': {'score': [1, 1]},
             'statistics': {'teams': teams if settings['contexts'][context]['side'] == 0 else teams[::-1]}}
 
 
@@ -447,7 +447,7 @@ class ExperimentTests(unittest.TestCase):
                                 ('position', {'positions': ['AMC']})):
                 for plan in ('automatic', 'manual'):
                     data = dict(scenario=SCENARIO, kind=kind, side=0, home_away=True, opponents='current', phases=[0],
-                                slots=[9], groups=[], plan=plan, target=.3, confidence=.9, direction='improve',
+                                slots=[9], groups=[], plan=plan, target=.16, confidence=.9, direction='improve',
                                 interactions='flag', exploration_count=8, validation_count=32, validate_all=False)
                     data.update(extra)
                     _, details, estimate = app.tactical_screen_plan(data, copy.deepcopy(SCENARIO))

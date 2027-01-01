@@ -66,7 +66,7 @@ RUNS.mkdir(parents=True,exist_ok=True)
 NATIVE = ROOT / 'fm27_native'
 import desktop_engine
 ENGINE_COMPATIBILITY = desktop_engine.initialize(ROOT)
-ENGINE_DLL_SHA256 = ENGINE_COMPATIBILITY['actual_dll_sha256']
+ENGINE_DLL_SHA256 = ENGINE_COMPATIBILITY.get('actual_dll_sha256')
 EXECUTION_EXPERIMENT_DLLS = {
     '252ff8fb5b7a4a5a5464db6ba632e309eef9b6e65ffa992ae20575a189e66c6a',
     '8c6971ce0b1c8afe6529ea3f46205a5175aea988a97d7421a980da42e23fe340',
@@ -126,6 +126,20 @@ def apply_engine_policy(status):
 
 SHIPPED_RULES={key:CATALOG[key]for key in ('pi_policies','role_eligibility_context')}
 apply_engine_policy(ENGINE_COMPATIBILITY)
+def use_engine(status):
+    """From now on this is the state of the engine. Under LOCK."""
+    global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
+    ENGINE_COMPATIBILITY=status
+    ENGINE_DLL_SHA256=status.get('actual_dll_sha256')
+    apply_engine_policy(status)
+def follow_engine_check():
+    """Takes the result of a check over that was still running when it was asked for."""
+    def follow():
+        status=desktop_engine.settled()
+        with LOCK:use_engine(status)
+    if ENGINE_COMPATIBILITY.get('reason')!='checking'or not desktop_engine.CHECK:return
+    thread=threading.Thread(target=follow,name='fm27-engine-check-follow',daemon=True);thread.start()
+    return thread
 def unpack_oi(value):
     return {'press':value&7,'mark':(value>>3)&7,'tackle':(value>>8)&7,'foot':(value>>11)&7,'personal':bool(value&0x80000)}
 def pack_oi(row):
@@ -528,10 +542,10 @@ def released(job):
 def waiting_stage(job):
     """Say that a newly added experiment waits, if others play."""
     if POOL.busy():job['stage']=desktop_queue.WAITING
-def cancel_waiting(job):
-    """Cancel an experiment that has not begun; nothing else would ever read its cancel flag in time."""
+def cancel_waiting(job,status='cancelled'):
+    """Cancel or pause an experiment that has not begun; nothing else would ever read its cancel flag in time."""
     if job['status']!='queued' or job.get('_picked'):return False
-    job.update(status='cancelled',preparing=False,stage=None,finished=time.time());as_before_more(job);persist(job);POOL.take_out(job)
+    job.update(status=status,preparing=False,stage=None,finished=time.time());as_before_more(job);persist(job);POOL.take_out(job)
     return True
 def save_plan(job,settings):
     """The saved record of the plan changes with it, so that a resume accepts the added part."""
@@ -539,6 +553,8 @@ def save_plan(job,settings):
     record=job['_dir']/'provenance.json'
     provenance=json.loads(record.read_text(encoding='utf8'));provenance['tactical_screen']=copy.deepcopy(settings)
     write_text_atomic(record,[json.dumps(provenance,ensure_ascii=False)])
+# What a run changes before its first match.
+BEFORE_MORE=('finished','elapsed_seconds','tactical_report','open_total','projected','matches_per_minute','stage','runtime_mode')
 def as_before_more(job):
     """Matches were added to a finished experiment and cancelled before the first one: it is finished, as it was."""
     if job['status']!='cancelled' or 'more_added' not in job:return
@@ -546,7 +562,9 @@ def as_before_more(job):
     if not settings['more']:del settings['more']
     try:save_plan(job,settings)
     except OSError:return
-    job.update(tactical_screen=settings,status='complete',total=job['completed'],eta_seconds=0,finished=job.pop('more_added'))
+    for key in BEFORE_MORE:job.pop(key,None)
+    job.update(job.pop('more_added'),tactical_screen=settings,status='complete',total=job['completed'],eta_seconds=0)
+    return True
 def stopped_status(job):
     """A pause stops a run as a cancel does; job['_cancel'] says which, and a cancel replaces a pause."""
     return 'paused'if job.get('_cancel')=='pause'else'cancelled'
@@ -838,7 +856,7 @@ def write_native_fmf(directory,scenario,side,title):
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
-        try:result=subprocess.run([str(native_host()),'--scenario-file',str(config),'--output',str(log)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+        try:result=subprocess.run([str(native_host()),'--scenario-file',str(config),'--output',str(log)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版战术写入超时，未生成导出文件')
     if result.returncode or not plan.is_file():
         desktop_engine.require_activation(result.returncode,log)
@@ -862,7 +880,7 @@ def read_native_fmf(directory,**options):
         desktop_engine.require_available(ENGINE_COMPATIBILITY)
         env['FM27_GAME_ROOT']=os.environ.get('FM27_GAME_ROOT','')
         env['FM27_EXPECTED_DLL_SHA256']=os.environ['FM27_EXPECTED_DLL_SHA256']
-        try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+        try:result=subprocess.run([str(native_host()),'--output',str(output)],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:raise ValueError('原版 FMF 解析超时，文件未导入')
     return result,output
 
@@ -1141,7 +1159,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if len(slots)!=len(set(slots)):raise ValueError('首发位置重复')
     discovery_count=integer(data.get('exploration_count',16),4,100,'探索场数')
     if not 2<=len(seeds)-discovery_count<=200:raise ValueError('验证批次需要2–200个独立种子')
-    candidate_threshold=float(data.get('candidate_threshold',.02));strong_threshold=float(data.get('strong_threshold',.05))
+    candidate_threshold=float(data.get('candidate_threshold',.01));strong_threshold=float(data.get('strong_threshold',.03))
     if not math.isfinite(candidate_threshold)or not 0<=candidate_threshold<=1:raise ValueError('候选收益线须为0–1之间的数值')
     if not math.isfinite(strong_threshold)or not candidate_threshold<=strong_threshold<=1:raise ValueError('强候选收益线须不低于候选收益线且不超过1')
     candidate_limit=integer(data.get('candidate_limit',5),1,15,'候选属性数')
@@ -1177,7 +1195,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if not cases:raise ValueError('所选位置的测试属性均已达到20，请降低分析范围或选择其他球员')
     included_slots={case['slot'] for case in cases}
     slots=[slot for slot in slots if slot in included_slots]
-    details={'schema':2,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
+    details={'schema':2,'measure':sampling_plan.MEASURE,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
         'exploration_seeds':seeds[:discovery_count],'validation_seeds':seeds[discovery_count:],
         'attribute_scope':'broad'if broad else'roles',**lab_details(data,opponents),'home_away':home_away,
         'opponent_weighting':'equal','attribute_count':len({(case['slot'],case['attribute'])for case in cases}),
@@ -1325,7 +1343,7 @@ def tactical_screen_plan(data, scenario):
     validation = (finalists + 1) * contexts * confirmation
     if exploration + validation > MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
-    details = dict(kind=kind, side=side, home_away=home_away, validate_all=validate_all,
+    details = dict(kind=kind, side=side, home_away=home_away, measure=sampling_plan.MEASURE, validate_all=validate_all,
                    discovery_count=discovery, validation_count=confirmation, left_out=left_out)
     estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
                     contexts=contexts, left_out=left_out, place_roles=guesses)
@@ -1398,7 +1416,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     """Size a pooled screen and an early-stopping retest for the chosen target."""
     target = data.get('target')
     if type(target) not in (int, float) or target not in sampling_plan.TARGETS:
-        raise ValueError('目标净 xG 差异无效')
+        raise ValueError('目标估计积分差无效')
     confidence = data.get('confidence', sampling_plan.CONFIDENCE)
     if type(confidence) is not float or confidence not in sampling_plan.CONFIDENCES:
         raise ValueError('可信度无效')
@@ -1406,7 +1424,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     if direction not in ('improve', 'all') or interactions not in ('flag', 'size'):
         raise ValueError('抽样方案选项无效')
     options, forbidden = tactical_analysis.automatic_options(sys.modules[__name__], scenario, side, changes)
-    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, target=target,
+    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, measure=sampling_plan.MEASURE, target=target,
                    confidence=confidence, direction=direction, interactions=interactions, sd=sampling_plan.SD, options=options,
                    forbidden=forbidden, contexts=[None] * contexts)
     plan = sampling_plan.make_plan(details)
@@ -1871,7 +1889,7 @@ def complete_table(job):
 
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
-    job.pop('_table_current',None);job.pop('more_added',None)
+    job.pop('_table_current',None)
     began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
@@ -1964,6 +1982,7 @@ def execute(job,scenarios,seeds):
             nonlocal stale
             log_sha256=None if run.get('failed') else hashlib.sha256(match_files.read(job['_dir'],run['log'])).hexdigest()
             with LOCK:
+                job.pop('more_added',None)
                 if pool_variants:
                     entry_index=job['_pool_draws'][str(run['seed'])];entry=job['tactic_pool']['entries'][entry_index]
                     run['tactic_pool_entry']={'index':entry_index,'name':entry['name'],'weight':entry['weight'],'probability':entry['probability']}
@@ -2073,10 +2092,11 @@ def execute(job,scenarios,seeds):
             job.pop('_runner',None);job['finished']=time.time();job['current']=None;job['active']=[];job['elapsed_seconds']=round(previous+time.perf_counter()-began,3)
             job.pop('_pool_variants',None);job.pop('_pool_draws',None);job.pop('_planned',None)
             if job['status']=='complete':job['eta_seconds']=0
+            unplayed=as_before_more(job)
             saved=False
             try:persist(job);saved=True
             finally:job.pop('_run_json',None);PACKING.end(job,saved)
-        desktop_series.settled(sys.modules[__name__],job)
+        if not unplayed:desktop_series.settled(sys.modules[__name__],job)
 
 def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
@@ -2601,7 +2621,6 @@ class TacticsApi:
                 with IMPORT_LOCK,LOCK:return self.send(remove_leftovers())
             if path=='/api/tactic-list':return self.send(save_tactic_list(data))
             if path=='/api/engine/select':
-                global ENGINE_COMPATIBILITY,ENGINE_DLL_SHA256
                 selected=data.get('path')
                 if not isinstance(selected,str) or not selected.strip():raise ValueError('请填写游戏安装目录')
                 selected=str(Path(selected.strip()).resolve())
@@ -2610,9 +2629,7 @@ class TacticsApi:
                     if SAVE_LIBRARY.active:raise ValueError('存档／历史输入解析中不能更换引擎')
                     try:POOL.require_idle('更换游戏目录')
                     except ValueError as error:return self.send({'error':str(error)},409)
-                    ENGINE_COMPATIBILITY=desktop_engine.initialize(ROOT, selected)
-                    ENGINE_DLL_SHA256=ENGINE_COMPATIBILITY['actual_dll_sha256']
-                    apply_engine_policy(ENGINE_COMPATIBILITY)
+                    use_engine(desktop_engine.initialize(ROOT, selected));follow_engine_check()
                     (RUNS.parent/'game-root.txt').write_text(selected,encoding='utf-8-sig')
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
@@ -2847,7 +2864,7 @@ class TacticsApi:
                         else:best_mode.more(sys.modules[__name__],job,data['kind'])
                         save_plan(job,job['tactical_screen'])
                         job['total']=job['completed']+1  # corrected from the plan as soon as the run starts
-                        job['_more_added']=True;job['more_added']=job.get('finished');job.pop('workers_changed',None)
+                        job['_more_added']=True;job['more_added']={key:job[key] for key in BEFORE_MORE if key in job};job.pop('workers_changed',None)
                         resume_job(job,workers)
                     except Exception:
                         job.pop('_more_added',None);job.pop('more_added',None)
@@ -3046,4 +3063,5 @@ def main():
                 job['_cancel']=job.get('_cancel')or(True if resume_refusal(job)else 'pause')
                 if job.get('_runner'):job['_runner'].cancel()
         server.server_close()
+follow_engine_check()
 if __name__=='__main__':main()

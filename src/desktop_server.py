@@ -30,7 +30,7 @@ def epic_installations(manifests):
 
 
 def discover_game(native):
-    from desktop_engine import adapter_for, reference_matches, sha
+    from desktop_engine import adapter_for, reference_matches, remembered_sha
 
     relative = Path('steamapps/common/Football Manager 27')
     candidates = []
@@ -54,7 +54,7 @@ def discover_game(native):
             continue
         first = first or str(path)
         try:
-            fingerprint = sha(plugin)
+            fingerprint = remembered_sha(plugin)
             _, adapter = adapter_for(native, fingerprint)
             if reference_matches(adapter, fingerprint):
                 return str(path)
