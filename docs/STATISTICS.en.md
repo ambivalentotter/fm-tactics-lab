@@ -134,15 +134,25 @@ The code can also rate 2 to 20 whole tactics; the interface does not offer this.
 
 ### 2. Proof
 
-A fifth of the matches, at least about 384, or about 960 after a rating, is kept for the proof. They are played after the search, on new seeds, half with the tactic found and half with the user's own.
+The tactic found plays the user's own on new seeds, half the matches each, after the search. The proof judges by the **estimated points gap**: points per match, estimated from goals, xG, shots and shots on target, and with many matches from the points themselves. Its range covers the luck of the matches and what the estimate itself misses. The xG difference and the points really won by both stand beside it.
 
-There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the proof may end after any look, for any reason.
+A fifth of the matches is kept for the proof, at least 800, or 400 where the search needs the rest (about 960 after a rating). There are up to four looks, after each quarter. The estimate is checked from 100 matches per tactic on, so an earlier look is left out. Each look has its own small chance of a false result: after a share `t` of what the whole proof tells, `t²` of the 2.5% on each side is used (error spending [3, 6]). With 95% confidence the ranges of all looks contain the true gap, so the proof may end after any look, for any reason.
 
-The proof ends by itself at the first look whose range leaves 0, on either side. At half and at three quarters of the matches it also ends if the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. Simulated from recorded matches with a proof of 960 matches, this plays 72, 85 and 53% of them on average at a true gain of 0, 0.20 and 0.45 xG, and calls the new tactic better about as often as the whole proof: in 2.6, 63 and 100% of cases, against 2.2, 62 and 100%. For a slightly worse tactic, "proven worse" is rare, because most such proofs end as "not ahead" first. A slightly better tactic can end that way too: at a true gain of 0.10 about 23% of such proofs do.
+The proof ends by itself at the first look whose range leaves 0, on either side, and at a look where the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. In simulations with the usual luck and misfit:
 
-The price is a wider range after an early end, and a proven gain that is shown too high: by 0.08 xG on average at a true gain of 0.20, against 0.05 with the whole proof. The user can therefore play the rest; the range of the last look then counts, also if the answer changes. The rule is saved with the plan. Experiments without it play every match.
+| True gap, points per match | 800 matches: better / played | 1,000 matches | 2,000 matches |
+|---|---|---|---|
+| 0 | 2.3% / 437 | 2.4% / 548 | 2.4% / 1,100 |
+| 0.05 | 12% / 548 | 13% / 699 | 20% / 1,467 |
+| 0.10 | 35% / 604 | 40% / 758 | 62% / 1,456 |
+| 0.20 | 89% / 487 | 94% / 560 | 99% / 817 |
+| 0.30 | 99.7% / 319 | 99.9% / 356 | 100% / 544 |
 
-If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. With two proofs, a tactic that gains nothing is called better in about 3.3% of cases, against 2.5% with one. Playing everything on offer, the rest of ended proofs included, calls it better at some point in about 3.7%.
+An early end has a price: a wider range, and a proven gain that is shown too high, by 0.03 points on average at a true gap of 0.20 with 1,000 matches. A slightly better tactic can also end as not ahead: 18% of such proofs at a true gap of 0.10. The user can therefore play the rest; the range of the last look then counts, also if the answer changes.
+
+The page says so when the points really won speak against the estimate by more than luck explains. Both come from the same matches and share most of their luck, so only the luck and misfit of their difference count. If the estimate is right, this warning appears by chance in about 2% of proofs.
+
+If the whole proof is unclear but in favour of the new tactic, the user can add one second proof of at least 2,400 matches. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. With two proofs, a tactic that gains nothing is called better in about 3.3% of cases, against 2.3% with one. Playing everything on offer, the rest of ended proofs included, calls it better at some point in about 3.9%.
 
 ### 3. Several starting tactics
 
