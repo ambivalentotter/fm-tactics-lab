@@ -59,6 +59,8 @@ def copy_sources(stage, root=ROOT):
         if not (stage / name).is_file() or (stage / name).read_bytes() != content:
             (stage / name).parent.mkdir(parents=True, exist_ok=True)
             (stage / name).write_bytes(content)
+    # Tauri asks Cargo to watch this folder. While it is missing, every build counts as changed.
+    (stage / 'tauri/capabilities').mkdir(exist_ok=True)
 
 
 def compile_shell(target, offline):

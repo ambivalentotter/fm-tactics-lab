@@ -39,6 +39,7 @@ class ShellTests(unittest.TestCase):
         self.assertFalse((stage/'tauri/src/old.rs').exists())
         self.assertEqual((stage/'assets/app-icon.ico').read_bytes(), b'changed')
         self.assertTrue(generated.is_file())
+        self.assertEqual(list((stage/'tauri/capabilities').iterdir()), [])
 
     def test_payload_depends_on_the_contents_only_and_a_spoiled_cache_is_refused(self):
         parts = {'python/a.dll': self.write('a', b'a' * 5000), 'engine/b.exe': self.write('b', b'b' * 5000)}
