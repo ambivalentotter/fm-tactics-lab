@@ -307,14 +307,24 @@ function abReport(job){
 // team from its own side of the match, so the same line serves both teams.
 const statMean=read=>matches=>{const total=abTotal(matches,read);return Number.isFinite(total)?total/matches.length:null;};
 const statRatio=(read,base)=>matches=>{const total=abTotal(matches,base);return total?abTotal(matches,read)/total:null;};
-const statRows=[
+const statAttack=[
  ['进球',statMean(m=>m.gf)],
  ['xG',statMean(m=>m.own.xg)],
- ['零封率',statMean(m=>+(m.ga===0)),'percent'],
  ['射门次数',statMean(m=>m.own.shots)],
  ['射正',statMean(m=>m.own.shots_on_target)],
  ['射正率',statRatio(m=>m.own.shots_on_target,m=>m.own.shots),'percent'],
  ['每次射门 xG',statRatio(m=>m.own.xg,m=>m.own.shots),'small'],
+];
+const statCleanSheets=['零封率',statMean(m=>+(m.ga===0)),'percent'];
+const statDefence=[
+ ['失球',statMean(m=>m.ga)],
+ ['对手 xG',statMean(m=>m.other.xg)],
+ statCleanSheets,
+ ['被射门次数',statMean(m=>m.other.shots)],
+ ['被射正',statMean(m=>m.other.shots_on_target)],
+ ['每次被射门 xG',statRatio(m=>m.other.xg,m=>m.other.shots),'small'],
+];
+const statBall=[
  ['控球率',statMean(m=>m.own.possession),'percent'],
  ['传球次数',statMean(m=>m.own.passes)],
  ['成功传球',statMean(m=>m.own.completed_passes)],
@@ -337,18 +347,20 @@ function matchStatistics(job){
  if(!played.length)return '<p class="tiny muted ab-note">没有球队统计</p>';
  const qualities=compare?[]:(job.run_conditions?.matchups||[]).filter(({id})=>played.some(match=>match.quality===id)),chosen=qualities.length&&statQuality.get(job.id)||'';
  const matches=chosen?played.filter(match=>match.quality===chosen):played;
- const teams=[matches,matches.map(statOther)],groups=compare?['A','B']:['B'];
- const first=index=>index?'':' class="ab-first"';
+ // The two teams on the board are both of interest; otherwise the opponent is only what the tactic allows.
+ const both=!compare&&!job.tactic_pool?.enabled&&job.experiment_type!=='save_opponents';
+ const teams=both?[matches,matches.map(statOther)]:[matches],groups=compare?['A','B']:['B'];
  const row=([label,read,kind])=>`<tr><th scope="row">${label}</th>${teams.map(part=>{
   const values=groups.map(group=>{const own=part.filter(match=>match.group===group);return own.length?read(own):null;});
   const delta=compare&&values[0]!=null&&values[1]!=null?values[1]-values[0]:null;
-  return values.map((value,index)=>`<td${first(index)}>${statText(value,kind)}</td>`).join('')+(compare?`<td>${statText(delta,kind,true)}</td>`:'');
+  return values.map(value=>`<td>${statText(value,kind)}</td>`).join('')+(compare?`<td>${statText(delta,kind,true)}</td>`:'');
  }).join('')}</tr>`;
- const names=['己方','对手'],labels='<th class="ab-first">A</th><th>B</th><th>B − A</th>';
- const head=compare?`<tr><th rowspan="2">场均</th>${names.map(name=>`<th colspan="3" class="ab-first">${name}</th>`).join('')}</tr><tr>${labels}${labels}</tr>`
-  :`<tr><th>场均</th>${names.map(name=>`<th class="ab-first">${name}</th>`).join('')}</tr>`;
+ const columns=compare?['A','B','B − A']:both?['己方','对手']:['己方'];
+ const head=`<tr><th>场均</th>${columns.map(name=>`<th>${name}</th>`).join('')}</tr>`;
+ const rows=both?[...statAttack,statCleanSheets,...statBall].map(row).join(''):[['进攻端',statAttack],['防守端',statDefence],['球权',statBall]]
+  .map(([title,part])=>`<tr class="stat-group"><th scope="colgroup" colspan="${columns.length+1}">${title}</th></tr>${part.map(row).join('')}`).join('');
  const choice=qualities.length>1?`<label class="stat-quality">球队实力 ${select([{id:'',label:'合计'},...qualities.map(({id})=>({id,label:labMatchupNames[id]}))],chosen,'data-stat-quality')}</label>`:'';
- return `<div class="stat-compact">${choice}<div class="table-scroll"><table class="ab-table"><thead>${head}</thead><tbody>${statRows.map(row).join('')}</tbody></table></div></div>`;
+ return `<div class="stat-compact">${choice}<div class="table-scroll"><table class="ab-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div></div>`;
 }
 const detailsShown=new Map();
 function abDetails(key,label,body){
