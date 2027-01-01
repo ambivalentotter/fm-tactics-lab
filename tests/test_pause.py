@@ -73,6 +73,27 @@ class PauseTests(PauseCase):
         self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
         self.assertTrue(100 <= job['elapsed_seconds'] < 110)
 
+    def test_other_answers_come_while_the_saved_inputs_are_checked(self):
+        job = self.begin()
+        self.stops[2] = ['/api/pause']
+        self.work()
+        original, seen = app.saved_inputs, []
+
+        def slow(*args):
+            answers = [threading.Thread(target=lambda: seen.append(self.get('/api/jobs?brief=1')[0]['status']))]
+            if not seen:  # a second click meanwhile is the one that counts
+                answers.append(threading.Thread(target=lambda: seen.append(bool(self.resume()))))
+            for answer in answers:
+                answer.start()
+                answer.join(20)
+                self.assertFalse(answer.is_alive())
+            return original(*args)
+        with patch.object(app, 'saved_inputs', slow):
+            self.assertIn('已在队列中', self.resume(400)['error'])
+        self.assertEqual((seen, len(self.submitted), job['status']), (['paused', 'paused', True], 1, 'queued'))
+        self.work()
+        self.assertEqual((job['status'], self.played), ('complete', [1, 2, 3, 4]))
+
     def test_cancel_wins_over_pause(self):
         for order in (['/api/pause', '/api/cancel'], ['/api/cancel', '/api/pause']):
             job = self.begin()

@@ -125,7 +125,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
  assert.equal(cells(html,'战术 B').length,8);assert.match(cells(html,'战术 B')[1],/^\d+\.\d <small>\d+\.\d ～ \d+\.\d<\/small>$/);
  assert.match(cells(html,'战术 B')[6],/^\+0\.\d\d <small>.* ～ .*<\/small>$/);
  assert.doesNotMatch(html,/显著|标准差|赛季|ab-delta|NaN|undefined|null/);
- assert.match(html,/A 与 B 是否有差别，由“A\/B 对比”检验/);assert.match(html,/出现个别突出的行是正常的/);
+ assert.match(html,/A 与 B 是否有差别，由上方的对比表检验/);assert.match(html,/出现个别突出的行是正常的/);
  assert.match(html,/data-fold-key="analysis columns"/);
  analysis.choose('preset:all');assert.equal(cells(c.box.innerHTML,'战术 A').length,24);
  analysis.choose('team:gf',false);assert.equal(cells(c.box.innerHTML,'战术 A').length,23);

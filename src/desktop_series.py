@@ -120,8 +120,10 @@ def resume(app, key, workers):
         app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
         if any('_runner' in job or app.POOL.entry(job) for job in jobs):
             raise ValueError('该实验正在运行或已在队列中')
-        for job in jobs:
-            app.resume_job(job, workers)
+    read = [app.read_inputs(job) for job in jobs]
+    with app.LOCK:
+        for job, inputs in zip(jobs, read):
+            app.resume_job(job, workers, inputs)
         app.POOL.release(waiting)
     if jobs or waiting:
         return (jobs + waiting)[0]

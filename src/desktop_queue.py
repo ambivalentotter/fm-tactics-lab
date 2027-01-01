@@ -297,10 +297,9 @@ class ExperimentQueue:
         app = self.app
         app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
         app.load_runs(job)
-        draft = dict(job)  # the page may be reading the experiment meanwhile
-        inputs = app.saved_inputs(draft)
+        inputs, added = app.read_inputs(job, waited=True)
         with app.LOCK:
-            job.update({key: value for key, value in draft.items() if key not in job})
+            job.update(added)
         return (app.resume_checked, job, *inputs)
 
     def attach(self, job, runner):

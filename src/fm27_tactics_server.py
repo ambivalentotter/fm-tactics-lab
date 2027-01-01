@@ -2129,9 +2129,21 @@ def saved_inputs(job,waited=True):
     return scenarios,provenance['seeds'],planned
 
 
-def resume_job(job,workers):
+def read_inputs(job,waited=False):
+    """saved_inputs without LOCK: a large experiment takes seconds, and every other answer would wait for it.
+    Returns them with what they add to the job, to be given to it under LOCK."""
+    before=dict(job);draft=dict(before)  # the page may be reading the experiment meanwhile
+    inputs=saved_inputs(draft,waited)
+    return inputs,{key:value for key,value in draft.items()if key not in before or before[key]is not value}
+
+
+def resume_job(job,workers,read=None):
+    """Needs LOCK. ``read``: what read_inputs returned for it just before."""
+    if read and JOBS.get(job['id'])is not job:raise ValueError('任务不存在')
     if job.get('status')in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
-    scenarios,seeds,planned=saved_inputs(job,False)
+    if read:
+        (scenarios,seeds,planned),added=read;job.update(added)
+    else:scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
     job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
     persist(job);POOL.submit(resume_checked,job,scenarios,seeds,planned)
@@ -2780,12 +2792,15 @@ class TacticsApi:
                 return self.send({'id':job['id']},202)
             if path=='/api/resume':
                 workers=experiment_workers(data)
-                load_runs(JOBS.get(data['id']))
+                job=JOBS.get(data['id'])
+                if not job:raise ValueError('任务不存在')
+                load_runs(job)
                 with LOCK:
                     desktop_engine.require_available(ENGINE_COMPATIBILITY)
-                    job=JOBS.get(data['id'])
-                    if not job:raise ValueError('任务不存在')
-                    resume_job(job,workers)
+                    if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+                read=read_inputs(job)
+                with LOCK:
+                    resume_job(job,workers,read)
                     if POOL.entry(job):POOL.move(job,0)
                 return self.send({'id':job['id']},202)
             if path=='/api/queue/move':
