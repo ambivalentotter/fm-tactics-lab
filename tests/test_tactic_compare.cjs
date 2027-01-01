@@ -76,5 +76,22 @@ const wide=c.tacticRange({value:-.1,variance:.01,freedom:50,critical:3},'value')
 assert.ok(c.tacticRange({value:-.1,variance:.01,freedom:50},'value')[1]<.11);
 const limits=job();limits.tactical_report.critical=[3,null,3];
 assert.equal(c.compareDifference(limits.tactical_report,0,1).critical,3);assert.ok(!c.compareDifference(limits.tactical_report,0,2).critical);
+// Estimated points rank, name the leader and the unit, whatever the net xG says; the xG difference stays in its column.
+{
+ const points=job();Object.assign(points.tactical_report,{leader:2,behind:[1]});points.id='points';
+ points.tactical_report.tactics.forEach(row=>{row.figures[0]=120;row.estimate=[-.05,-.12,0][points.tactical_report.tactics.indexOf(row)];});
+ const shown=c.tacticalReport(points);
+ assert.equal(order(shown),'Block,Wing,Press');assert.match(text(shown),/Block 估计积分最高。 未明显落后（1 套）： Wing/);assert.match(shown,/估计积分，与对照之差/);assert.doesNotMatch(shown,/100 场。/);
+ assert.ok(Math.abs(plain(c.compareModel(points)).rows[2].difference.value+.12)<1e-9);assert.match(shown,/\+0\.30/);
+ points.tactical_screen.contexts.forEach(row=>{row.reverse=0;});assert.match(c.tacticalReport(points),/主场估计积分，与对照之差/);
+ assert.match(c.tacticalReport(done),/净 xG，与对照之差/);assert.match(c.tacticalReport(done),/估计积分需要每套至少 100 场。/);
+ // A run of an older version that dropped tactics is shown, and cannot go on.
+ const older=job();older.id='older';older.tactical_screen.drop=true;assert.doesNotMatch(c.tacticalReport(older),/data-compare-more/);
+ older.tactical_screen.plan.looks=[5];assert.match(c.tacticalReport(older),/data-compare-more/);
+}
+// The range before a run: net xG below 100 matches, then estimated points, read off between two sizes of the server's list.
+c.catalog={points_range:{even:[[100,.2],[200,.14],[400,.1]],underdog:[[100,.1],[200,.07],[400,.05]]}};c.qualities=[];
+assert.deepEqual([50,100,200,400].map(matches=>c.usualRange(matches)),['0.53','0.20','0.14','0.10']);assert.equal(c.usualRange(141),'0.17');
+c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
 console.log('Tactic comparison verified');
 })().catch(error=>{console.error(error);process.exit(1);});

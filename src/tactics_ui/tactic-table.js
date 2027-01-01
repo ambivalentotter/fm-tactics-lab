@@ -8,7 +8,7 @@
 //   key: 'combined',          a word without spaces; several tables can be on one page
 //   counts: [[key, title]],   count columns of the caller, shown first, e.g. [['matches','场数']]
 //   rows: [row],
-//   compared: false,          whether the difference columns are shown
+//   compared: '',             heading of the difference columns, which names what they compare; without it there are none
 //   shared: true,             false leaves out the column of shared situations
 //   sort: null, open: new Set()   owned by the caller, changed by tacticTableBind
 // }
@@ -21,7 +21,7 @@
 //   notes: [html],            small lines under the name; the caller escapes them
 //   [count key]: number,
 //   figures: {xg, xga, net, variance, freedom, gf, ga, points} or null,
-//   difference: {value, variance, freedom, shared} or null,   net xG minus the reference's
+//   difference: {value, variance, freedom, shared} or null,   the row's value minus the reference's
 //   unfolds: false,
 //   lines: [{title: '球队实力', items: [{label: html, figures, difference, [count key]}]}] or null
 // }
@@ -29,7 +29,7 @@
 // ``critical`` has a range that many standard errors wide, for a reference that was chosen by its result.
 // A row with unfolds and no lines yet is asked for through tacticTableBind's changed(focus, id).
 
-const tacticFigureColumns=[['xg','xG'],['xga','对手 xG'],['net','净 xG'],['range','95% 区间'],['gf','进球'],['ga','失球'],['points','积分']];
+const tacticFigureColumns=[['xg','xG'],['xga','对手 xG'],['net','净 xG'],['range','95% 区间'],['gf','进球'],['ga','失球'],['points','实得积分']];
 function tacticRange(item,value){
  if(item?.variance==null)return null;
  if(!item.critical)return abRange(item[value],Math.sqrt(item.variance),item.freedom);
@@ -74,7 +74,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta','与对照之差',true)+'<th>差值 95% 区间</th>'+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+'<th>差值 95% 区间</th>'+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;
@@ -99,8 +99,8 @@ function tacticTableBind(model,changed){
 // The rows in the order shown, for a spreadsheet.
 function tacticTableCsv(model){
  const quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
- const header=['战术','版本',...model.counts.map(column=>column[1]),'xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','积分',
-  ...(model.compared?['与对照之差','差值下限','差值上限',...(model.shared===false?[]:['共同情境'])]:[])].map(text=>FM27I18n.translate(text));
+ const header=['战术','版本',...model.counts.map(column=>column[1]),'xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','实得积分',
+  ...(model.compared?[model.compared,'差值下限','差值上限',...(model.shared===false?[]:['共同情境'])]:[])].map(text=>FM27I18n.translate(text));
  const rows=tacticTableSorted(model).map(row=>{
   const figures=row.figures||{},range=tacticRange(row.figures,'net'),delta=tacticRange(row.difference,'value');
   return [row.name,row.variant||'',...model.counts.map(([key])=>row[key]),figures.xg,figures.xga,figures.net,range?.[0],range?.[1],

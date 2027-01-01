@@ -10,7 +10,7 @@ const detailedAnalysis=(()=>{
  // [id, label, format, matches it needs, value]
  const TEAM=[
   ['n','场数','count','all',matches=>matches.length],
-  ['points','38 场积分','points','all',matches=>matches.length?SEASON*abLevel(matches,abPoints):null],
+  ['points','38 场实得积分','points','all',matches=>matches.length?SEASON*abLevel(matches,abPoints):null],
   ['win','胜率','percent','all',mean(m=>+(m.gf>m.ga))],
   ['draw','平局比例','percent','all',mean(m=>+(m.gf===m.ga))],
   ['loss','失利比例','percent','all',mean(m=>+(m.gf<m.ga))],

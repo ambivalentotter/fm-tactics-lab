@@ -363,6 +363,32 @@ class RunTests(unittest.TestCase):
             self.assertEqual(job['_pool_draws'], draws)
             self.assertEqual(job['_pool_variants'], expanded)
 
+    def test_two_tactics_get_an_estimated_points_gap(self):
+        job = self.run_job(reference=scenario('Other', 2), home_away=True, event_details=False)
+        team = lambda xg: {'xg': xg, 'possession': .5, 'shots': 9, 'shots_on_target': 4, 'completed_passes': 5, 'passes': 10}
+        def runs(seeds):
+            # B makes more chances at both venues; goals and the other side are alike.
+            return [{'variant': f'{group}_0_{venue}', 'seed': seed, 'result': {'score': [seed % 3, seed % 2][::-1 if venue == 'A' else 1]},
+                     'statistics': {'teams': [team(1.2 + .5 * (group == 'B')), team(1 + seed % 5 / 5)][::-1 if venue == 'A' else 1]}}
+                    for seed in range(seeds) for group in 'AB' for venue in 'HA']
+        job['runs'] = runs(50)
+        app.update_metrics(job, list(self.variants.items()))
+        gap, low, high = job['points_gap']
+        self.assertTrue(0 < low < gap < high)
+        # Each venue alone has 50 matches per tactic, too few.
+        self.assertEqual(job['points_gaps'], {'': [gap, low, high], 'venue=H': None, 'venue=A': None})
+        job['runs'] = runs(100)
+        app.update_metrics(job, list(self.variants.items()))
+        self.assertEqual({name for name, value in job['points_gaps'].items() if value}, {'', 'venue=H', 'venue=A'})
+        job['runs'] = runs(49)
+        app.update_metrics(job, list(self.variants.items()))
+        self.assertIsNone(job['points_gap'])
+        # Matches of older versions without shots have none either.
+        job['runs'] = runs(50)
+        del job['runs'][7]['statistics']['teams'][0]['shots_on_target']
+        app.update_metrics(job, list(self.variants.items()))
+        self.assertIsNone(job['points_gap'])
+
     def test_results_count_the_tested_team(self):
         job = self.run_job(reference=scenario('Other', 2), home_away=True, event_details=False)
         teams = [{'xg': 1, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2

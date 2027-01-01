@@ -76,6 +76,8 @@ assert.equal(c.$('.best-verdict').text,verdict);assert.equal(c.compareCsv(c.sele
 assert.deepEqual(c.$$('[data-compare-tick]').map(box=>[box.getAttribute('data-compare-tick'),box.checked]),[['1',false],['0',true]]);
 by('venues').click();assert.deepEqual(grid().map(row=>row[0]),['在客场']);assert.equal(grid()[0][2],'0.00');
 by('matchups').click();assert.equal(grid().length,3);
+// Without estimated points for these matches the difference is named net xG; with them it is named by its venue.
+assert.match(c.$('.tactic-table').text,/净 xG，与对照之差/);
 // An opened row does not list the one venue again.
 c.$('[data-table-open="0"]').click();assert.deepEqual(ranking().map(row=>row[0]).filter(name=>/^(场地|球队实力|对手)$/.test(name)),['球队实力','对手']);
 assert.equal(requests.length,1,'the switch, the sort and the rows ask for nothing');
@@ -97,6 +99,9 @@ show(job('live',60,'running'));assert.equal(requests.length,6);
 show(job('live',90,'running'));assert.equal(requests[6].url,'/api/jobs/live/split?venue=H');
 assert.deepEqual([chosen(menu('venue')),ranking()[0][3],c.$('.compare-results').getAttribute('aria-busy')],['在主场','30','false']);
 requests[6].resolve(tables(45));await settle();assert.equal(ranking()[0][3],'45');
+const points=tables(45);points.tactics.forEach((row,index)=>{row.estimate=[0,-.25][index];});
+show(job('points',300));choose('venue','H');requests.at(-1).resolve(points);await settle();
+assert.match(c.$('.tactic-table').text,/主场估计积分，与对照之差/);assert.equal(ranking()[1][1],'-0.25');requests.pop();
 // An answer for an experiment that is no longer on the page changes nothing on it.
 show(job('live',100,'running'));show(job('two'));const before=workspace.text;requests[7].resolve(tables(50));await settle();assert.equal(workspace.text,before);
 
@@ -134,6 +139,12 @@ for(const [quality,venue] of [['','H'],['','A'],['underdog',''],['favourite','A'
 // Results against the save's opponents, which the server gives for all matches, are worked out for these.
 const metrics=c.careerOpponentMetrics(c.selectedJob)[1];
 assert.deepEqual([metrics.A.n,metrics.B.n,metrics.A.pass_completion,metrics.A.shots,metrics.A.win_rate],[4,4,.75,10,0]);
+// The filter has its own estimated points, if the server could work them out for its matches.
+const rated={...pair('rated'),points_gap:[.1,.02,.18],points_gaps:{'':[.1,.02,.18],'venue=H':[.2,.05,.35],'venue=A':null,'quality=even':[.15,-.1,.4]}};
+c.selectedJob=rated;c.render();assert.doesNotMatch(c.$('.ab-filter').text,/估计积分/);assert.match(c.$('.ab-verdict').text,/每场约 \+0\.10/);
+filter('venue','H');assert.match(c.$('.ab-filter').text,/所选比赛的估计积分，B − A： 每个主场约 \+0\.20（95% 区间 \+0\.05 ～ \+0\.35）/);assert.match(c.$('.ab-verdict').text,/每场约 \+0\.10/);
+filter('venue','A');assert.doesNotMatch(c.$('.ab-filter').text,/估计积分/);
+filter('venue','');filter('quality','even');assert.match(c.$('.ab-filter').text,/每场约 \+0\.15/);
 // Another experiment starts with everything, and one without a choice has no filter.
 c.selectedJob=pair('later');c.render();assert.equal(summary()[0][1],'48');
 const lone=pair('lone',row=>row.quality==='even'&&row.venue==='H',['even']);lone.schedule=Object.fromEntries(Object.entries(lone.schedule).filter(([,game])=>game.venue==='H'));

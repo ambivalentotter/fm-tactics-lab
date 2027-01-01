@@ -175,7 +175,7 @@ const cells=(html,row)=>[...html.split(new RegExp(`<tr><th scope="row"[^>]*>${ro
   strength:['top','middle','bottom'].map((id,i)=>({id,keys:['club-'+i],names:['Club '+i]}))}));await settle();
  partial.detailedAnalysis.choose('preset:all');
  const text=[c.resultsView(),none.box.innerHTML,partial.box.innerHTML].map(english).join('\n');
- for(const line of ['Points per 38 matches','Goals per 90 minutes','Tactic B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
+ for(const line of ['Points won per 38 matches','Goals per 90 minutes','Tactic B · Opponent strength','Strongest third','Extra time','3.8 scored','From 12 of 16 matches. In the others the goal times do not match the score.',
   'Goals and assists come from 12 of 16 matches, cards from 14 of 16. The others were not recorded or failed the check.','2 goals are left out because their time is unclear.'])assert.ok(text.includes(line),line);
  english(c.resultsView());c.selectedJob=job({status:'running'});english(c.resultsView());
  // Names are neither translated nor taken as markup.

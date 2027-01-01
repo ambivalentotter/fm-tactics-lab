@@ -13,22 +13,24 @@ Matches are the function of the settings: the numbered matches of each cell, as 
 needs most of them. A pause, a crash and a restart continue the same list. Matches of different tactics have
 different seeds, because equal seeds do not make them alike (correlation .02 to .03).
 
+Tactics are judged by the estimated points gap (desktop_points.py) once each has the matches that needs, before
+that by their net xG.
+
 With ``drop``, tactics clearly behind the best one leave after a quarter and after half of the matches. What
 they would have played goes to the others, so the number of matches stays the same.
 """
 import hashlib
 import json
+from operator import mul
 import math
 import threading
 
-import desktop_tactical_analysis as tactical_analysis
+import desktop_points as points
 
 VERSION = 1
 MOST = 48           # tactics in one comparison
 LEAST = 2           # matches per cell, so that each has a spread
-DROP_LEAST = 8      # matches per cell from which tactics can be dropped early
-SD = 1.35           # net xG of one match, for the forecast before anything is played
-SURE = .05         # the best tactic is called behind at most this often, all looks together
+SURE = .05          # chance that any tactic is called behind one that is no better, all tactics and looks together
 FIRST = .8          # the part of it for the matches first planned; more matches share the rest
 SEEDS = 1 << 32
 COLUMNS = ('matches', 'net', 'variance', 'freedom', 'xg', 'xga', 'gf', 'ga', 'points')
@@ -100,12 +102,22 @@ def seed(settings, cell, number):
 
 
 def _result(run, side):
-    """(net xG, xG, opponent's xG, goals, opponent's goals) of one match."""
+    """(net xG, xG, opponent's xG, goals, opponent's goals, the shots and shots on target of both) of one match."""
     teams, score = run['statistics']['teams'], run['result']['score']
-    own, other = float(teams[side]['xg']), float(teams[1 - side]['xg'])
-    if not math.isfinite(own - other):
+    own, other = teams[side], teams[1 - side]
+    xg, xga = float(own['xg']), float(other['xg'])
+    if not math.isfinite(xg - xga):
         raise ValueError(f'match {run["variant"]} with seed {run["seed"]} has no valid xG')
-    return own - other, own, other, score[side], score[1 - side]
+    return (xg - xga, xg, xga, score[side], score[1 - side],
+            tuple(team.get(name) for name in ('shots', 'shots_on_target') for team in (own, other)))
+
+
+def _measures(row, turned):
+    """points.measures of one match, for the other side if ``turned``."""
+    _, xg, xga, goals, conceded, (shots, against, on_target, against_on_target) = row
+    if turned:
+        return points.measures(conceded, goals, xga, xg, against, shots, against_on_target, on_target)
+    return points.measures(goals, conceded, xg, xga, shots, against, on_target, against_on_target)
 
 
 def split_runs(settings, runs):
@@ -132,8 +144,9 @@ class Cells:
     """Averages and spread of each cell, from all of its matches or from the first ``limit[cell]``."""
 
     def __init__(self, settings, found, limit=None):
-        self.layout = layout(settings)
-        self.rows = {}
+        self.layout, self.scores = layout(settings), {}
+        self.qualities = [row.get('matchup') for row in settings['contexts']]
+        self.rows, self.matches = {}, {}
         for cell, matches in found.items():
             rows = [row for number, row in matches.items() if limit is None or number < limit[cell]]
             if rows:
@@ -141,6 +154,7 @@ class Cells:
                 means = [math.fsum(row[part] for row in rows) / count for part in range(5)]
                 wins = [sum(3 if row[3] > row[4] else row[3] == row[4] for row in rows) / count,
                         sum(3 if row[4] > row[3] else row[3] == row[4] for row in rows) / count]
+                self.matches[cell] = rows
                 self.rows[cell] = (count, means, math.fsum((row[0] - means[0]) ** 2 for row in rows), wins)
         self.net = [[None] * self.layout.contexts for _ in range(self.layout.tactics)]
         for cell, credits in self.layout.played.items():
@@ -178,6 +192,57 @@ class Cells:
             into[cell] = into.get(cell, 0.) + (-scale if turned else scale) / len(contexts)
         return into
 
+    def judged(self, tactics, contexts):
+        """What these tactics are judged by: ({tactic: value}, spread(a, b) of the difference, whether it is points).
+
+        Estimated points when every tactic has enough matches in these contexts, otherwise net xG. All tactics get the
+        weights of the two with the most matches, so that the differences add up whichever two are compared.
+        """
+        sizes = [math.fsum(1 / self.rows[self.net[tactic][context][0]][0] for context in contexts) / len(contexts) ** 2 for tactic in tactics]
+        used = {self.net[tactic][context] for tactic in tactics for context in contexts}
+        if (max(sizes) * points.LEAST > 1 + 1e-9 or any(self.rows[cell][0] < 2 for cell, _ in used)
+                or any(None in row[5] for cell, _ in used for row in self.matches[cell])):
+            return ({tactic: self.value(tactic, contexts) for tactic in tactics},
+                    lambda a, b: self.spread(self.weights(b, contexts, -1., self.weights(a, contexts))), False)
+        weight = tuple(points.weights(sum(sorted(sizes)[:2])))
+        scored = self._scored(weight)
+        values = {tactic: math.fsum(scored[cell][1][turned] for cell, turned in (self.net[tactic][context] for context in contexts))
+                  / len(contexts) for tactic in tactics}
+        uneven = sum(self.qualities[context] != 'even' for context in contexts) / len(contexts)
+
+        def spread(a, b):
+            shares = {}
+            for tactic, share in ((a, 1 / len(contexts)), (b, -1 / len(contexts))):
+                for context in contexts:
+                    cell, turned = self.net[tactic][context]
+                    shares.setdefault(cell, [0., 0.])[turned] += share
+            variance = below = 0.
+            for cell, (own, other) in shares.items():
+                count, _, (x, y, both) = scored[cell]
+                part = (own * own * x + other * other * y + 2 * own * other * both) / count
+                variance += part
+                below += part * part / (count + 1)
+            return points.error(variance, below, values[a] - values[b], weight, uneven)
+        return values, spread, True
+
+    def _scored(self, weight):
+        """{cell: (matches, averages, (variances, covariance))} of the points estimate of a match from its two sides."""
+        if weight not in self.scores:
+            found = self.scores[weight] = {}
+            for cell, rows in self.matches.items():
+                if len(rows) < 2 or None in rows[0][5]:
+                    continue
+                factor = points.QUALITY.get(self.qualities[cell % self.layout.contexts], 1.)
+                a, b, c = weight[0], weight[1] * factor, weight[2] * factor
+                count, sides = len(rows), {turned for _, _, turned in self.layout.played[cell]}
+                means, offs = [0., 0.], [(), ()]    # the other side only where the match counts for both
+                for turned in sides:
+                    values = [a * x + b * y + c * z for x, y, z in (_measures(row, turned) for row in rows)]
+                    means[turned] = math.fsum(values) / count
+                    offs[turned] = [value - means[turned] for value in values]
+                found[cell] = count, means, [sum(map(mul, offs[one], offs[two])) / (count - 1) for one, two in ((0, 0), (1, 1), (0, 1))]
+        return self.scores[weight]
+
     def complete(self, tactic, contexts):
         return all(self.net[tactic][context] for context in contexts)
 
@@ -206,41 +271,62 @@ def _short(value, digits=4):
     return None if value is None else round(value, digits)
 
 
-def _chance(tactics, rounds, look):
-    """One-sided chance for one tactic against the leader at the given look.
+def _sure(rounds, look):
+    """The part of SURE for one look.
 
     Every look adds its chance, and a user can ask for more matches as often as he likes. So the planned
-    rounds share one part, and each later look takes half of what is then left. The leader is picked for
-    being highest, so its difference to one other tactic needs no more than a two-sided 95% range.
+    rounds share one part, and each later look takes half of what is then left.
     """
-    part = FIRST / rounds if look <= rounds else (1 - FIRST) / 2 ** (look - rounds)
-    return min(SURE * part / (tactics - 1), .025)
+    return SURE * (FIRST / rounds if look <= rounds else (1 - FIRST) / 2 ** (look - rounds))
 
 
-def critical(chance, freedom):
-    """The value Student's t exceeds with the given one-sided chance."""
-    low, high = 0., 2.
-    while tactical_analysis.t_test_p(high, freedom) / 2 > chance:
-        low, high = high, high * 2
-    while high - low > 1e-4:
-        middle = (low + high) / 2
-        low, high = (middle, high) if tactical_analysis.t_test_p(middle, freedom) / 2 > chance else (low, middle)
-    return high
+def _behind(judged, tactics, sure):
+    """(leader, tactics clearly behind it, {tactic: one-sided chance its difference to the leader was tested with}).
 
-
-def _behind(cells, tactics, chance):
-    """(leader, tactics clearly behind it): with the others, the best tactic is missed at most this often."""
-    everywhere = range(cells.layout.contexts)
-    values = {tactic: cells.value(tactic, everywhere) for tactic in tactics}
-    leader = max(tactics, key=values.get)
-    behind = set()
+    The clearest difference comes first. It is held to what the largest difference among so many equal tactics
+    exceeds with the chance ``sure``; once it passes, the next is held to the same with one tactic less, and the
+    first that fails ends it. So no tactic is called behind one that is no better more often than that.
+    """
+    values, spread, _ = judged
+    leader, behind, chances = max(tactics, key=values.get), set(), {}
+    found = []
     for tactic in tactics:
         if tactic != leader:
-            variance, freedom = cells.spread(cells.weights(tactic, everywhere, -1., cells.weights(leader, everywhere)))
+            variance, freedom = spread(leader, tactic)
             ahead = values[leader] - values[tactic]
-            if variance and tactical_analysis.t_test_p(ahead / math.sqrt(variance), freedom) / 2 < chance:
-                behind.add(tactic)
-    return leader, behind
+            found.append((points.t_test_p(ahead / math.sqrt(variance), freedom) / 2 if variance else 1., tactic))
+    passed = True
+    for place, (chance, tactic) in enumerate(sorted(found)):
+        if passed:
+            left = len(tactics) - place
+            limit = _strictest(sure, left)
+            passed = chance < limit
+        if passed:
+            behind.add(tactic)
+        chances[tactic] = limit
+    return leader, behind, chances
+
+
+def _strictest(sure, tactics):
+    """The one-sided chance the clearest difference among ``tactics`` is tested with."""
+    return sure / (tactics * (tactics - 1))
+
+
+def _estimates(table, judged, leader):
+    """Adds the estimated points per match of every tactic, against the leader, if they are judged by points."""
+    values, _, by_points = judged
+    for tactic, row in enumerate(table['tactics']) if by_points else ():
+        row['estimate'] = _short(values[tactic] - values[leader])
+
+
+def _differences(judged, leader, chances):
+    """What the page shows a difference from: variance and freedom of each, and how many standard errors wide the
+    range to the leader is."""
+    values, spread, _ = judged
+    tactics = range(len(values))
+    pairs = [[[_short(part, digits) for part, digits in zip(spread(a, b), (8, 1))] for b in range(a)] for a in tactics]
+    freedom = [None if tactic == leader else pairs[max(tactic, leader)][min(tactic, leader)][1] for tactic in tactics]
+    return dict(pairs=pairs, critical=[_short(points.critical(chances[tactic], value)) if value else None for tactic, value in enumerate(freedom)])
 
 
 # Plan --------------------------------------------------------------------------
@@ -252,15 +338,15 @@ def _matches(settings, each):
 def size(settings, matches):
     """Sets the plan: matches per tactic, rounded to whole cells. Returns what the form shows."""
     plan = layout(settings)
-    each = max(LEAST, round(matches / plan.contexts))
-    settings['plan'] = dict(each=each, rounds=3 if settings['drop'] else 1)
+    first = max(LEAST, math.ceil(points.LEAST / plan.contexts))    # from here on estimated points judge, and dropping starts
+    each = max(LEAST, round(matches / plan.contexts), first if matches >= points.LEAST else 0)
+    settings['plan'] = dict(each=each, rounds=1)
+    if settings['drop']:
+        looks = sorted({look for look in (max(first, each // 4), each // 2) if first <= look <= each // 2})
+        settings['plan'].update(rounds=len(looks) + 1, looks=looks)
     total = _matches(settings, [each] * plan.tactics)
-    # Two tactics that play the same opponents. Shared matches between the two count double in their difference, but
-    # a tactic's matches against itself add nothing to it, which comes to the same.
-    variance = 2 * SD * SD / (each * plan.contexts)
     settings['plan']['total'] = total
-    return dict(each=each, matches=each * plan.contexts, total=total, range=1.96 * math.sqrt(variance),
-                can_drop=each >= DROP_LEAST, least=LEAST * plan.contexts, drop_least=DROP_LEAST * plan.contexts)
+    return dict(each=each, matches=each * plan.contexts, total=total, can_drop=each >= 2 * first, least=LEAST * plan.contexts, drop_least=2 * first * plan.contexts)
 
 
 def _rounds(settings, found):
@@ -276,19 +362,21 @@ def _rounds(settings, found):
         return [out[tactic][1] if tactic in out else left for tactic in range(count)]
 
     if settings['drop']:
-        for number, share in ((1, 4), (2, 2)):
-            each = needed(plan['each'] // share)
+        # Plans of older versions do not name their looks.
+        looks = plan.get('looks', [plan['each'] // 4, plan['each'] // 2])
+        for number, look in enumerate(looks, 1):
+            each = needed(look)
             if not full(each):
                 waiting = True
                 break
-            _, behind = _behind(Cells(settings, found, layout(settings).targets(each)),
-                                [tactic for tactic in range(count) if tactic not in out], _chance(count, plan['rounds'], number))
+            cells, still = Cells(settings, found, layout(settings).targets(each)), [tactic for tactic in range(count) if tactic not in out]
+            _, behind, _ = _behind(cells.judged(still, range(len(settings['contexts']))), still, _sure(plan['rounds'], number))
             out.update({tactic: (number, each[tactic]) for tactic in behind})
             if len(out) == count - 1:
                 break
         else:
             # The most each remaining tactic can play within the same total.
-            number, low, high = 3, plan['each'] // 2, plan['total']
+            number, low, high = plan['rounds'], plan['each'] // 2, plan['total']
             while low < high:
                 middle = (low + high + 1) // 2
                 low, high = (middle, high) if _matches(settings, needed(middle)) <= plan['total'] else (low, middle - 1)
@@ -325,23 +413,16 @@ def evaluate(settings, runs):
         # A tactic that left early was behind then, and stays so unless it was given more matches.
         again = {tactic for part in settings.get('more', []) for tactic in part['tactics']}
         left = {tactic for tactic in tactics if state['dropped'][tactic] and tactic not in again}
-        chance = _chance(plan.tactics, settings['plan']['rounds'], state['round'])
-        leader, behind = _behind(cells, [tactic for tactic in tactics if tactic not in left], chance)
-        table.update(leader=leader, behind=sorted(behind | left))
-        # The ranges of the differences to the leader use the same limit as the verdict, so the two agree.
-        table.update(_differences(cells, everywhere, leader, chance))
+        sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere)
+        leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure)
+        # The ranges of the differences to the leader use the limits of the verdict, so the two agree. A tactic
+        # that left early is not tested again; its range gets the strictest limit.
+        strictest = _strictest(sure, plan.tactics)
+        _estimates(table, judged, leader)
+        table.update(leader=leader, behind=sorted(behind | left),
+                     **_differences(judged, leader, {tactic: chances.get(tactic, strictest) for tactic in tactics}))
     table['groups'] = _groups(settings, cells, everywhere)
     return table
-
-
-def _differences(cells, contexts, leader, chance):
-    """Variance and freedom of each difference; shared matches make them differ from the plain sum."""
-    tactics = range(cells.layout.tactics)
-    pairs = [[[_short(part, digits) for part, digits in zip(
-        cells.spread(cells.weights(b, contexts, -1., cells.weights(a, contexts))), (8, 1))]
-        for b in range(a)] for a in tactics]
-    freedom = [None if tactic == leader else pairs[max(tactic, leader)][min(tactic, leader)][1] for tactic in tactics]
-    return dict(pairs=pairs, critical=[_short(critical(chance, value)) if value else None for value in freedom])
 
 
 def _groups(settings, cells, contexts):
@@ -352,7 +433,8 @@ def _groups(settings, cells, contexts):
 def split(settings, runs, table, quality=None, venue=None):
     """What ``table`` shows, from its matches at one team quality and venue ('H' or 'A') only; None is all of them.
 
-    The leader and the limit of the ranges to it stay those of all matches. ``runs`` gives the matches; it is only
+    The leader stays that of all matches; the ranges to it have the strictest limit of its verdict. Points are
+    estimated from these matches alone, and only if there are enough of them. ``runs`` gives the matches; it is only
     called when the figures of the table are not at hand, as after a restart.
     """
     shown = [index for index, row in enumerate(settings['contexts'])
@@ -368,7 +450,9 @@ def split(settings, runs, table, quality=None, venue=None):
     part = dict(matches=table['matches'], columns=list(COLUMNS), leader=leader,
                 tactics=[dict(figures=cells.figures(tactic, shown)) for tactic in tactics])
     if leader is not None:
-        part.update(_differences(cells, shown, leader, _chance(plan.tactics, settings['plan']['rounds'], table['round'])))
+        judged = cells.judged(tactics, shown)
+        _estimates(part, judged, leader)
+        part.update(_differences(judged, leader, [_strictest(_sure(settings['plan']['rounds'], table['round']), plan.tactics)] * plan.tactics))
     part['groups'] = _groups(settings, cells, set(shown))
     return part
 
@@ -388,7 +472,7 @@ def groups(settings):
 
 def add(settings, table, tactics, matches):
     """More matches for some tactics of a finished comparison. Returns how many will be played."""
-    if table['stage'] != 'done':
+    if table['stage'] != 'done' or settings['drop'] and 'looks' not in settings['plan']:    # older versions dropped by other rules
         raise ValueError('此实验不能追加比赛')
     if (not isinstance(tactics, list) or not tactics or len(set(tactics)) != len(tactics)
             or any(type(tactic) is not int or not 0 <= tactic < len(settings['tactics']) for tactic in tactics)
