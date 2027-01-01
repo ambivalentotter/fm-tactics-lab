@@ -324,6 +324,8 @@ window.FM27EnglishMessages = {
  "预计剩余 {} 秒": "About {} s left",
  "预计剩余 估算中": "Estimating time left",
  "{} 场/分钟": "{} matches/min",
+ "{} 场/分钟 · 预计剩余 {} 分钟": "{} matches/min · about {} min left",
+ "{} 场/分钟 · 预计剩余 {} 小时 {} 分钟": "{} matches/min · about {} h {} min left",
  "单战术模拟，仅运行本次战术": "Runs the current tactic only",
  "{}/{} 种子": "{}/{} seeds",
  "该球队不属于当前执教联赛或为玩家球队": "This team is not in the league you manage in, or is your own team",

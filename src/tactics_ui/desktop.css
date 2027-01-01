@@ -86,6 +86,8 @@ footer.runbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align
 .run-actions .button[hidden] { display: none; }
 #run-options-toggle { margin-inline-end: 14px; }
 .runbar .run-description { min-inline-size: 0; }
+.runbar .run-speed { margin-inline-start: 10px; font-size: 12px; color: #c9c2d8; font-variant-numeric: tabular-nums; }
+.runbar .run-speed:empty { display: none; }
 .runbar #run-detail { max-inline-size: 60ch; }
 .runbar[data-state="paused"] #run-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-options-folded .run-groups { display: flex; flex-wrap: wrap; gap: 8px 18px; }

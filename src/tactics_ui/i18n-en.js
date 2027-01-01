@@ -1102,6 +1102,7 @@ window.FM27English = {
  "凶狠": "Hard",
  "分别设置双方的三项分数": "Set the three scores separately for each team",
  "分钟": "minutes",
+ "小时": "hours",
  "切尔西": "Chelsea",
  "删除": "Delete",
  "删除实验": "Delete experiment",

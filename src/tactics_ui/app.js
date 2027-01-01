@@ -281,6 +281,12 @@ async function openJob(id){
 }
 // The bottom bar shows the experiment being played or, when none is, the one paused last.
 let barJob=null,pausing=null;
+// Average speed since this run began, as on the results page. Empty until the first match is finished.
+function runSpeed(j){
+ const speed=Math.round(j.matches_per_minute||0),minutes=Math.ceil((j.eta_seconds||0)/60),hours=Math.floor(minutes/60);
+ if(!speed)return '';
+ return `${speed.toLocaleString('en-US')} 场/分钟`+(j.eta_seconds==null?'':hours?` · 预计剩余 ${hours} 小时 ${minutes%60} 分钟`:` · 预计剩余 ${minutes} 分钟`);
+}
 function showRunbar(job){
  const busy=['queued','running'].includes(job?.status),pause=$('#pause');
  const j=barJob=busy||job?.status==='paused'?job:history.filter(h=>h.status==='paused').sort((a,b)=>b.finished-a.finished)[0]||job,paused=j?.status==='paused';
@@ -290,6 +296,7 @@ function showRunbar(job){
  pause.hidden=!paused&&!(busy&&(j.pausable||j.status==='queued'));pause.style.visibility=busy&&!j.pausable?'hidden':'';
  pause.disabled=pausing===j?.id&&busy;pause.textContent=paused?'继续':'暂停';
  $('#run-label').textContent=!j?'就绪':busy?(j.preparing?'正在准备对手':`正在模拟 ${jobProgress(j)}`):paused?`已暂停 ${jobProgress(j)}`:j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消';
+ $('#run-speed').textContent=busy&&!j.preparing?runSpeed(j):'';
  $('#run-detail').textContent=!j?'配置开赛前将经过原生回读校验':paused?FM27I18n.label(j.name)||j.id:j.stage||(j.current?`${variantLabel(j.current.variant,j)} · 种子 ${j.current.seed}`:'配置与日志已保存在本机');
  $('#run-progress').style.width=((j?.projected??j?.total)?100*j.completed/(j.projected??j.total):0)+'%';
 }
