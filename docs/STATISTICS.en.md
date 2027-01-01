@@ -103,7 +103,7 @@ Six settings with two options each, two contexts, a target of 0.2 xG, improvemen
 
 The search looks for a better tactic among all allowed changes of role, position, player instruction, team instruction and mentality. Each match plays a tactic with many changes. A regression shares what it learns: the same role or instruction has one effect wherever it is played, plus a part of its own for each option. Later rounds play what looks best so far. The tactic recommended has the best cautious estimate, that is the predicted gain minus 0.5 standard errors (1 when more than roles is searched).
 
-The search makes no claim. Its predicted gain is shown reduced to 60%, because the best of many candidates looks better than it is.
+The search makes no claim, and its own figures are not shown: the best of many candidates looks better than it is. Only the proof measures a gain. Without it the page says that no gain was measured.
 
 If the user starts from 2 to 20 whole tactics, they are rated instead. All meet the same opponents at the same venues in three rounds. A tactic that is clearly worse than the leader is dropped; the last round is for the best five. With 95% confidence the pick is at most the shown amount worse than the best tactic rated.
 

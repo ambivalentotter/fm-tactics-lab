@@ -1,7 +1,8 @@
 // The tactic list: order, the line, the two boxes, twins and the opponent mix. The page itself is tried in a browser.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-list.js'),'utf8');
-const logic=source.slice(0,source.indexOf('function tacticListChanged()'));
+const logic=source.slice(0,source.indexOf('function tacticListChanged()'))
+ +source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'));
 const cells=(...positions)=>positions.map(position=>({position,role:'R',duty:'1',instructions:{1:0,2:0}}));
 const shape=['GK','DL','DCL','DCR','DR','DML','DMR','AML','AMC','AMR','STC'];
 let number=0;
@@ -22,7 +23,7 @@ async function page(server={rows:null},browser={},pool=[]){
  vm.createContext(c);
  vm.runInContext(logic+`;this.names=below=>tacticRows.filter(row=>row.below===below).map(row=>row.name).join('');
   this.boxes=name=>{const row=tacticRows.find(row=>row.name===name);return (row.test?'T':'')+(row.opponent?'O':'');};
-  this.row=name=>tacticRows.find(row=>row.name===name);this.rows=()=>tacticRows;this.taking=box=>tacticsTaking(box).map(row=>row.name).join('');`,c);
+  this.row=name=>tacticRows.find(row=>row.name===name);this.rows=()=>tacticRows;this.chosen=()=>chosenTactics().map(row=>row.name).join('');this.taking=box=>tacticsTaking(box).map(row=>row.name).join('');`,c);
  await c.loadTactics();await c.storeTactics();
  return c;
 }
@@ -46,6 +47,10 @@ assert.deepEqual([c.names(false),c.names(true),c.boxes('A'),c.boxes('E')],['AEC'
 c.row('E').test=false;c.placeTactics([c.row('E')],false);assert.deepEqual([c.names(false),c.boxes('E')],['ACE','']);
 // The line is a place of its own: the end of one side is not the start of the other.
 c.placeTactics([c.row('C')],false,c.row('B'));assert.deepEqual([c.names(false),c.names(true)],['AEC','BD']);
+// Dragging over rows selects from the first to the one reached, across the line, forth and back.
+c.selectTactic(c.row('E'));c.sweepTactics(c.row('B'));assert.equal(c.chosen(),'ECB');
+c.sweepTactics(c.row('A'));assert.equal(c.chosen(),'AE');
+c.sweepTactics(c.row('D'),[c.row('A').id]);assert.equal(c.chosen(),'AECBD');
 // The same tactic again: once under one name, pointed out under two and played once.
 const same=c.row('C').tactic;
 assert.equal(c.addTactic('C',structuredClone(same)).added,false);

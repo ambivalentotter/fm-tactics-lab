@@ -135,8 +135,9 @@ assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['batch-stat
 
 // Match rows name the tactic that played at home and the one that played away; the tested one is tagged on its side.
 const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),batchSource=fs.readFileSync(path.join(ui,'batch.js'),'utf8'),labs=fs.readFileSync(path.join(ui,'tactical-analysis.js'),'utf8');
+const compare=fs.readFileSync(path.join(ui,'compare-results.js'),'utf8');
 const page=vm.createContext({esc:String,FM27I18n:{label:value=>value},isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
-vm.runInContext(app.slice(app.indexOf('// A match\'s scenario'),app.indexOf('function toolbar'))+labs.slice(labs.indexOf('function jobProgress'),labs.indexOf('function automaticReport'))
+vm.runInContext(app.slice(app.indexOf('// A match\'s scenario'),app.indexOf('function toolbar'))+compare.slice(compare.indexOf('function compareMatch('),compare.indexOf('const compareReportPrevious'))+labs.slice(labs.indexOf('function jobProgress'),labs.indexOf('function automaticReport'))
 +app.slice(app.indexOf('const unknownDuty='),app.indexOf('function fallbackRole('))
  +batchSource.slice(0,batchSource.indexOf('bind=function(){'))+';globalThis.show=job=>{selectedJob=job;return resultsView();}',page);
 const text=html=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
@@ -148,6 +149,8 @@ assert.deepEqual(Array.from(page.matchTactics(job,'B_0_H',entry),text),['New 被
 assert.deepEqual(Array.from(page.matchTactics(job,'B_0_A',entry),text),['Press','New 被测']);
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_A',entry),text),['Press','Old 被测']);
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','对手战术组合']);
+const compared={tactical_screen:{compare:1,tactics:[{name:'One'},{name:'Two'}],contexts:[{reverse:0,opponent:'Rovers'},{reverse:1,opponent:'Rovers'}]}};
+assert.deepEqual(Array.from(page.matchTactics(compared,'M1-0'),text),['Two 被测','Rovers']);assert.deepEqual(Array.from(page.matchTactics(compared,'M0-1'),text),['Rovers','One 被测']);
 assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['本次 B 被测','—']);
 // Find best tactic: the tactic played against the opponent of its context, home side first.
 const bestJob={tactical_screen:{best:1,contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
@@ -173,7 +176,7 @@ assert.deepEqual(Array.from(page.matchTactics(labJob,'P00008'),text),['本次 B 
  assert.equal(page.matchTactics({...labJob,tactical_screen:{...labJob.tactical_screen,contexts:[{opponent:'当前对手',reverse:0}]}},'C001x000')[1],'当前对手');
 }
 // The status line names the match in play as the match list does, not as an A/B comparison.
-assert.match(app,/当前种子 '\+j\.current\.seed\+' \/ '\+esc\(bestMatch\(j,j\.current\.variant\)\|\|labMatch\(j,j\.current\.variant\)\?scenarioLabel\(/);
+assert.match(app,/当前种子 '\+j\.current\.seed\+' \/ '\+esc\(compareMatch\(j,j\.current\.variant\)\|\|bestMatch\(j,j\.current\.variant\)\|\|labMatch\(j,j\.current\.variant\)\?scenarioLabel\(/);
 // Other jobs are read as before, whatever their labels look like.
 assert.deepEqual(Array.from(page.matchTactics({tactical_screen:{automatic:2,contexts:[{}]}},'S0-1f'),text),['本次 B 被测','—']);
 assert.equal(page.scenarioLabel('A_0_A',job),'对照 A');

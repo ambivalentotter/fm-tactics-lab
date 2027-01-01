@@ -248,8 +248,10 @@ function bestReport(job){
  const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
  const firstLine=again?`<p class="tiny muted">第一次验证没有得出结论：测得差异 ${bestSigned(first.gain)}（95% 区间 ${bestSigned(first.low)} ～ ${bestSigned(first.high)}），各 ${bestCount(first.matches.own)} 场。只有追加的验证决定结果，两次验证不合并。</p>`:'';
  let verdict='';
+ // The search's own figures are never shown: only the proof measures a gain.
  // Nothing found: no figures, only the offer to search further.
  if(none)verdict=`<p class="best-verdict unclear">这次搜索没有找到更好的战术。这并不说明原战术已经最好。</p>
+ <p>没有进行验证比赛，因此没有测得提升的数值。</p>
  <p>已进行 ${bestCount(table.matches)} 场比赛；有 ${bestCount(Math.max(0,settings.plan.total-table.matches))} 场没有使用（计划 ${bestCount(settings.plan.total)} 场）。</p>${more?`<div class="best-actions">${more}</div>`:''}`;
  else if(again&&!second)verdict=`<p class="best-verdict unclear">${running?'追加的验证正在进行，还没有结果。':job.status==='paused'?'追加的验证已暂停，还没有结果。':'追加的验证在得出结果前停止。'}</p>${firstLine}`;
  else if(measured){
@@ -261,11 +263,8 @@ function bestReport(job){
    +`<p class="tiny muted">原战术净 xG ${bestSigned(proof.own)} · 新战术净 xG ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`
    +(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
    +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
- }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在得出结果前停止。'}</p>`;
+ }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
- // The search's own figure is rough: shown smaller than the proof's line, and never as a 95% range.
- const rough=value=>{const text=Math.abs(value).toFixed(1);return (text==='0.0'?'':value>0?'+':'-')+text;};
- const predicted=!none&&!measured&&best?`<p class="tiny muted best-search-estimate">${table.stage==='search'?'目前最佳战术。':''}搜索的估计：${bestSigned(best.gain)}（粗略范围 ${rough(best.low)} ～ ${rough(best.high)}）</p>`:'';
  // A tactic that was not proven better can still be exported, but is not put forward.
  const tried=measured&&proof.verdict!=='better'&&!running;
  // While a second proof runs, the tactic is still one that was tried, not a proven one.
@@ -278,11 +277,11 @@ function bestReport(job){
   running&&measured&&(!again||second)?`<button type="button" class="button" data-best-stop="${job.id}">停止并保留此结果</button>`:''].join('');
  const blocks=measured&&proof.blocks.length>1?`<details data-fold-key="best-blocks"><summary>各对手与场地</summary><div class="table-scroll"><table><thead><tr><th>对手</th><th>场地</th><th>原战术净 xG</th><th>新战术净 xG</th><th>差异</th><th>场数</th></tr></thead>
  <tbody>${proof.blocks.map(row=>{const context=settings.contexts[row.context];return `<tr><td>${context.opponent==='当前对手'?context.opponent:`<span translate="no">${esc(context.opponent??'')}</span>`}</td><td>${context.reverse?'客场':'主场'}</td><td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestSigned(row.gain)}</td><td>${bestCount(row.matches)}</td></tr>`;}).join('')}</tbody></table></div></details>`:'';
- const history=table.history?.length?`<details data-fold-key="best-history"><summary>搜索过程</summary><div class="table-scroll"><table><thead><tr><th>轮次</th><th>搜索场数</th><th>搜索的估计</th><th>粗略范围</th><th>改动数</th></tr></thead>
- <tbody>${table.history.map(row=>`<tr><td>${row.round}</td><td>${bestCount(row.matches)}</td><td>${bestSigned(row.gain)}</td><td>${rough(row.low)} 至 ${rough(row.high)}</td><td>${bestChanges(row).length}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+ const history=table.history?.length?`<details data-fold-key="best-history"><summary>搜索过程</summary><div class="table-scroll"><table><thead><tr><th>轮次</th><th>搜索场数</th><th>改动数</th></tr></thead>
+ <tbody>${table.history.map(row=>`<tr><td>${row.round}</td><td>${bestCount(row.matches)}</td><td>${bestChanges(row).length}</td></tr>`).join('')}</tbody></table></div></details>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
- return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${predicted}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
+ return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
  <p>${settings.more?.length?`${bestCount(settings.options.length)} 项可搜索的改动 · 含追加的比赛共 ${bestCount(Math.max(table.total??0,job.completed??0))} 场`:none?`${bestCount(settings.options.length)} 项可搜索的改动`:`${bestCount(settings.options.length)} 项可搜索的改动 · 共 ${bestCount(settings.plan.total)} 场：搜索 ${bestCount(settings.plan.search)} 场，验证 ${bestCount(settings.plan.proof)} 场`}</p>
  ${labConditionsSummary(settings)}${blocks}${history}</div></section>`;
 }

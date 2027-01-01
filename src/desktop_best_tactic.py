@@ -454,8 +454,7 @@ def report(settings, table, stopped=False):
     if table['stage'] != 'done' and not (stopped and proof and proof['look']):
         raise ValueError('the experiment has no result yet')
     result = dict(options=list(best['options']), label=_label(settings, 'T', best['options'], 0), verdict='none', gain=None,
-                  low=None, high=None, own=None, new=None, matches=None, look=0, looks=LOOKS,
-                  predicted={key: best[key] for key in ('gain', 'low', 'high')})
+                  low=None, high=None, own=None, new=None, matches=None, look=0, looks=LOOKS)
     def figures(proof):
         return dict({key: proof[key] for key in ('verdict', 'gain', 'low', 'high', 'own', 'new', 'look')},
                     matches=dict(proof['matches']))

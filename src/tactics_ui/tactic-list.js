@@ -220,6 +220,12 @@ function selectTactic(row,{ctrlKey,metaKey,shiftKey}={}){
  else{view.selected=new Set([row.id]);view.anchor=row.id;}
  view.focus=row.id;
 }
+// Dragging over rows selects from the anchor to the row reached; with Ctrl what was selected before stays.
+function sweepTactics(row,kept=[]){
+ const view=tacticListView,shown=tacticsShown(),at=Math.max(0,shown.findIndex(other=>other.id===view.anchor));
+ const [from,to]=[at,shown.indexOf(row)].sort((a,b)=>a-b);
+ view.selected=new Set([...kept,...shown.slice(from,to+1).map(other=>other.id)]);view.focus=row.id;
+}
 function moveChosen(below,before=null){
  placeTactics(chosenTactics(),below,before);
  tacticListChanged();
@@ -265,7 +271,8 @@ function tacticListKeys(event,row){
  else return;
  event.preventDefault();
 }
-// Dragging uses pointer events: the desktop window takes the browser's own drag and drop for files.
+// The handle moves the selected tactics; dragging anywhere else on the rows selects them.
+// Both use pointer events: the desktop window takes the browser's own drag and drop for files.
 function tacticListDrag(dialog){
  let drag=null,frame=0,last={};
  const list=dialog.querySelector('[data-tactic-rows]'),line=dialog.querySelector('.tactic-line');
@@ -289,48 +296,72 @@ function tacticListDrag(dialog){
   (last??line).classList.add(last?'drop-after':'drop-here');
   drag.target={below,before:next?rowOf(next):null};
  }
+ // The row at the pointer, or the nearest one in view.
+ function sweep(){
+  const box=list.getBoundingClientRect(),top=box.top+dialog.querySelector('.tactic-columns').offsetHeight;
+  const y=Math.min(Math.max(drag.y,top+1),box.bottom-1);let nearest=null,least=Infinity;
+  for(const element of list.querySelectorAll('[data-tactic-row]')){
+   const r=element.getBoundingClientRect(),away=Math.max(r.top-y,y-r.bottom,0);
+   if(away<least){nearest=element;least=away;}
+  }
+  const row=nearest&&rowOf(nearest);
+  if(!row||row===drag.reached)return;
+  drag.reached=row;sweepTactics(row,drag.kept);drawTacticList();
+ }
+ const follow=()=>drag.grip?aim():sweep();
  // Near an edge of the list its rows roll by.
  function roll(){
   frame=0;if(!drag?.moved)return;
   const box=list.getBoundingClientRect(),edge=26,before=list.scrollTop;
   const top=box.top+dialog.querySelector('.tactic-columns').offsetHeight;
   list.scrollTop+=drag.y<top+edge?-8:drag.y>box.bottom-edge?8:0;
-  if(list.scrollTop!==before)aim();
+  if(list.scrollTop!==before)follow();
   frame=requestAnimationFrame(roll);
  }
  function end(drop){
   const ended=drag;drag=null;
   cancelAnimationFrame(frame);frame=0;clear();ended.ghost?.remove();dialog.classList.remove('dragging');
-  if(ended.moved&&drop&&ended.target)moveChosen(ended.target.below,ended.target.before);
+  if(ended.grip&&ended.moved&&drop&&ended.target)moveChosen(ended.target.below,ended.target.before);
   return ended;
  }
  dialog.addEventListener('pointerdown',event=>{
   const element=event.target.closest('[data-tactic-row]');
-  if(event.button||!element||event.target.closest('input,button,label'))return;
-  const row=rowOf(element),on=tacticListView.selected.has(row.id),ctrl=event.ctrlKey||event.metaKey;
-  // A selected row keeps the selection until the button is released: it may be the start of a drag.
+  if(event.button||!element||event.target.closest('button,[data-tactic-rename]'))return;
+  const row=rowOf(element),grip=!!event.target.closest('.tactic-grip'),ctrl=event.ctrlKey||event.metaKey;
+  const on=grip&&tacticListView.selected.has(row.id),kept=ctrl?[...tacticListView.selected]:[];
+  drag={row,grip,kept,x:event.clientX,y:event.clientY,pointer:event.pointerId,moved:false};
+  // A box is ticked by a click and leaves the selection alone; dragging from it selects.
+  if(event.target.closest('label')){drag.box=true;return;}
+  // On the handle a selected row keeps the selection until the button is released: it may be the start of a move.
   if(!on||event.shiftKey){selectTactic(row,event);drawTacticList();}
   const again=last.row===row&&event.timeStamp-last.time<400&&!ctrl&&!event.shiftKey&&event.target.closest('.tactic-title');
   last={row,time:event.timeStamp};
-  drag={row,again,x:event.clientX,y:event.clientY,pointer:event.pointerId,moved:false,release:on&&!event.shiftKey?{ctrlKey:ctrl}:null};
+  Object.assign(drag,{again,release:on&&!event.shiftKey?{ctrlKey:ctrl}:null});
   focusTactic(row);event.preventDefault();
  });
  dialog.addEventListener('pointermove',event=>{
   if(!drag||event.pointerId!==drag.pointer)return;
   if(!drag.moved){
    if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
-   drag.moved=true;drag.ghost=document.createElement('div');drag.ghost.className='tactic-ghost';drag.ghost.textContent=`移动 ${chosenTactics().length} 套战术`;
-   dialog.append(drag.ghost);dialog.classList.add('dragging');try{dialog.setPointerCapture(event.pointerId);}catch(_){}
+   drag.moved=true;
+   try{dialog.setPointerCapture(event.pointerId);}catch(_){}
+   if(drag.grip){
+    drag.ghost=document.createElement('div');drag.ghost.className='tactic-ghost';drag.ghost.textContent=`移动 ${chosenTactics().length} 套战术`;
+    dialog.append(drag.ghost);dialog.classList.add('dragging');
+   }else if(drag.box)tacticListView.anchor=drag.row.id;
   }
   drag.y=event.clientY;
-  const box=dialog.getBoundingClientRect();
-  drag.ghost.style.left=`${event.clientX-box.left+14}px`;drag.ghost.style.top=`${event.clientY-box.top+10}px`;
-  aim();
+  if(drag.ghost){
+   const box=dialog.getBoundingClientRect();
+   drag.ghost.style.left=`${event.clientX-box.left+14}px`;drag.ghost.style.top=`${event.clientY-box.top+10}px`;
+  }
+  follow();
   frame||=requestAnimationFrame(roll);
  });
  dialog.addEventListener('pointerup',event=>{
   if(!drag||event.pointerId!==drag.pointer)return;
   const ended=end(true);
+  if(ended.moved&&!ended.grip){last={};dialog.querySelector(`[data-tactic-row="${tacticListView.focus}"]`)?.focus({preventScroll:true});}
   // Each click redraws the rows, so the browser sends no double click of its own.
   if(!ended.moved&&ended.again){last={};tacticListView.renaming=ended.row.id;drawTacticList();}
   else if(!ended.moved&&ended.release){selectTactic(ended.row,ended.release);drawTacticList();focusTactic(ended.row);}
