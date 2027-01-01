@@ -60,7 +60,8 @@ function compareModel(job,table=compareShown(job).table){
  const settings=job.tactical_screen,view=compareView(job),part=table!==job.tactical_report;
  const reference=view.reference===''?table.leader:Number(view.reference),more=compareMore(job);
  if(more)view.ticked??=new Set(compareOrder(job.tactical_report).filter(tactic=>!compareBehind(job.tactical_report).includes(tactic)));
- return {key:'compare',counts:[['matches','场数']],compared:reference==null?'':compareMeasure(job,table),shared:false,sort:view.sort,open:view.open,
+ return {key:'compare',counts:[['matches','场数']],compared:reference==null?'':compareMeasure(job,table),
+  rangeNote:reference===table.leader&&table.critical?.some(Boolean)?'同时比较多套战术，所以比单独比较两套时的区间更宽。':'',shared:false,sort:view.sort,open:view.open,
   rows:compareOrder(table).map(tactic=>{
    const figures=compareFigures(table,table.tactics[tactic].figures),dropped=table.dropped?.[tactic];
    return {id:String(tactic),name:settings.tactics[tactic].name,figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),

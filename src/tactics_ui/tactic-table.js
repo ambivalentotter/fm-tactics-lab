@@ -9,6 +9,7 @@
 //   counts: [[key, title]],   count columns of the caller, shown first, e.g. [['matches','场数']]
 //   rows: [row],
 //   compared: '',             heading of the difference columns, which names what they compare; without it there are none
+//   rangeNote: '',            tooltip of the range of the difference
 //   shared: true,             false leaves out the column of shared situations
 //   sort: null, open: new Set()   owned by the caller, changed by tacticTableBind
 // }
@@ -74,7 +75,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+'<th>差值 95% 区间</th>'+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+`<th${model.rangeNote?` title="${model.rangeNote}"`:''}>差值 95% 区间</th>`+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;

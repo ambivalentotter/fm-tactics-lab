@@ -1371,6 +1371,7 @@ window.FM27EnglishMessages = {
  "按编辑内容": "As edited",
  "基准": "Reference",
  "净 xG 差": "xG difference",
+ "同时比较多套战术，所以比单独比较两套时的区间更宽。": "Wider than the range for a single pair, because several tactics are compared at once.",
  "差值 95% 区间": "95% range of the difference",
  "正在读取实验：{} / {}": "Reading experiments: {} of {}",
  "1 个实验": "1 experiment",
