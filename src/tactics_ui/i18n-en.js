@@ -1028,7 +1028,6 @@ window.FM27English = {
  "传中防守": "Cross defence",
  "传球成功": "Completed passes",
  "传球次数": "Pass attempts",
- "估算中": "Estimating",
  "但宿主退出异常": "but the native host exited abnormally",
  "位置依次为事件时的有球": "Positions show the event-time in-possession",
  "位置分布": "Position distribution",

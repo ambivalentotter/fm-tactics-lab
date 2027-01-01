@@ -378,7 +378,6 @@ window.FM27EnglishMessages = {
  "用时 {} 秒": "Took {} s",
  "预计剩余 {} 分 {} 秒": "About {} min {} s left",
  "预计剩余 {} 秒": "About {} s left",
- "预计剩余 估算中": "Estimating time left",
  "{} 场/分钟": "{}/min",
  "{} 场/分钟 · 预计剩余 {} 分钟": "{}/min · {} min left",
  "{} 场/分钟 · 预计剩余 {} 小时 {} 分钟": "{}/min · {} h {} min left",

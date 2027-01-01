@@ -36,6 +36,17 @@ class MatchHealthTests(unittest.TestCase):
         injury, = result["registered_match_injuries"]
         self.assertEqual((injury["native_id"], injury["added_minute"], injury["severity"]), (15, 3, None))
 
+    def test_a_bench_longer_than_the_final_totals_is_read_too(self):
+        late = {"native_id": 16, "side": 0, "roster_index": 1}
+        self.marker["players"] = [{"native_id": 15, "side": 0, "roster_index": 0}]
+        self.scenario["teams"][0]["players"].append(dict(late, name="Late"))
+        for snapshot in self.snapshots:
+            snapshot["players"].append([0, 16, 1000000])
+        result = self.check_health({"valid": True, "incidents": [dict(self.incident, person=late)]})
+        self.assertEqual([(p["name"], p["percent"]) for p in result["live_condition"]["players"]],
+                         [("Player", [96.5, 82.0]), ("Late", [100.0, 100.0])])
+        self.assertEqual([p["name"] for p in result["registered_match_injuries"]], ["Late"])
+
     def test_unverified_and_empty_are_distinct(self):
         self.assertIsNone(self.check_health(None)["registered_match_injuries"])
         self.assertEqual(self.check_health({"valid": True, "incidents": []})["registered_match_injuries"], [])

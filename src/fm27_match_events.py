@@ -136,6 +136,11 @@ def _match_health(rows, marker, registry, scenario):
         return {}
     names = _people(scenario)
     roster = {(p['side'], p['native_id']): p for p in marker['players']}
+    # The engine's final totals hold 20 players of a side; the rest of a longer bench is read from the kick-off.
+    for side in range(2):
+        for index, uid in enumerate([u for s, u, _ in snapshots[0]['players'] if s == side]):
+            if uid in names[side]:
+                roster.setdefault((side, uid), {'side': side, 'native_id': uid, 'roster_index': index})
     profiles = {key: {'side': key[0], 'native_id': key[1],
                       'name': names[key[0]].get(key[1], {}).get('name', str(key[1])),
                       'percent': []} for key in roster}

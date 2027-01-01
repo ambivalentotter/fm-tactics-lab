@@ -1,5 +1,5 @@
 'use strict';
-const formatDuration=s=>s==null?'估算中':s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒`;
+const formatDuration=s=>s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒`;
 const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':j.preparing?'正在准备同联赛对手':'正在比赛';
 // What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
 const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
@@ -17,7 +17,7 @@ resultsView=function(){
  const duties=unknownDuty(j.duty_unknown||[])+(j.duty_missing?'<p class="notice">此实验改变的角色在比赛中没有职责值，结果不适用于职责正确的同一战术。</p>':'')
   +(j.rule_notes||[]).map(row=>`<div class="notice"><p>对手“${esc(row.name)}”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容</p><ul>${row.notes.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></div>`).join('');
  const failed=j.failures?.length||0,check=busy&&j.resume_check?.done<j.resume_check?.total?` · 正在核对已完成比赛：${Number(j.resume_check.done).toLocaleString('en-US')} / ${Number(j.resume_check.total).toLocaleString('en-US')}`:'';
- const time=[`用时 ${formatDuration(j.elapsed_seconds)}`,runSpeed(busy?j:{...j,eta_seconds:null}),j.start_retries?`重试启动 ${j.start_retries} 次`:''].filter(Boolean).map(part=>`<span>${part}</span>`).join(' · ')+check;
+ const time=[j.elapsed_seconds==null?'':`用时 ${formatDuration(j.elapsed_seconds)}`,runSpeed(busy?j:{...j,eta_seconds:null}),j.start_retries?`重试启动 ${j.start_retries} 次`:''].filter(Boolean).map(part=>`<span>${part}</span>`).join(' · ')+check;
  // One line says how the run stands; what it was run with is under "about".
  return duties+`<div class="card batch-status"><div class="run-state" data-state="${j.status}"><span class="status-dot"></span><strong>${jobState(j)}</strong><span>${jobProgress(j)} 场</span><span${failed?' class="run-failed"':''}>失败 ${failed} 场</span><span class="muted">${time}</span><details class="batch-about" data-fold-key="batch-about"><summary>关于本次运行</summary><p>${j.workers} 路并行 · ${j.event_details===false?'快速模式':'完整模式'} · 实验 ${esc(j.id)}</p>${about}</details>${playing}<span class="run-state-actions">${resumable?'<button id="batch-resume" class="button primary small" data-starts>继续未完成场次</button>':''}<details class="menu" data-menu="export"><summary class="button small">导出</summary><div class="menu-items">${isTacticComparison(j)&&j.tactical_report?.tactics?'<button type="button" data-compare-export>导出排名 CSV</button>':''}<button type="button" id="batch-csv">导出逐场 CSV</button><button type="button" id="export-results">导出实验结果 ↗</button></div></details></span></div>${jobNotice(j)}</div><!--after-batch-status-->${html}`;
 };
