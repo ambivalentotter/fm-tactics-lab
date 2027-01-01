@@ -1171,6 +1171,7 @@ window.FM27EnglishMessages = {
  "估计积分：B 更差": "B is worse on estimated points:",
  "估计积分没有明确差别：": "No clear difference in estimated points:",
  "目前估计积分，B − A：": "Estimated points so far, B − A:",
+ "目前净 xG，B − A：": "xG difference so far, B − A:",
  "每场约 {}（95% 区间 {} ～ {}）": "about {} per match (95% range {} to {})",
  "每个客场约 {}（95% 区间 {} ～ {}）": "about {} per away match (95% range {} to {})",
  "所选比赛的估计积分，B − A：": "Estimated points in these matches, B − A:",
