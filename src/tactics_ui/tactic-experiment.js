@@ -20,7 +20,9 @@ function showFastMode(){
  const box=$('#quick-score-mode'),many=playsList()&&tacticsTaking('test').length>2;
  if(!box||many===(fastModeOwn!==null))return;
  if(many){fastModeOwn=box.checked;box.checked=true;}else{box.checked=fastModeOwn;fastModeOwn=null;}
- box.disabled=many;box.closest('label').title=many?'三套或更多战术总是使用快速模式':'只保存比分与球队统计';
+ box.disabled=many;
+ // The reason shows over the box alone, neither over its name nor elsewhere in the bar.
+ box.title=many?'三套或更多战术总是使用快速模式':'';box.closest('label').title=many?'':'只保存比分与球队统计';
  box.dispatchEvent(new Event('change',{bubbles:true}));
 }
 // The ticked opponents in the scenario, with equal shares: where this is used, every opponent plays equally often.
