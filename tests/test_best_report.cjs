@@ -68,7 +68,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.doesNotMatch(view.html,/data-best-stop|best-verdict/);
  // After a check the range is shown and the run may be stopped with it.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)});
- assert.match(view.text,/The new tactic beats yours by \+0\.35 xG difference per match \(95% range \+0\.05 to \+0\.65\), over 480 fresh matches\./);
+ assert.match(view.text,/Proven better: the new tactic beats yours by \+0\.35 xG difference per match \(95% range \+0\.05 to \+0\.65\), over 480 fresh matches\./);
  assert.match(view.text,/\+0\.20[^]*\+0\.55/);
  assert.match(view.html,/data-best-stop="j1"/);
  assert.match(view.text,/Stop and keep this result/);
@@ -78,7 +78,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Proof in progress\. Measured difference so far \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);
  assert.match(view.text,/Changes in the new tactic \(2\)/);assert.doesNotMatch(view.text,/keep your tactic|tried/);
  view=show('cancelled',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'unclear',.1,-.2,.4)});
- assert.match(view.text,/No proven improvement: keep your tactic\. Measured difference \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);
+ assert.match(view.text,/Not proven: keep your tactic\. Measured difference \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);
  assert.match(view.text,/Stopped early\.\n/);
  assert.doesNotMatch(view.html,/data-best-stop/);
  view=show('error',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)});
@@ -87,17 +87,17 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'worse',-.3,-.6,-.05),result:{verdict:'worse'}});
  assert.match(view.text,/Analysis complete/);
  // The verdict comes before what was searched.
- assert.ok(view.text.indexOf('No proven improvement')<view.text.indexOf('changes to search'));
- // Only "better" is a recommendation. Unclear and worse read the same, and the tactic that was tried is folded away, still exportable.
+ assert.ok(view.text.indexOf('Proven worse')<view.text.indexOf('changes to search'));
+ // Only "better" is a recommendation. The tactic that was tried is folded away, still exportable.
  for(const [verdict,gain,low,high,figures] of [['worse',-.3,-.6,-.05,'-0\\.30 \\(95% range -0\\.60 to -0\\.05\\)'],['unclear',.1,-.2,.4,'\\+0\\.10 \\(95% range -0\\.20 to \\+0\\.40\\)']]){
   view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,verdict,gain,low,high),result:{verdict}});
-  assert.match(view.text,new RegExp('No proven improvement: keep your tactic\\. Measured difference '+figures+'\\.'));
+  assert.match(view.text,new RegExp((verdict==='worse'?'Proven worse':'Not proven')+': keep your tactic\\. Measured difference '+figures+'\\.'));
   assert.doesNotMatch(view.html,/button primary/);assert.doesNotMatch(view.text,/beats yours|Save the new tactic|Changes in the new tactic|Search's estimate/);
   assert.match(view.html,/<details data-fold-key="best-tried"><summary>[^<]*<\/summary><div class="best-actions"><button type="button" class="button" data-best-save="j1">/);
   assert.match(view.text,/The tactic that was tried\nExport tried tactic\nChanges that were tried \(2\)/);
  }
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}});
- assert.match(view.text,/The new tactic beats yours by \+0\.35 xG difference per match \(95% range \+0\.05 to \+0\.65\), over 960 fresh matches\./);
+ assert.match(view.text,/Proven better: the new tactic beats yours by \+0\.35 xG difference per match \(95% range \+0\.05 to \+0\.65\), over 960 fresh matches\./);
  assert.match(view.html,/class="button primary" data-best-save="j1">/);assert.match(view.text,/Save the new tactic\nChanges in the new tactic \(2\)/);
  assert.doesNotMatch(view.html,/best-tried/);
  // Nothing found: the result as the planner gives it, with every figure empty and only the search matches played.
@@ -111,17 +111,17 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  view=show('complete',{stage:'done',round:6,rounds:6,matches:4040,total:4040,best:{options:[],gain:0,low:0,high:0},history:[],proof:null,
   result:{verdict:'none',offer:{kind:'search',search:960,proof:960,matches:1920,smallest:.2}}});
  assert.match(view.html,/data-best-more="search" data-best-job="j1" data-best-search="960" data-best-proof="960"/);
- assert.match(view.text,/Search further: 960 more matches, then 960 to prove what it finds/);
+ assert.match(view.text,/Search further: 960 more matches, then up to 960 to prove what it finds/);
  // Proven, but the range begins low: the range leads and the measured figure follows.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better',small:true}});
- assert.match(view.text,/The new tactic beats yours, but the gain may be small: \+0\.05 to \+0\.65 xG difference per match \(measured \+0\.35\)\./);
+ assert.match(view.text,/Proven better, but the gain may be small: \+0\.05 to \+0\.65 xG difference per match \(95% range, measured \+0\.35\)\./);
  assert.match(view.html,/class="button primary" data-best-save="j1">/);
  // Unclear and in favour: a second proof is offered, never started by itself.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}});
- assert.match(view.text,/No proven improvement: keep your tactic[^]*Prove further: 2,400 more matches/);
+ assert.match(view.text,/Not proven: keep your tactic[^]*Prove further: up to 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
  const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
- assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better is called better about 3\.2% of the time\./);
+ assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better is called better at most about 3\.7% of the time\./);
  assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);
@@ -140,8 +140,49 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Find best tactic\nChecking the finished matches, then continuing\n/);assert.doesNotMatch(view.text,/Analysis complete/);assert.doesNotMatch(view.html,/data-best-more/);
  // The second proof decides, with the first shown below it; nothing is offered again.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:firstProof,again:proof(4,'better',.3,.12,.48),result:{verdict:'better',small:false,offer:null,first:{}}});
- assert.match(view.text,/The new tactic beats yours by \+0\.30 xG difference per match \(95% range \+0\.12 to \+0\.48\), over 960 fresh matches\.[^]*The first proof was unclear: measured difference \+0\.10/);
+ assert.match(view.text,/Proven better: the new tactic beats yours by \+0\.30 xG difference per match \(95% range \+0\.12 to \+0\.48\), over 960 fresh matches\.[^]*The first proof was unclear: measured difference \+0\.10/);
  assert.doesNotMatch(view.html,/data-best-more/);assert.match(view.html,/class="button primary" data-best-save="j1">/);
+ // A plan whose proof can end early: the total is the most it can be, until the proof has ended.
+ {
+  const open={...settings,plan:{...settings.plan,stop:{clear:[1,2,3],behind:[2,3]}}},shown=(status,table,more)=>{
+   const html=context.tacticalReport({id:'j1',status,completed:table?.matches,tactical_screen:{...open,...more},tactical_report:table});return {html,text:english(html)};};
+  const base={round:6,rounds:6,best,history:[]},rest={kind:'rest',search:0,proof:720,matches:720,smallest:.17};
+  assert.match(shown('running',null).text,/2 changes to search · at most 5,000 matches: 4,040 to search, up to 960 to prove/);
+  assert.match(shown('running',{...base,stage:'proof',open_total:true,total:5000,proof:proof(1,'unclear',.1,-.2,.4)}).text,/at most 5,000 matches/);
+  // After the third look nothing can end it any more.
+  assert.match(shown('running',{...base,stage:'proof',open_total:false,total:5000,proof:proof(3,'unclear',.1,-.2,.4)}).text,/5,000 matches in all: 4,040 to search, 960 to prove/);
+  const ended=(verdict,early,look,...figures)=>({...base,stage:'done',matches:4040+240*look,total:4040+240*look,open_total:false,proof:{...proof(look,verdict,...figures),early},result:{verdict,offer:{...rest,proof:960-240*look,matches:960-240*look}}});
+  view=shown('complete',ended('better','clear',1,.8,.2,1.4));
+  assert.match(view.text,/Proven better: the new tactic beats yours by \+0\.80 xG difference per match \(95% range \+0\.20 to \+1\.40\), over 240 fresh matches\./);
+  assert.match(view.text,/The proof ended early, after 240 of 960 matches, because the answer was clear\. That is why the range is wide, and the true difference may be smaller than measured\./);
+  assert.match(view.text,/\nPlay the rest of the proof: 720 more matches\n/);assert.match(view.html,/data-best-more="rest" data-best-job="j1" data-best-search="0" data-best-proof="720"/);
+  assert.match(view.text,/2 changes to search · 4,280 matches played: 4,040 to search, 240 to prove/);
+  assert.match(english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>')),/The range after the last match then counts, and the answer may change\./);
+  view=shown('complete',ended('worse','clear',2,-.5,-.9,-.1));
+  assert.match(view.text,/Proven worse: keep your tactic\. Measured difference -0\.50 \(95% range -0\.90 to -0\.10\)\.[^]*after 480 of 960 matches/);
+  view=shown('complete',ended('unclear','behind',2,-.05,-.4,.3));
+  assert.match(view.text,/Not proven: keep your tactic\.[^]*The proof ended early, after 480 of 960 matches, because the new tactic was not ahead\. That is why the range is wide\.\nPlay the rest of the proof: 480 more matches/);
+  for(const forecast of [/redict/,/expect/i,/likely/i])assert.doesNotMatch(view.text,forecast);
+  // While the rest is played the total is certain; afterwards the whole plan was played and nothing says "early".
+  view=shown('running',{...base,stage:'proof',open_total:false,total:5000,proof:{...proof(1,'better',.8,.2,1.4),early:null}},{more:['rest']});
+  assert.match(view.text,/Check 2 of 4[^]*5,000 matches in all: 4,040 to search, 960 to prove/);assert.doesNotMatch(view.text,/ended early|including those added/);
+  view=shown('complete',{...base,stage:'done',matches:5000,total:5000,open_total:false,proof:{...proof(4,'unclear',.1,-.1,.3),early:null},result:{verdict:'unclear',offer:null}},{more:['rest']});
+  assert.match(view.text,/Not proven[^]*5,000 matches in all/);assert.doesNotMatch(view.text,/ended early|Play the rest/);
+  // The second proof, ended early as well; the added matches are counted as played.
+  const first=proof(4,'unclear',.1,-.2,.4);
+  view=shown('complete',{...base,stage:'done',matches:5600,total:5600,open_total:false,proof:first,again:{...proof(1,'better',.5,.1,.9),matches:{own:300,new:300},early:'clear'},
+   result:{verdict:'better',first:{},offer:{kind:'again_rest',search:0,proof:1800,matches:1800,smallest:.1}}},{more:['proof']});
+  assert.match(view.text,/ended early, after 600 of 2,400 matches[^]*The first proof was unclear[^]*Play the rest of the proof: 1,800 more matches/);
+  assert.match(view.html,/data-best-more="again_rest"/);assert.match(view.text,/5,600 matches in all, including those added/);
+  assert.match(shown('running',{...base,stage:'again',matches:5600,total:7400,open_total:true,proof:first,again:proof(1,'unclear',.1,-.4,.6)},{more:['proof']}).text,/at most 7,400 matches, including those added/);
+  // The button asks first, and says what the added matches do.
+  const asked=[],button={dataset:{bestMore:'rest',bestJob:'j1',bestSearch:'0',bestProof:'720',bestSmallest:'.17'}};
+  context.confirm=text=>{asked.push(context.window.FM27I18n.translate(text));return false;};
+  context.view='results';const all=context.$$;context.$$=selector=>selector==='[data-best-more]'?[button]:[];context.bind();await button.onclick();
+  button.dataset.bestMore='proof';await button.onclick();context.$$=all;
+  assert.match(asked[0],/^This plays the 720 matches left of the proof\. The range after the last one then counts, and the answer may change\. Start now\?$/);
+  assert.match(asked[1],/^Prove further plays up to 720 fresh matches/);
+ }
  // The totals line counts added matches once there are any.
  {
   const added={...settings,more:['proof']},html=context.tacticalReport({id:'j1',status:'complete',completed:7400,total:7400,tactical_screen:added,
@@ -158,8 +199,8 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   const table={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:3840,matches:3840,smallest:.12}}};
   const html=context.tacticalReport({...old,status:'complete',tactical_report:table}),text=english(html);
   assert.match(text,/Made with an earlier version; it can't be continued in this one\./);assert.match(text,/20,000 matches in all: 16,160 to search, 3,840 to prove/);
-  assert.match(text,/No proven improvement/);assert.match(text,/Changes that were tried \(2\)/);assert.doesNotMatch(html,/data-best-more/);
-  assert.match(english(context.tacticalReport({...old,status:'complete',tactical_report:{...table,again:proof(4,'better',.3,.01,.6),result:{verdict:'better'}}})),/The new tactic beats yours by \+0\.30/);
+  assert.match(text,/Not proven/);assert.match(text,/Changes that were tried \(2\)/);assert.doesNotMatch(html,/data-best-more/);
+  assert.match(english(context.tacticalReport({...old,status:'complete',tactical_report:{...table,again:proof(4,'better',.3,.01,.6),result:{verdict:'better'}}})),/Proven better: the new tactic beats yours by \+0\.30/);
   assert.doesNotMatch(english(context.tacticalReport({...old,status:'error',tactical_report:{...table,stage:'proof',proof:proof(2,'unclear',.1,-.2,.4),result:undefined}})),/Continue the experiment/);
  }
  // Two players who swap places are one row; other changes are a row each, and the counts follow.
@@ -175,6 +216,13 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // The other labs keep their own report.
  assert.equal(context.jobProgress({completed:1200,total:5000,projected:5000,status:'running',tactical_screen:settings}),'1,200 / 5,000');
+ // An open total is "at most" while the experiment is not complete, in every place that shows it.
+ {
+  const job={completed:1200,total:5000,projected:5000,open_total:true,status:'running'},translate=context.window.FM27I18n.translate;
+  assert.equal(context.jobProgress(job),'1,200 / 最多 5,000');assert.equal(context.jobProgress({...job,completed:4280,total:4280,status:'complete'}),'4,280 / 4,280');
+  assert.equal(translate(context.jobProgress(job)),'1,200 of at most 5,000');assert.equal(translate('正在模拟 '+context.jobProgress(job)),'Simulating 1,200 of at most 5,000');
+  assert.equal(translate('已暂停 '+context.jobProgress(job)),'Paused 1,200 of at most 5,000');assert.equal(translate(context.jobProgress(job)+' 场'),'1,200 of at most 5,000 matches');
+ }
  console.log('Find best tactic report states and English text verified');
 })().catch(error=>{console.error(error);process.exit(1);});
 // The Lab page has Find best tactic first and five labs for one change, with the open one marked for sight and for assistive tools.

@@ -74,7 +74,7 @@ function seriesState(row){
 }
 function seriesRow(row,selected){
  const range=row.result&&`${bestSigned(row.result.gain)} <small>${bestSigned(row.result.low)} ～ ${bestSigned(row.result.high)}</small>`;
- return `<tr ${row.id===selected?'aria-current="true"':''}><th scope="row"><span translate="no">${esc(row.tactic)}</span></th><td>${seriesState(row)} <small>${compareCount(row.completed)} / ${compareCount(Math.max(row.total,row.completed))}</small></td>
+ return `<tr ${row.id===selected?'aria-current="true"':''}><th scope="row"><span translate="no">${esc(row.tactic)}</span></th><td>${seriesState(row)} <small>${compareCount(row.completed)} / ${row.open_total&&row.status!=='complete'?'最多 ':''}${compareCount(Math.max(row.total,row.completed))}</small></td>
  ${row.nothing?'<td colspan="4">没有找到更好的战术</td>':row.result?`<td>${bestSigned(row.result.own)}</td><td>${bestSigned(row.result.new)}</td><td class="${row.result.verdict}">${range}</td><td>${row.changes}</td>`:`<td colspan="4">${['queued','running'].includes(row.status)||!row.completed?'':'没有测得提升的数值'}</td>`}
  <td>${row.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${row.id}">打开</button>`} ${row.result?`<button type="button" class="button small" data-best-save="${row.id}">${row.result.verdict==='better'?'保存新战术':'导出试过的战术'}</button>`:''}</td></tr>`;
 }

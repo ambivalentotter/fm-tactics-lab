@@ -105,6 +105,12 @@ test('the bar shows the one that plays; with several it sums them up and leaves 
  assert.equal(p.$('#run-label').textContent,'2 项实验正在进行 40 / 250');
  assert.equal(p.$('#run-speed').textContent,'100 场/分钟 · 预计剩余 3 分钟');
  assert.deepEqual([p.$('#pause').hidden,p.$('#cancel').hidden],[true,true]);
+ // A search whose proof may end early makes the sum "at most"; a lab's total is a guess, so then it is not.
+ const search={completed:30,matches_per_minute:40,total:150,projected:150,open_total:true},bar=()=>[p.$('#run-label').textContent,p.$('#run-speed').textContent];
+ p.server.set(playing('a',{completed:10,matches_per_minute:60}),playing('b',search));await p.run('readQueue()');await settle();
+ assert.deepEqual(bar(),['2 项实验正在进行 40 / 最多 250','100 场/分钟 · 最多还剩 3 分钟']);
+ p.server.set(playing('a',{completed:10,matches_per_minute:60,tactical_screen:{automatic:true}}),playing('b',search));await p.run('readQueue()');await settle();
+ assert.deepEqual(bar(),['2 项实验正在进行 40 / 250','100 场/分钟 · 预计剩余 3 分钟']);
  p.server.end('b');await p.run('readQueue()');await settle();assert.equal(p.$('#cancel').hidden,false);
 });
 test('one line when folded; the list is drawn again only when its rows change',async()=>{

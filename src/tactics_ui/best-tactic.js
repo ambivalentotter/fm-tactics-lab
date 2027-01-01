@@ -28,7 +28,8 @@ function bestReport(job){
  // A second proof is judged alone: once it has a figure it decides, and the first is shown below it. The two are never combined.
  const first=table.proof,again=table.again,second=again?.gain!=null,proof=second?again:first,measured=proof?.gain!=null;
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
- const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术约有 3.2% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。">${offer.kind==='proof'?`进一步验证：再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用 ${bestCount(offer.proof)} 场验证`}</button>`:'';
+ const rest=['rest','again_rest'].includes(offer?.kind);
+ const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术最多约有 3.7% 的机会被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
  const checking=table.stage==='again'?again:proof;
  // A finished table on a run that is queued or running: matches were added and the finished ones are being checked again.
  const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
@@ -41,13 +42,15 @@ function bestReport(job){
  <p>已进行 ${bestCount(table.matches)} 场比赛；有 ${bestCount(Math.max(0,settings.plan.total-table.matches))} 场没有使用（计划 ${bestCount(settings.plan.total)} 场）。</p>${more?`<div class="best-actions">${more}</div>`:''}`;
  else if(again&&!second)verdict=`<p class="best-verdict unclear">${running?'追加的验证正在进行，还没有结果。':job.status==='paused'?'追加的验证已暂停，还没有结果。':'追加的验证在得出结果前停止。'}</p>${firstLine}`;
  else if(measured){
-  const matches=bestCount(proof.matches.own+proof.matches.new);
+  const played=proof.matches.own+proof.matches.new,matches=bestCount(played);
+  // Why the range is wider than that of a full proof.
+  const full=bestCount(played*proof.looks/proof.look),early=!done||!proof.early?'':`<p>${proof.early==='clear'?`验证提前结束：已赛 ${matches} / ${full} 场，结果已经明确。因此区间较宽，真实差异可能小于测得的数值。`:`验证提前结束：已赛 ${matches} / ${full} 场，新战术没有领先。因此区间较宽。`}</p>`;
   // Only a proven gain is a recommendation. Until the proof ends, the measured difference is a progress figure.
-  verdict=(proof.verdict==='better'&&(table.result||table.stopped)?.small?`<p class="best-verdict better">新战术胜过原战术，但提升可能很小：每场净 xG 差异 ${bestSigned(proof.low)} 至 ${bestSigned(proof.high)}（测得 ${bestSigned(proof.gain)}）。</p>`
-   :proof.verdict==='better'?`<p class="best-verdict better">新战术每场净 xG 比原战术高 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}），共 ${matches} 场新比赛。</p>`:running&&!done?`<p class="best-verdict unclear">验证进行中。目前测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`
-   :`<p class="best-verdict ${proof.verdict}">没有得到证实的提升：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`)
+  verdict=(proof.verdict==='better'&&(table.result||table.stopped)?.small?`<p class="best-verdict better">已证实更好，但提升可能很小：每场净 xG 差异 ${bestSigned(proof.low)} 至 ${bestSigned(proof.high)}（95% 区间，测得 ${bestSigned(proof.gain)}）。</p>`
+   :proof.verdict==='better'?`<p class="best-verdict better">已证实更好：新战术每场净 xG 比原战术高 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}），共 ${matches} 场新比赛。</p>`:running&&!done?`<p class="best-verdict unclear">验证进行中。目前测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。</p>`
+   :`<p class="best-verdict ${proof.verdict}">${proof.verdict==='worse'?`已证实更差：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`:`未能证实：请保留原战术。测得差异 ${bestSigned(proof.gain)}（95% 区间 ${bestSigned(proof.low)} ～ ${bestSigned(proof.high)}）。`}</p>`)
    +`<p class="tiny muted">原战术净 xG ${bestSigned(proof.own)} · 新战术净 xG ${bestSigned(proof.new)} · 各 ${bestCount(proof.matches.own)} 场</p>`
-   +(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
+   +early+(second?firstLine:'')+(more?`<div class="best-actions">${more}</div>`:'')
    +(done?'':running?'':job.status==='error'&&!earlier?'<p class="notice">有比赛失败，验证提前停止。继续实验可重试这些比赛。</p>':`<p class="tiny muted">${job.status==='paused'?'已暂停。':'已提前停止。'}</p>`);
  }else if(!running&&!done)verdict=`<p class="notice">${job.status==='paused'?'已暂停，还没有结果。':'已在验证得出结果前停止，因此没有测得提升的数值。'}</p>`;
  const playing=running&&['proof','again'].includes(table.stage)?'<p>正在进行新的比赛：新战术对原战术。</p>':'';
@@ -65,10 +68,16 @@ function bestReport(job){
  <tbody>${proof.blocks.map(row=>{const context=settings.contexts[row.context];return `<tr><td>${context.opponent==='当前对手'?context.opponent:`<span translate="no">${esc(context.opponent??'')}</span>`}</td><td>${context.reverse?'客场':'主场'}</td><td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestSigned(row.gain)}</td><td>${bestCount(row.matches)}</td></tr>`;}).join('')}</tbody></table></div></details>`:'';
  const history=table.history?.length?`<details data-fold-key="best-history"><summary>搜索过程</summary><div class="table-scroll"><table><thead><tr><th>轮次</th><th>搜索场数</th><th>改动数</th></tr></thead>
  <tbody>${table.history.map(row=>`<tr><td>${row.round}</td><td>${bestCount(row.matches)}</td><td>${bestChanges(row).length}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+ // Only the matches of a further search or a second proof are added ones; the rest of a proof belongs to the plan.
+ const plan=settings.plan,options=bestCount(settings.options.length),open=!done&&(table.open_total??!!plan.stop),all=bestCount(Math.max(table.total??0,job.completed??0));
+ const size=settings.more?.some(kind=>['search','proof'].includes(kind))?(open?`${options} 项可搜索的改动 · 含追加的比赛最多 ${all} 场`:`${options} 项可搜索的改动 · 含追加的比赛共 ${all} 场`)
+  :none?`${options} 项可搜索的改动`:done&&proof?.early?`${options} 项可搜索的改动 · 已赛 ${bestCount(table.matches)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(table.matches-plan.search)} 场`
+  :open?`${options} 项可搜索的改动 · 最多 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证最多 ${bestCount(plan.proof)} 场`
+  :`${options} 项可搜索的改动 · 共 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(plan.proof)} 场`;
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
  return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
- <p>${settings.more?.length?`${bestCount(settings.options.length)} 项可搜索的改动 · 含追加的比赛共 ${bestCount(Math.max(table.total??0,job.completed??0))} 场`:none?`${bestCount(settings.options.length)} 项可搜索的改动`:`${bestCount(settings.options.length)} 项可搜索的改动 · 共 ${bestCount(settings.plan.total)} 场：搜索 ${bestCount(settings.plan.search)} 场，验证 ${bestCount(settings.plan.proof)} 场`}</p>
+ <p>${size}</p>
  ${labConditionsSummary(settings)}${blocks}${history}</div></section>`;
 }
 
@@ -87,8 +96,9 @@ bind=function(){
  // Never automatic: the user is told what the added matches can and cannot show, and agrees first.
  $$('[data-best-more]').forEach(button=>button.onclick=async()=>{
   const data=button.dataset,count=value=>bestCount(Number(value));
-  const question=data.bestMore==='proof'?`进一步验证会再进行 ${count(data.bestProof)} 场新比赛，并单独判断：只有这次验证决定结果。测得提升低于 ${Number(data.bestSmallest).toFixed(2)} 时仍然没有结论。现在开始吗？`
-   :`继续搜索会再进行 ${count(data.bestSearch)} 场比赛。找到的战术还需要 ${count(data.bestProof)} 场自己的验证，才能说明它更好。现在开始吗？`;
+  const question=['rest','again_rest'].includes(data.bestMore)?`将进行这次验证剩下的 ${count(data.bestProof)} 场比赛。之后以最后的区间为准，结论也可能改变。现在开始吗？`
+   :data.bestMore==='proof'?`进一步验证最多再进行 ${count(data.bestProof)} 场新比赛，并单独判断：只有这次验证决定结果。测得提升低于 ${Number(data.bestSmallest).toFixed(2)} 时仍然没有结论。现在开始吗？`
+   :`继续搜索会再进行 ${count(data.bestSearch)} 场比赛。找到的战术还需要最多 ${count(data.bestProof)} 场自己的验证，才能说明它更好。现在开始吗？`;
   if(!confirm(question))return;
   try{button.disabled=true;const response=await api('/api/jobs/best-more',{id:data.bestJob,kind:data.bestMore,workers:Number($('#workers').value)});await startedExperiment(response.id,false);}
   catch(error){toast(error.message);}finally{button.disabled=false;}

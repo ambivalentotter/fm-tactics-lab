@@ -136,9 +136,13 @@ If the user starts from 2 to 20 whole tactics, they are rated instead. All meet 
 
 A fifth of the matches, at least about 384, or about 960 after a rating, is kept for the proof. They are played after the search, on new seeds, half with the tactic found and half with the user's own.
 
-There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the user may stop after any look.
+There are four looks. After look `k` the range is the estimate ± `2.024 × √(4/k)` standard errors, with a Student t correction (O'Brien-Fleming repeated confidence intervals [6]). With 95% confidence all four ranges contain the true gain, so the proof may end after any look, for any reason.
 
-If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. With two proofs, a tactic that gains nothing is called better in about 3.2% of cases, against 2.5% with one.
+The proof ends by itself at the first look whose range leaves 0, on either side. At half and at three quarters of the matches it also ends if the new tactic is not ahead. A look uses exactly the matches planned for it, whatever the number played at once. Simulated from recorded matches with a proof of 960 matches, this plays 72, 85 and 53% of them on average at a true gain of 0, 0.20 and 0.45 xG, and calls the new tactic better about as often as the whole proof: in 2.6, 63 and 100% of cases, against 2.2, 62 and 100%.
+
+The price is a wider range after an early end, and a proven gain that is shown too high: by 0.08 xG on average at a true gain of 0.20, against 0.05 with the whole proof. The user can therefore play the rest; the range of the last look then counts, also if the answer changes. The rule is saved with the plan. Experiments without it play every match.
+
+If the proof is unclear but in favour of the new tactic, the user can add one second proof. It is judged on its own matches alone. With two proofs, a tactic that gains nothing is called better in about 3.3% of cases, against 2.5% with one. Playing everything on offer, the rest of ended proofs included, calls it better at some point in about 3.7%.
 
 ### 3. Several starting tactics
 

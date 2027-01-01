@@ -375,9 +375,12 @@ async function openJob(id){
 let barJob=null,pausing=null,stopping=null; // the runs that have been asked to pause or to stop
 // Average speed since this run began, as on the results page. Empty until the first match is finished.
 function runSpeed(j){
- const speed=Math.round(j.matches_per_minute||0),minutes=Math.ceil((j.eta_seconds||0)/60),hours=Math.floor(minutes/60);
- if(!speed)return '';
- return `${speed.toLocaleString('en-US')} 场/分钟`+(j.eta_seconds==null?'':hours?` · 预计剩余 ${hours} 小时 ${minutes%60} 分钟`:` · 预计剩余 ${minutes} 分钟`);
+ const rounded=Math.round(j.matches_per_minute||0),speed=rounded.toLocaleString('en-US'),minutes=Math.ceil((j.eta_seconds||0)/60),hours=Math.floor(minutes/60);
+ if(!rounded)return '';
+ if(j.eta_seconds==null)return `${speed} 场/分钟`;
+ // The time for every match of the plan, which the proof of a tactic search may not need.
+ if(j.open_total)return hours?`${speed} 场/分钟 · 最多还剩 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 最多还剩 ${minutes} 分钟`;
+ return hours?`${speed} 场/分钟 · 预计剩余 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 预计剩余 ${minutes} 分钟`;
 }
 function showRunbar(job){
  const busy=['queued','running'].includes(job?.status),pause=$('#pause');

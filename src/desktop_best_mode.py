@@ -447,13 +447,14 @@ def table(app, runs, settings):
     elif result['stage'] in ('proof', 'again') and result['proof']['look']:
         # What the experiment ends with if it stops here: the last completed check.
         result['stopped'] = best.report(settings, result, stopped=True)
-    # The page counts matches as the other experiments do: this mode plays exactly its plan.
+    # The page counts matches as the other experiments do: this mode plays its plan, or less when the proof ends early.
     result.update(at_most=result['total'], projected=result['total'])
     return result
 
 
 def more(app, job, kind):
-    """Add what the finished experiment offers: a further search or a second proof. The plan is not made again."""
+    """Add what the finished experiment offers: a further search, a second proof, or the rest of a proof that
+    ended early. The plan is not made again."""
     settings, saved = job['tactical_screen'], job.get('tactical_report')
     if role_duty.missing(settings):
         raise ValueError('此实验改变的角色在比赛中没有职责值，无法继续；请新建实验')

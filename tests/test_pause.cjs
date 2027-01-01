@@ -89,7 +89,10 @@ test('the bar shows the speed and the time left while matches are played',async(
  assert.equal(await show('running',{matches_per_minute:182.6,eta_seconds:1985}),'183 场/分钟 · 预计剩余 34 分钟');
  assert.equal(await show('running',{matches_per_minute:1300,eta_seconds:8000}),'1,300 场/分钟 · 预计剩余 2 小时 14 分钟');
  assert.equal(await show('running',{matches_per_minute:300,eta_seconds:3600}),'300 场/分钟 · 预计剩余 1 小时 0 分钟');
+ // The proof of a tactic search may end before the last match: the time is the most it can take.
+ assert.equal(await show('running',{matches_per_minute:300,eta_seconds:600,open_total:true}),'300 场/分钟 · 最多还剩 10 分钟');
+ assert.equal(await show('running',{matches_per_minute:300,eta_seconds:8000,open_total:true}),'300 场/分钟 · 最多还剩 2 小时 14 分钟');
  assert.equal(await show('running',{matches_per_minute:300,preparing:true}),'');
  for(const status of ['paused','complete'])assert.equal(await show(status,{matches_per_minute:300,eta_seconds:60}),'');
- for(const text of ['{} 场/分钟 · 预计剩余 {} 分钟','{} 场/分钟 · 预计剩余 {} 小时 {} 分钟'])assert.ok(read('i18n-messages.js').includes(JSON.stringify(text)+': "'));
+ for(const text of ['{} 场/分钟 · 预计剩余 {} 分钟','{} 场/分钟 · 预计剩余 {} 小时 {} 分钟','{} 场/分钟 · 最多还剩 {} 分钟','{} 场/分钟 · 最多还剩 {} 小时 {} 分钟'])assert.ok(read('i18n-messages.js').includes(JSON.stringify(text)+': "'));
 });

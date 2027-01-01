@@ -378,7 +378,7 @@ class ExperimentQueue:
             rows = []
 
             def add(job, state, **more):
-                keys = ('id', 'name', 'status', 'completed', 'total', 'projected', 'matches_per_minute', 'eta_seconds', 'stage',
+                keys = ('id', 'name', 'status', 'completed', 'total', 'open_total', 'projected', 'matches_per_minute', 'eta_seconds', 'stage',
                         'preparing', 'pausable', 'workers', 'error')
                 row = {key: job[key] for key in keys if key in job}
                 if job.get('tactical_screen', {}).get('automatic'):
