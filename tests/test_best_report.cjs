@@ -29,12 +29,13 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   return text.join('\n');
  };
  const settings={kind:'best',best:1,side:0,plan:{search:4040,proof:960,total:5000,rounds:[2000,400,400,400,400,440],looks:[240,480,720,960]},
-  contexts:[{opponent:'Rovers',reverse:0,side:0},{opponent:'Rovers',reverse:1,side:1}],
+  contexts:[{base:0,opponent:'Rovers',reverse:0,side:0},{base:0,opponent:'Rovers',reverse:1,side:1},{base:1,opponent:'United',reverse:0,side:0},{base:1,opponent:'United',reverse:1,side:1}],
   options:[{kind:'cell',phase:0,slot:8,player:'Ann',position:'AMC',role:3,group:'位置与角色',option:'Standard',baseline_option:'Standard',baseline_position:'MC',adjustments:['Tempo'],factor:0},
    {kind:'team',phase:1,slot:null,player:null,position:null,group:'Width',option:'Wider',baseline_option:'Standard',adjustments:[],factor:1}]};
  const best={options:[0,1],gain:.41,low:.1,high:.72};
  const proof=(look,verdict,gain,low,high)=>({look,looks:4,total:960,won:{own:1.3,new:1.5,against:false},matches:{own:120*look,new:120*look},gain,low,high,own:.2,new:.2+(gain??0),verdict,
-  blocks:[{context:0,own:.1,new:.5,gain:.4,matches:120},{context:1,own:.3,new:.6,gain:.3,matches:120}]});
+  blocks:[{context:0,own:.1,new:.5,gain:.4,matches:120},{context:1,own:.3,new:.6,gain:.3,matches:120},
+   {context:2,own:-.1,new:0,gain:.1,matches:90},{context:3,own:.2,new:.5,gain:.3,matches:30}]});
  const show=(status,table)=>{
   const html=context.tacticalReport({id:'j1',status,tactical_screen:settings,tactical_report:table});
   return {html,text:english(html)};
@@ -72,7 +73,13 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/\+0\.20[^]*\+0\.55/);
  assert.match(view.html,/data-best-stop="j1"/);
  assert.match(view.text,/Stop and keep this result/);
- assert.match(view.text,/By opponent and venue\n/);
+ // Each opponent once, home and away together.
+ assert.match(view.text,/xG difference by opponent\nOpponent\n(?!Venue)[^]*Rovers\n\+0\.20\n\+0\.55\n\+0\.35\n240\nUnited\n-0\.03\n\+0\.13\n\+0\.15\n120/);
+ assert.doesNotMatch(view.text,/\b([Hh]ome|[Aa]way|[Vv]enue)\b/);
+ // One row per team quality as well, where several were played.
+ {const contexts=settings.contexts;context.labMatchupNames={underdog:'劣势',even:'势均力敌'};settings.contexts=contexts.map((row,index)=>({...row,opponent:'Rovers',matchup:index<2?'underdog':'even'}));
+  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.20[^]*Rovers\nEvenly matched\n-0\.03/);
+  settings.contexts=contexts;}
  // While the proof runs, the measured difference is progress, not advice.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'unclear',.1,-.2,.4)});
  assert.match(view.text,/Proof in progress\. Estimated points per match so far \+0\.10 \(95% range -0\.20 to \+0\.40\)\./);

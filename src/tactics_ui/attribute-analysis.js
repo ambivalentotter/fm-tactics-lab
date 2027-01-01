@@ -201,6 +201,20 @@ async function openAttributeScreen() {
  estimate();
 }
 
+// The validation against each opponent; its home and away matches count together.
+function attributeOpponents(opponents){
+ const rows=new Map(),seen=new Map();
+ for(const {name,matchup,reverse,n,delta} of opponents){
+  // Two opponents of one name stay apart.
+  const place=JSON.stringify([name,matchup,reverse]),number=(seen.get(place)||0)+1,key=JSON.stringify([name,matchup,number]);
+  seen.set(place,number);
+  if(!rows.has(key))rows.set(key,{name,matchup,n:0,delta:null});
+  const row=rows.get(key),all=row.n+n;
+  if(n)row.delta=((row.delta??0)*row.n+delta*n)/all;
+  row.n=all;
+ }
+ return [...rows.values()];
+}
 function attributeResearchReport(job) {
  const settings = job.attribute_screen;
  const rows = job.attribute_report || [];
@@ -265,7 +279,7 @@ function attributeResearchReport(job) {
    <div class="table-scroll"><table><thead><tr><th>实际收益排名</th><th>每点敏感度排名</th><th>候选属性</th><th>原值 → 测试值</th>${estimated?'<th>探索估计积分变化</th><th>验证估计积分变化</th><th>验证净 xG 变化</th>':'<th>探索 xG 差变化</th><th>验证总影响</th>'}<th>每点敏感度</th><th>95% 区间</th><th>探索／验证配对</th><th>证据等级</th></tr></thead><tbody>
    ${all.map((row,index)=>`<tr><td>${row.n===validationCount&&row.xg_difference_per_three!=null?index+1:'—'}</td><td>${sensitivityRank.get(row.attribute)??'—'}</td><td>${label(row)}</td><td>${testedRange(row)}</td><td>${number(row.exploration.metrics[measure].delta)}</td><td>${number(row.xg_difference_per_three)}</td>${estimated?`<td>${number(row.metrics.xg_difference?.delta)}</td>`:''}<td>${number(row.xg_difference_per_point)}</td><td>${range(row)}</td><td>${row.exploration.n} / ${row.n}</td><td>${conclusion(row)}</td></tr>
     <tr><td colspan="${estimated?11:10}"><small>角色相关球队指标：${roleKeys.map(([key,name])=>`${name} ${number(row.metrics[key]?.delta)}`).join(' / ')}；正种子 ${row.positive_seed_rate==null?'—':`${(100*row.positive_seed_rate).toFixed(0)}%`}<br>${evidence(row)}<br>
-     ${row.opponents.map(op=>`<span translate="no">${esc(op.name)}</span>${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}${settings.home_away?` · ${op.reverse!==settings.side?'客场':'主场'}`:''}：${number(op.delta)}，${op.n} 对`).join('；')}</small></td></tr>`).join('')}
+     ${attributeOpponents(row.opponents).map(op=>`<span translate="no">${esc(op.name)}</span>${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}：${number(op.delta)}，${op.n} 对`).join('；')}</small></td></tr>`).join('')}
    </tbody></table></div></details>`;
  }).join('');
  return `<section class="card match-statistics" id="attribute-recommendations"><div class="card-head"><h3>关键属性推荐总览</h3><button class="button" id="export-attribute-report">导出独立报告</button></div>
