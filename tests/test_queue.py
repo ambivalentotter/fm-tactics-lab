@@ -57,7 +57,7 @@ class QueueCase(HistoryCase):
                     test.inputs.setdefault(name, set()).add(hashlib.sha256(task['config'].read_bytes()).hexdigest())
                     task['path'].write_text(f"log {task['seed']}", encoding='utf8')
                     xg = int(hashlib.sha256(f"{task['variant']} {task['seed']}".encode()).hexdigest()[:4], 16)/20000
-                    teams = [{'xg': xg, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2
+                    teams = [{'xg': xg, 'possession': .5, 'shots': 9, 'shots_on_target': 3, 'completed_passes': 5, 'passes': 10}] * 2
                     teams[1] = {**teams[1], 'xg': 1.6}
                     result({**match(task['seed'], 0), 'verified': True, 'variant': task['variant'], 'log': task['path'].name,
                             'log_sha256': hashlib.sha256(task['path'].read_bytes()).hexdigest(), 'statistics': {'teams': teams}})
@@ -173,7 +173,7 @@ class OrderTests(QueueCase):
 
     def test_the_tactics_of_one_that_waited_are_checked_when_its_turn_comes(self):
         a, b, c, d = self.add(), self.add('Second'), self.add(), self.start_plan(
-            'Lab', plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+            'Lab', plan='automatic', kind='role', slots=[9], groups=[], target=.32, confidence=.8, direction='improve', interactions='flag')
         real = app.legality.judge
 
         def judge(server, tactic, base=None):
@@ -356,7 +356,7 @@ class SeveralTests(QueueCase):
 class PlannedTests(QueueCase):
     """Experiments planned in rounds: each round follows from the results of the ones before."""
     def test_the_same_rounds_and_results_as_alone(self):
-        plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+        plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.32, confidence=.8, direction='improve', interactions='flag')
 
         def outcome(key):
             self.until(lambda: app.JOBS[key]['status'] not in ('queued', 'running'), 300)
