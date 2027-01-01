@@ -2465,17 +2465,20 @@ class Handler(BaseHTTPRequestHandler):
         'enhanced.css', 'enhanced-analytics.js', 'season-panel.js',
     }
 
-    @staticmethod
-    def _is_loopback_host(host):
-        if not host:
-            return True
-        bare = host.strip().lower()
-        if bare.startswith('['):
-            end = bare.find(']')
-            name = bare[:end + 1] if end > 0 else bare
-        else:
-            name = bare.split(':', 1)[0]
-        return name in ('127.0.0.1', 'localhost', '[::1]')
+    def refusal(self):
+        """Why a request is not answered, or None. Saves and tactics are for pages this server sent itself.
+
+        The name of the host tells a page whose own name was pointed at this computer."""
+        host = self.headers.get('Host') or ''
+        if not re.fullmatch(r'(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?', host, re.I):
+            return '拒绝非本机 Host 访问'
+        # Another program on this computer counts as the same site, but not as the same origin.
+        if self.headers.get('Sec-Fetch-Site', 'none') not in ('same-origin', 'none'):
+            return '拒绝跨站调用'
+        origin = self.headers.get('Origin')
+        if origin and origin != f'http://{host}':
+            return '拒绝跨站调用'
+        return None
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):
         body = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode('utf8')
@@ -2495,52 +2498,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _binary_asset(self, name):
-        fallback_map = {'app-icon.png': 'app-icon.png', 'favicon.ico': 'app-icon.ico'}
-        for candidate in (WEB / name, Path(__file__).resolve().parents[1] / 'assets' / fallback_map.get(name, name)):
-            if candidate.is_file():
-                return candidate.read_bytes()
-        return None
-
     def do_GET(self):
-        if not self._is_loopback_host(self.headers.get('Host')):
-            return self.send({'error': '拒绝非本机 Host 访问'}, 403)
+        reason = self.refusal()
+        if reason:
+            return self.send({'error': reason}, 403)
         path = urlparse(self.path).path
         name = 'index.html' if path == '/' else path.removeprefix('/')
-        if name == 'manifest.json':
-            manifest = {
-                'name': 'FM27 战术实验室 · 增强版',
-                'short_name': 'FM27 战术实验室',
-                'start_url': '/',
-                'display': 'standalone',
-                'background_color': '#121218',
-                'theme_color': '#7c3aed',
-                'icons': [
-                    {'src': '/app-icon.png', 'sizes': '512x512', 'type': 'image/png'},
-                    {'src': '/favicon.ico', 'sizes': '256x256', 'type': 'image/x-icon'},
-                ],
-            }
-            return self.send(manifest, kind='application/manifest+json; charset=utf-8')
-        if name in ('app-icon.png', 'favicon.ico'):
-            blob = self._binary_asset(name)
-            if blob is not None:
-                kind = 'image/png' if name.endswith('.png') else 'image/x-icon'
-                return self.send(blob, kind=kind)
-            return self.send({'error': '不存在'}, 404)
         if name in self.assets:
             kind = {'html':'text/html', 'js':'text/javascript', 'css':'text/css'}[name.rsplit('.', 1)[1]]
             return self.send((WEB/name).read_bytes(), kind=kind+'; charset=utf-8')
         return self.send(*TacticsApi(self.path).get())
 
     def do_POST(self):
-        if not self._is_loopback_host(self.headers.get('Host')):
-            return self.send({'error': '拒绝非本机 Host 访问'}, 403)
-        origin = self.headers.get('Origin')
-        if origin and origin != f'http://{self.headers.get("Host")}':
-            return self.send({'error':'拒绝跨站调用'}, 403)
-        fetch_site = (self.headers.get('Sec-Fetch-Site') or '').strip().lower()
-        if fetch_site == 'cross-site':
-            return self.send({'error':'拒绝跨站调用'}, 403)
+        reason = self.refusal()
+        if reason:
+            return self.send({'error': reason}, 403)
         try:
             length = int(self.headers.get('Content-Length', 0))
             if not 0 < length <= request_size_limit(self.path):
@@ -2583,7 +2555,6 @@ def initialize_service():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--stdio', action='store_true')
     args = parser.parse_args()
@@ -2591,8 +2562,8 @@ def main():
     if args.stdio:
         from desktop_stdio import serve
         return serve(TacticsApi, request_size_limit)
-    server=ThreadingHTTPServer((args.host,args.port),Handler)
-    print(f'FM27 tactics lab: http://{args.host}:{args.port}',flush=True)
+    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    print(f'FM27 tactics lab: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:
