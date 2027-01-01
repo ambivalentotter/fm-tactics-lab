@@ -265,6 +265,7 @@ window.FM27EnglishMessages = {
  "无法打开数据目录：{}": "The data folder could not be opened: {}",
  "拒绝非本机 Host 访问": "Only this computer can open the app, as localhost or 127.0.0.1",
  "赛季": "Season",
+ "联赛": "League",
  "打开推演配置 (.json)": "Open experiment setup (.json)",
  "保存推演配置 (.json)": "Save experiment setup (.json)",
  "仅用于本推演软件载入完整实验配置；游戏内请导入 .fmf": "Opens a complete setup in this app. The game itself imports .fmf files",

@@ -434,7 +434,7 @@ function showLeagueRun(opponents,leagueSize,notes){
  count.oninput=update;
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  start.onclick=()=>{
-  const leagueRun={two_rounds:retest.checked,retest_count:retest.checked?Number(count.value):0,
+  const leagueRun={whole_league:true,two_rounds:retest.checked,retest_count:retest.checked?Number(count.value):0,
                    opponents:opponents.map(({key})=>({key}))};
   dialog.close();
   void run({count:2,leagueRun});

@@ -707,7 +707,8 @@ def create_save_job(data):
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
              'runs':[],'metrics':{},'failures':[],'active':[],'created':time.time(),
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
-             **new_experiment_name(data, experiment_context.run_name(reference,scenario,setups)),
+             **new_experiment_name(data, experiment_context.league_name('联赛',scenario['teams'][0]['name']) if data.get('whole_league')
+                                   else experiment_context.run_name(reference,scenario,setups)),
              'experiment_type':'save_opponents','schedule':{},'variant_names':{},'team_names':{},
              'mode':'comparison'if reference else'single','event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
              'match_conditions':experiment_conditions(scenario,reference),

@@ -29,6 +29,11 @@ def run_name(reference, scenario, setups, side=0):
                       for given in (reference['teams'][side].get('tactic_name'), name))
 
 
+def league_name(kind, club):
+    """What a season or a run against the whole league is called: after the club, not after its tactic."""
+    return f"{desktop_locale.localize(kind)} · {(club or desktop_locale.localize('主队')).strip()[:60].rstrip()}"
+
+
 def tactic_description(scenario, tested_side=0, include_opponent=False):
     team = scenario['teams'][tested_side]
     strategy = ('mentality', 'instructions', 'native_extra_team_bits', 'phases', 'setpieces')
