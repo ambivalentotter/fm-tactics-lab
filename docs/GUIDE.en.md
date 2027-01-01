@@ -80,6 +80,8 @@ While matches are being played, every start button (Run matches, save matches, s
 
 The results page stays on the experiment you opened while others start, play and end. After closing the app the queue is kept in order, and interrupted experiments are marked paused. Nothing starts by itself: **Start queue** goes on. An experiment that was still reading opponents from a save when the app was closed has to be started again.
 
+Steam does not open Football Manager while matches are being played, so start the game before the matches. **Start Football Manager**, at the bottom left of every page, pauses the running experiments, starts the game through Steam and then resumes exactly those it paused.
+
 ## Results
 
 **Experiment results** shows totals, averages and single matches. Failed matches are listed separately and do not count. Results can be exported as CSV.
