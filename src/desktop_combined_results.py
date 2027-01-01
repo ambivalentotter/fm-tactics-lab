@@ -5,8 +5,8 @@ the two teams' tactics, each read as if its team played at home, and the setting
 set pieces with takers and captain, familiarity, match settings and engine. A match is the input with its seed. Experiments that played the same input
 with the same seed played the same match, whichever tactic each of them was testing.
 
-New experiments save these fingerprints for every match input in fingerprint.json, with the app
-version. Older ones are worked out from their saved inputs when first asked for. What is needed of a
+New experiments save these fingerprints for every match input in fingerprint.json, with the
+versions of the app. Older ones are worked out from their saved inputs when first asked for. What is needed of a
 finished experiment is kept in a cache folder beside the experiments. A match whose inputs cannot be
 established is left out and counted.
 """
@@ -351,7 +351,7 @@ class Recorder:
             if experiment and len(inputs) > before:
                 from desktop_storage import write_text_atomic
                 write_text_atomic(directory / FINGERPRINTS, [json.dumps(
-                    {'version': VERSION, 'app_version': app.APP_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
+                    {'version': VERSION, 'app_version': app.APP_VERSION, 'fork_version': app.FORK_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
                     ensure_ascii=False, separators=(',', ':'))])
         except OSError:
             pass
