@@ -40,14 +40,6 @@ def _instructions(value,label):
     return result
 
 
-def _source_plan(value,label):
-    if not isinstance(value,dict)or set(value)!={'value','signature'}or not isinstance(value['value'],dict):raise ValueError(label+'原生方案来源无效')
-    signature=value['signature']
-    if not isinstance(signature,str)or len(signature)!=64 or any(c not in '0123456789abcdef'for c in signature.lower()):
-        raise ValueError(label+'原生方案签名无效')
-    return {'value':copy.deepcopy(value['value']),'signature':signature}
-
-
 def _cell(value,label):
     if not isinstance(value,dict):raise ValueError(label+'位置格式无效')
     position=value.get('position');role=value.get('role');duty=value.get('duty')
@@ -76,11 +68,9 @@ def _tactic(value,label):
     extra=value.get('native_extra_team_bits')
     if (not isinstance(extra,str)or not extra.isascii()or not extra.isdigit()or len(extra)>39
             or int(extra)>=1<<128):raise ValueError(label+'附加原生战术选项无效')
-    tactic={'tactic_name':name,'mentality':_integer(value.get('mentality'),1,7,label+'比赛心态'),
+    return {'tactic_name':name,'mentality':_integer(value.get('mentality'),1,7,label+'比赛心态'),
         'instructions':_instructions(value.get('instructions'),label+'球队指令'),
         'native_extra_team_bits':str(int(extra)),'phases':_phases(value.get('phases'),label)}
-    if value.get('native_source_plan')is not None:tactic['native_source_plan']=_source_plan(value['native_source_plan'],label)
-    return tactic
 
 
 def _entry(value,number):
@@ -113,7 +103,6 @@ def entry_from_team(team,name=None):
     entry={'name':name,'weight':1,'tactic':{'tactic_name':tactic_name,'mentality':team.get('mentality'),
         'instructions':team.get('instructions'),'native_extra_team_bits':team.get('native_extra_team_bits'),
         'phases':team.get('phases')}}
-    if 'native_source_plan'in team:entry['tactic']['native_source_plan']=copy.deepcopy(team['native_source_plan'])
     return _entry(entry,0)
 
 
@@ -174,7 +163,6 @@ def apply(team,entry):
     team['native_extra_team_bits']=tactic['native_extra_team_bits']
     team['phases']=copy.deepcopy(tactic['phases'])
     team.pop('native_source_plan',None)
-    if 'native_source_plan'in tactic:team['native_source_plan']=copy.deepcopy(tactic['native_source_plan'])
     return team
 
 

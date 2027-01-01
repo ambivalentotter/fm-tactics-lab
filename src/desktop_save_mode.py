@@ -28,7 +28,7 @@ import desktop_observed_plans
 import desktop_real_generation
 import desktop_real_library
 import desktop_coach_presets
-import desktop_source_plans
+import desktop_legality as legality
 import desktop_game_db_names
 import desktop_locale
 import desktop_save_export
@@ -1037,17 +1037,20 @@ class SaveLibrary:
         self.write(cached,parsed)
         return parsed
 
-    def apply_plan(self, team, plan):
-        app=self.app
+    def apply_plan(self, team, plan, named=False, theirs=False):
+        """Put a tactic that the game's reader took apart on a team. Refused, with every reason at once, if it breaks
+        the game's rules. named: the team's players are those who play it, so the reasons may name them.
+        theirs: the game made this tactic for a computer club, see desktop_legality.remember."""
+        app=self.app;more=[]
         bits=int.from_bytes(bytes.fromhex(plan['team_bits']),'little')
         team.update(mentality=plan['mentality'],native_extra_team_bits=str(bits&~app.TEAM_KNOWN_MASK))
         for g in app.GROUPS.values():
             values=[o['id'] for o in g['options'] if o['native_bit'] and bits>>o['native_bit']&1]
-            if len(values)>1:
-                raise ValueError('源战术含不能无损表示的同组指令')
+            if len(values)>1:more.append((None,None,f'球队指令“{g["label"]}”同时有多个选项'))
             # A few groups have no option without a bit: the source must name one of theirs.
             values=values or [o['id'] for o in g['options'] if not o['native_bit']][:1]
-            if not values:raise ValueError('源战术缺少球队指令：'+g['label'])
+            if not values:
+                more.append((None,None,'源战术缺少球队指令：'+g['label']));values=[g['options'][0]['id']]
             team['instructions'][str(g['id'])]=values[0]
         mapping=[i if v==255 else v for i,v in enumerate(plan['mapping'])]
         if sorted(mapping)!=list(range(11)):
@@ -1058,18 +1061,18 @@ class SaveLibrary:
                 pos=next((p['id'] for p in app.POSITIONS.values() if p['mask']==r['position']),None)
                 flags=int(r['role_flags'])
                 role=next((v['id'] for v in app.ROLES.values() if v['phase']==phase and int(v['flags'])==flags&app.ROLE_MASK),None)
-                if pos is None or role is None:
-                    raise ValueError('源战术包含尚未映射的位置或角色')
                 pi=int(r['pi_flags'])
                 known=sum(1<<v for v in {o['id'] for g in app.PIS.values() for o in g['options'] if o['id']})
-                if pi&~known:
-                    raise ValueError('源战术包含尚未映射的个人指令，不静默丢弃')
-                if any(sum(bool(pi>>o['id']&1) for o in g['options'] if o['id'])>1 for g in app.PIS.values()):
-                    raise ValueError('源战术含不能无损表示的同组个人指令')
-                team['phases'][phase][i]={'position':pos,'role':role,'duty':str(flags&~app.ROLE_MASK),
+                if pi&~known:more.append((phase,i,'含有本工具不认识的个人指令'))
+                more+=[(phase,i,f'个人指令“{g["label"]}”同时有多个选项') for g in app.PIS.values()
+                       if sum(bool(pi>>o['id']&1) for o in g['options'] if o['id'])>1]
+                # An unknown place or role keeps the game's number, so that the check can name it.
+                team['phases'][phase][i]={'position':pos or str(r['position']),'role':role or str(flags&app.ROLE_MASK),'duty':str(flags&~app.ROLE_MASK),
                     'instructions':{str(g['id']):next((o['id'] for o in g['options'] if o['id'] and pi>>o['id']&1),0) for g in app.PIS.values()},
                     'target_player':r['target_player'],'target_position':r['target_position']}
-        desktop_source_plans.sign(app,team)
+        tactic=team if named else {key:team[key]for key in ('mentality','instructions','phases')}
+        legality.refuse([(legality.name_of(tactic),legality.check(app,tactic,more=more))],forms_only=theirs)
+        if theirs:legality.remember(app,tactic if named else {**tactic,'native_extra_team_bits':team['native_extra_team_bits']})
 
     def player_values(self, p):
         positions=['gk','sw','dl','dc','dr','dm','ml','mc','mr','aml','amc','amr','stc','wbl','wbr']
@@ -1176,7 +1179,7 @@ class SaveLibrary:
         scenario['teams'][side] = team
         return self.app.validate_scenario(scenario)['teams'][side]
 
-    def load_team(self, key, club, index, selected, side, scenario, substitutes=None):
+    def load_team(self, key, club, index, selected, side, scenario, substitutes=None, theirs=False):
         if index=='board':return desktop_league_testing.load_board(self,key,int(club),scenario,side,selected,substitutes)
         folder=self.folder(key);data=dataset(folder/'dataset.json')
         app=self.app
@@ -1190,7 +1193,7 @@ class SaveLibrary:
         if selected is None:
             starts=sorted((s for s in data['selections'] if s.get('club_uid')==club and s.get('team_slot')==0 and not s['substitute']),key=lambda s:s['slot'])
             automatic=copy.deepcopy(scenario['teams'][side])
-            self.apply_plan(automatic,self.parsed_plan(key,index))
+            self.apply_plan(automatic,self.parsed_plan(key,index),theirs=theirs)
             by_slot = {s['slot']: s.get('source_uid') for s in starts}
             saved_reserves = [s.get('source_uid') for s in sorted(
                 (s for s in data['selections'] if s.get('club_uid') == club
@@ -1211,7 +1214,7 @@ class SaveLibrary:
         if len(selected)!=11 or len(set(selected))!=11 or any(u not in people for u in selected):
             raise ValueError('首发必须是该队11名不同的已解析球员')
         team=scenario['teams'][side]
-        self.apply_plan(team,self.parsed_plan(key,index))
+        self.apply_plan(team,self.parsed_plan(key,index),theirs=theirs)
         setpiece_count=0
         setpiece_warnings=[]
         for kind, rows in data.get('setpieces',{}).get(str(tactic['team_id']),{}).items():
@@ -1363,7 +1366,7 @@ class SaveLibrary:
                 raise ValueError('在线选秀对手方案不可用')
             tactic = data['tactics'][index]
             scenario = copy.deepcopy(self.app.DEFAULT)
-            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario)
+            result = self.load_team(key, tactic['club_uid'], index, None, 1, scenario, theirs=True)
             return result['scenario']['teams'][1]
         if str(candidate).startswith(('league-coach:','saved-club:')):
             return desktop_league_testing.opponent_team(self,key,candidate)
@@ -1396,7 +1399,7 @@ class SaveLibrary:
                 cells.append({'position':struct.unpack_from('<I',b)[0],'role_flags':str(struct.unpack_from('<Q',b,64)[0]),
                     'pi_flags':pi['flags'],'target_player':pi['target_player'],'target_position':pi['target_position']})
             plan['phases'].append(cells)
-        self.apply_plan(team,plan)
+        self.apply_plan(team,plan,theirs=True)
         native_club=struct.unpack_from('<I',bytes.fromhex(original['header_hex']),0x2c)[0]
         _,_,native_to_local=self.native_club_map(folder,data)
         club=native_to_local.get(native_club)

@@ -74,8 +74,10 @@ class RunTests(unittest.TestCase):
         for entry, shape in zip(value['away_tactic_pool']['entries'], shapes):
             for cells in entry['tactic']['phases']:
                 for cell, position in zip(cells, shape):
-                    cell['position'] = position
-        value['rules'] = 'lab'
+                    cell.update(position=position, instructions=dict.fromkeys(cell['instructions'], 0))
+            for phase, cells in enumerate(entry['tactic']['phases']):
+                for cell in cells:
+                    app.role_duty.give(cell, app.role_options(cells, phase, cell['position'])[0])
         return value
 
     def test_mixed_opponents_are_automatic_and_the_tested_team_is_not_touched(self):
@@ -85,7 +87,7 @@ class RunTests(unittest.TestCase):
         for matchup, opponent_ca in ((None, 138), ('underdog', 169)):
             for home_away in (False, True):
                 with self.subTest(matchup=matchup, home_away=home_away):
-                    job = self.run_job(edited, reference=scenario('Other', 2, rules='lab'), home_away=home_away,
+                    job = self.run_job(edited, reference=scenario('Other', 2), home_away=home_away,
                                        **({'matchup': matchup} if matchup else {}))
                     self.assertEqual(job['run_conditions'].get('opponent_ca'), None if matchup else 138)
                     self.assertEqual(len(job['_pool_variants']), 4 if home_away else 2)

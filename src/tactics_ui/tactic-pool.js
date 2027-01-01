@@ -43,7 +43,7 @@ function poolEmpty(){
 function poolTable(pool,total){
  const rows=pool.entries.map((entry,index)=>{
   const weight=entry.weight||1;
-  return `<tr><td><span title="${esc(entry.tactic?.tactic_name||entry.name)}">${esc(entry.name)}</span></td><td><input type="number" min="1" max="1000" step="1" value="${weight}" data-pool-weight="${index}" aria-label="比例"></td><td class="count">${total?pct(weight/total):'0%'}</td><td class="count" data-pool-count="${index}"></td><td><button type="button" class="button small ghost" data-pool-remove="${index}">删除</button></td></tr>`;
+  return `<tr><td><span title="${esc(entry.tactic?.tactic_name||entry.name)}">${esc(entry.name)}</span>${entryFindings(entry).length?`<div class="constraint-note" role="note"><b>不符合游戏规则</b>${entryFindings(entry).map(text=>`<div>${esc(text)}</div>`).join('')}</div>`:''}</td><td><input type="number" min="1" max="1000" step="1" value="${weight}" data-pool-weight="${index}" aria-label="比例"></td><td class="count">${total?pct(weight/total):'0%'}</td><td class="count" data-pool-count="${index}"></td><td><button type="button" class="button small ghost" data-pool-remove="${index}">删除</button></td></tr>`;
  }).join('');
  return `<div class="table-scroll"><table class="pool-table"><thead><tr><th>战术</th><th>比例</th><th>实际占比</th><th>场数</th><th>删除</th></tr></thead><tbody>${rows}</tbody></table></div><p class="tiny muted">对手球员完全相同，CA ${catalog.lab_matchups[0].tested_ca}，或按球队实力设定。</p><p class="notice" data-pool-left-out role="status" hidden></p>`;
 }
@@ -67,13 +67,14 @@ async function importPoolFiles(files){
 }
 async function poolImportFiles(event){
  const files=[...event.target.files];if(!files.length)return;
+ clearActionError();
  const button=$('#pool-import-fmf');if(button){button.disabled=true;button.textContent='正在导入…'}
  const {imported,failures}=await importPoolFiles(files);
  if(imported&&randomSelectionPending){poolData().enabled=true;randomSelectionPending=false;save()}
  event.target.value='';
  render();
  toast(imported?`已导入 ${imported} 套战术`+(failures.length?`，${failures.length} 个失败`:''):'没有导入成功');
- if(failures.length)setTimeout(()=>toast(failures[0]),1200);
+ if(failures.length)showActionError('部分战术未导入',failures.join('\n'));
 }
 function bindPool(){
  if(randomOptions.hidden)return;
@@ -164,7 +165,7 @@ function labConditions(root,{career,side:testedSide,onChange,onEdit=()=>{}}){
   if(career)return;
   const opponent=state.teams[1-testedSide()];
   const row=(key,name,note='')=>`<label class="attribute-slot-option"><input type="checkbox" data-cond-opponent="${key}" ${chosen.has(key)?'checked':''}><span><span translate="no">${esc(name)}</span>${note?`<small>${note}</small>`:''}</span></label>`;
-  get('list').innerHTML=row('current',opponent.tactic_name||FM27I18n.translate('未命名战术'),'当前对手')+entries().map((entry,index)=>row(index,entry.name)).join('');
+  get('list').innerHTML=row('current',opponent.tactic_name||FM27I18n.translate('未命名战术'),'当前对手')+entries().map((entry,index)=>row(index,entry.name,entryFindings(entry).length?'不符合游戏规则':'')).join('');
   root.querySelectorAll('[data-cond-opponent]').forEach(input=>input.onchange=()=>{
    const key=input.dataset.condOpponent==='current'?'current':Number(input.dataset.condOpponent);
    input.checked?chosen.add(key):chosen.delete(key);showCount();onChange();

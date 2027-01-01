@@ -131,7 +131,7 @@ def opponent_team(lib,key,candidate):
     if candidate.startswith('saved-club:'):
         _,club,index=candidate.split(':');club=int(club);index=int(index)
         lib.ensure_rosters(lib.folder(key),[club])
-        return lib.load_team(key,club,index,None,1,copy.deepcopy(app.DEFAULT))['scenario']['teams'][1]
+        return lib.load_team(key,club,index,None,1,copy.deepcopy(app.DEFAULT),theirs=True)['scenario']['teams'][1]
     league,ident=candidate[len('league-coach:'):].rsplit(':',1)
     value=coach_catalog(lib,key,league)
     t=next((t for t in value['teams'] if t['team_id']==int(ident)),None)

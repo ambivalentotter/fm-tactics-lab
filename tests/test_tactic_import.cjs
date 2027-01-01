@@ -4,13 +4,13 @@ const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/desktop-work
 const script=source.slice(0,source.indexOf('// Document leases survive'));
 const team=(name,tactic_name,player)=>({name,tactic_name,players:[{name:player}]});
 function board(change={},answers={}){
- const calls=[],store={},shown={toasts:[],errors:[],saved:0,drafts:0,drawn:0,compared:0};
+ const calls=[],store={},shown={toasts:[],errors:[],notes:[],saved:0,drafts:0,drawn:0,compared:0};
  const input={},context=vm.createContext({
   state:{teams:[team('Board club','Old','Board player'),team('Visitors','Theirs','Visitor')]},reference:'before',side:1,slot:0,view:'tactics',
   saveMode:'save',saveInfo:{id:'save',status:'complete'},saveClub:7,saveLoaded:null,
   saveRoster:{picks:[1,2],bench:[3],manualSelection:true,tacticChoice:'0'},
   toolbar:()=>'',bind(){},render(){},clearActionError(){},clone:structuredClone,btoa,esc:String,$$:()=>[],$:()=>input,
-  toast:text=>shown.toasts.push(text),showActionError:(title,text)=>shown.errors.push(text),
+  toast:text=>shown.toasts.push(text),showRuleNotes:(name,notes)=>shown.notes.push([name,notes]),showActionError:(title,text)=>shown.errors.push(text),
   save:()=>shown.saved++,saveModeDraft:()=>shown.drafts++,drawSaveMode:()=>shown.drawn++,storeComparisonReference:()=>shown.compared++,
   localStorage:{setItem:(key,value)=>store[key]=value},
   api:async(url,data)=>{
@@ -87,6 +87,11 @@ const before=JSON.stringify(board().context.state);
   assert.equal(page.context.state.teams[0].tactic_name,'Counter 4231');
   assert.match(page.shown.toasts[0],/：Counter 4231$/);
  }
+
+ // What the game keeps without offering it is shown, and the tactic is loaded.
+ page=board({saveMode:'free'},{'/api/import-fmf':{scenario:JSON.parse(before),report:{notes:['one','two']}}});
+ await page.open();
+ assert.deepEqual([structuredClone(page.shown.notes),page.shown.errors,page.shown.saved],[[['Old',['one','two']]],[],1]);
 
  // Files that cannot be a tactic are not sent, and a file read without the engine says so.
  for(const [name,size,reason] of [['tactic.json',4,/请选择比赛战术 FMF 文件/],['tactic.fmf',4*1024*1024+1,/超过 4 MB/]]){

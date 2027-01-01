@@ -118,7 +118,7 @@ def preview(lib,key,own,opponent,scenario):
             plans=[r for r in rows if r.get('event')=='source_generation_readback']
             if len(plans)!=2:raise ValueError('预览缺少完整的双方原生战术')
             plan=next(p for p in plans if p['side']==1)
-            lib.apply_plan(result,plan)
+            lib.apply_plan(result,plan,theirs=True)
             indices={p.get('source_uid'):i for i,p in enumerate(result['players'][:result['roster_size']])}
             result['lineup']=[indices[uid]for uid in plan['lineup_source_uids']]
             value={'team':result,'source':{**opponent,'native_preview':True,'preview_seed':0,

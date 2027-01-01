@@ -31,7 +31,7 @@
   let binary='';
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   const team=(await api('/api/import-fmf',{side:0,scenario:clone(state),file_base64:btoa(binary)})).scenario.teams[0];
-  const tactic=Object.fromEntries(['tactic_name','mentality','instructions','native_extra_team_bits','phases','native_source_plan'].filter(key=>key in team).map(key=>[key,team[key]]));
+  const tactic=Object.fromEntries(['tactic_name','mentality','instructions','native_extra_team_bits','phases'].filter(key=>key in team).map(key=>[key,team[key]]));
   return {label:tactic.tactic_name||file.name,request:{tactic_b:tactic}};
  }
 

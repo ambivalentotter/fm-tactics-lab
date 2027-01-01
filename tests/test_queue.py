@@ -96,6 +96,10 @@ class QueueCase(HistoryCase):
         return self.post('/api/run', {'scenario': scenario(name), 'workers': workers, 'seed_mode': 'fixed', 'first_seed': 1, 'count': count,
                                       **more}, 202)['id']
 
+    def start_plan(self, name='Mine', **changes):
+        return self.post('/api/run-tactical-screen', dict(scenario=scenario(name), side=0, home_away=True, opponents='current', phases=[0], workers=4,
+                                                          seed_mode='fixed', first_seed=7, **changes), 202)['id']
+
     def states(self):
         rows = self.get('/api/queue')['experiments']
         return {state: [row['id'] for row in rows if row['state'] == state] for state in ('playing', 'waiting', 'paused')}
@@ -152,22 +156,56 @@ class OrderTests(QueueCase):
         self.ended(a, b)
         self.assertEqual((self.inputs[b], self.played[b]), ({expected}, [('B', 7), ('B', 8), ('B', 9)]))
 
-    def test_a_large_experiment_is_read_back_from_its_folder(self):
-        with patch.object(desktop_queue.ExperimentQueue, 'KEPT_INPUTS', 0):
-            a, b = self.add(), self.add(count=3)
-            self.assertIsNone(app.POOL.waiting[0].call)
+    def test_one_that_waited_is_read_back_from_its_folder(self):
+        a, b = self.add(), self.add(count=3)
+        self.assertIsNone(app.POOL.waiting[0].call)
         self.free = True
         self.ended(a, b)
         self.assertEqual(self.played[b], [('B', 1), ('B', 2), ('B', 3)])
 
     def test_a_waiting_experiment_whose_files_were_changed_fails_and_the_next_one_starts(self):
-        with patch.object(desktop_queue.ExperimentQueue, 'KEPT_INPUTS', 0):
-            a, b, c = self.add(), self.add(), self.add()
+        a, b, c = self.add(), self.add(), self.add()
         (app.JOBS[b]['_dir']/'B.bin').write_bytes(b'other')
         self.free = True
         self.ended(a, c)
         self.assertEqual((app.JOBS[b]['status'], app.JOBS[b]['error']), ('error', '保存的战术输入已改变'))
         self.assertNotIn(b, self.played)
+
+    def test_the_tactics_of_one_that_waited_are_checked_when_its_turn_comes(self):
+        a, b, c, d = self.add(), self.add('Second'), self.add(), self.start_plan(
+            'Lab', plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+        real = app.legality.judge
+
+        def judge(server, tactic, base=None):
+            found = real(server, tactic, base)
+            if (tactic.get('tactic_name') or '') in ('Second', 'Lab'):
+                found.append(dict(level='illegal', kind='rule', phase=0, slot=1, text='changed rule'))
+            return found
+        with patch.object(app.legality, 'judge', judge):
+            self.free = True
+            self.ended(a, c)
+            self.ended(b, d, status='error')
+        for key in (b, d):
+            self.assertIn('changed rule', app.JOBS[key]['error'])
+            self.assertNotIn(key, self.played)
+
+    def test_one_with_the_players_state_from_a_save_can_wait_and_pause(self):
+        value = scenario()
+        for side, team in enumerate(value['teams']):
+            team['roster_size'] = 20
+            for index, player in enumerate(team['players']):
+                player['source_uid'] = 1000*(side+1)+index
+        value['save_player_state'] = {str(1000*(side+1)+index): {'condition': 9000} for side in (0, 1) for index in range(20)}
+        a, b = self.add(), self.post('/api/run', {'scenario': value, 'workers': 1, 'seed_mode': 'fixed', 'first_seed': 1, 'count': 4}, 202)['id']
+        self.allow(a)
+        self.allow(b, 2)
+        self.until(lambda: len(self.played.get(b, ())) == 2)
+        self.assertTrue(self.post('/api/pause', {'id': b})['accepted'])
+        self.ended(b, status='paused')
+        self.free = True
+        self.post('/api/resume', {'id': b, 'workers': 1}, 202)
+        self.ended(b)
+        self.assertEqual(self.played[b], [('B', seed) for seed in (1, 2, 3, 4)])
 
     def test_a_failure_or_a_cancel_does_not_stop_the_queue(self):
         a, b, c = self.add(), self.add(), self.add()
@@ -317,10 +355,6 @@ class SeveralTests(QueueCase):
 
 class PlannedTests(QueueCase):
     """Experiments planned in rounds: each round follows from the results of the ones before."""
-    def start_plan(self, **changes):
-        return self.post('/api/run-tactical-screen', dict(scenario=scenario(), side=0, home_away=True, opponents='current', phases=[0], workers=4,
-                                                          seed_mode='fixed', first_seed=7, **changes), 202)['id']
-
     def test_the_same_rounds_and_results_as_alone(self):
         plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
 
@@ -335,9 +369,8 @@ class PlannedTests(QueueCase):
         self.at_once(2)
         other, beside = self.add(count=60), self.start_plan(**plan)
         # One more that waits and is read back from its folder.
-        with patch.object(desktop_queue.ExperimentQueue, 'KEPT_INPUTS', 0):
-            waited = self.start_plan(**plan)
-            self.assertIn(waited, self.states()['waiting'])
+        waited = self.start_plan(**plan)
+        self.assertIn(waited, self.states()['waiting'])
         self.assertEqual([outcome(beside), outcome(waited)], [alone, alone])
         self.ended(other)
 
@@ -457,7 +490,7 @@ class PreparationTests(QueueCase):
         self.assertIsNotNone(entry)
         app.POOL.waiting.remove(entry)
         job.update(preparing=True)
-        play = entry.call
+        play = app.POOL._read_back(job)
 
         def prepare(job):
             if not app.picked_up(job):

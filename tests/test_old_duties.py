@@ -66,7 +66,7 @@ class OldDuties(HistoryCase):
     def test_any_other_value_stays(self):
         value = scenario('Kept')
         for slot, duty in ((4, '33554432'), (5, '67108864'), (6, '17179869184'), (7, '8388608')):
-            value['teams'][0]['phases'][0][slot]['duty'] = duty
+            value['teams'][0]['phases'][1][slot]['duty'] = duty
         value['teams'][0]['phases'][1][2]['duty'] = '0'
         reply = self.load(value)
         self.assertEqual(reply['scenario'], corrected(value))
@@ -81,16 +81,6 @@ class OldDuties(HistoryCase):
         self.assertEqual((cell['duty'], cell['instructions'][group]), ('4194304', 0))
         self.assertEqual(len(reply['duty_correction']['instructions']), 1)
         self.assertEqual(reply['scenario']['rules'], 'game')
-
-    def test_an_imported_tactic_still_counts_as_imported(self):
-        value = old(())
-        team = value['teams'][0]
-        locked_cell(value)
-        app.desktop_source_plans.sign(app, team)
-        fixed = self.load(value)['scenario']['teams'][0]
-        source = app.desktop_source_plans.baseline(app, fixed)
-        self.assertEqual(source['phases'], fixed['phases'])
-        self.assertEqual(fixed['phases'][0][5]['duty'], '4194304')
 
     def test_the_opponent_mix(self):
         value = old(())
@@ -148,7 +138,7 @@ class OldDuties(HistoryCase):
     def test_exporting_a_tactic(self):
         """The export button, and the function every tactic file goes through (also the league export)."""
         value = old()
-        value['teams'][0]['phases'][0][6]['duty'] = '67108864'  # not 0: stays, whatever the role
+        value['teams'][0]['phases'][1][6]['duty'] = '67108864'  # not 0 and without the ball: stays, whatever the role
         for export in (lambda data: self.post('/api/export-fmf', data), app.export_fmf):
             data = {'side': 0, 'scenario': copy.deepcopy(value), 'name': 'x'}
             reply = export(data)

@@ -265,7 +265,7 @@ def preview(lib,key,own_club,opponent_club,venue='H',seed=0,prepared=None):
     opponent_players=context['opponent_players']
     opponent_club_row=clubs[int(opponent_club)]
     opponent_team=_team(lib,1,opponent_club_row.get('short_name')or opponent_club_row.get('name')or'对手',opponent_players,'本场原生AI生成')
-    lib.apply_plan(opponent_team,plan)
+    lib.apply_plan(opponent_team,plan,theirs=True)
     indices={player.get('source_uid'):index for index,player in enumerate(opponent_team['players'][:opponent_team['roster_size']])}
     try:opponent_team['lineup']=[indices[uid]for uid in plan['lineup_source_uids']]
     except KeyError:raise ValueError('原版战术首发与名单不一致')
@@ -302,7 +302,7 @@ def team_from_plan(lib,key,plan,roster,club_uid,tactic_name,prepared=None):
     club=next((item for item in inputs.get('clubs')or [] if item['uid']==int(club_uid)),None)
     if club is None:raise ValueError('真实AI战术球队不属于当前执教联赛')
     team=_team(lib,1,club.get('short_name')or club.get('name')or'对手',chosen,tactic_name)
-    lib.apply_plan(team,plan)
+    lib.apply_plan(team,plan,theirs=True)
     indices={player.get('source_uid'):index for index,player in enumerate(team['players'][:team['roster_size']])}
     try:team['lineup']=[indices[uid]for uid in plan['lineup_source_uids']]
     except KeyError:raise ValueError('真实AI战术首发与名单不一致')

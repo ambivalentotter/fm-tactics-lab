@@ -51,6 +51,7 @@ async function importMatchTactic(file,target){
   saveModeDraft();drawSaveMode();
  }
  save();toast(`${target?'客队':'主队'}已加载比赛战术：${name}${result.report?.native_roundtrip_verified===false?'。未使用比赛引擎读取此文件。':''}`);
+ showRuleNotes(name,result.report?.notes);
 }
 $('#match-file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;

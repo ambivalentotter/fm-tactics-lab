@@ -66,7 +66,7 @@ def team(lib,key,candidate,side,own_team):
     club=next((c for c in registry if any(t['team_id']==tid and t.get('slot')==0 for t in c['teams'])),None)
     if club is None:raise ValueError('方案未关联到唯一一线队')
     result=copy.deepcopy(lib.app.DEFAULT['teams'][1])
-    lib.apply_plan(result,row['plans'][side])
+    lib.apply_plan(result,row['plans'][side],theirs=True)
     desktop_static_plans.roster(lib,key,club['uid'],result,ids)
     result.update(name=club.get('short_name') or club['name'],tactic_name='存档保存模板 '+str(row['offset']))
     # No opposition input exists in these TAC objects. Use an explicit neutral
@@ -94,7 +94,7 @@ def discover(lib,key,own,existing):
             if club is None or club['uid'] in existing|{own} or club['uid'] in options or not row['plans'][side]:continue
             ids=[selectors.get(str(s)) for s in row['rosters'][side]]
             try:
-                test=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(test,row['plans'][side])
+                test=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(test,row['plans'][side],theirs=True)
                 options[club['uid']]=(row,side,club,ids)
             except ValueError:continue
     lib.write(folder/f'opponent_progress_{own}.json',{'stage':f'正在读取{len(options)}支新增球队的真实球员属性'})

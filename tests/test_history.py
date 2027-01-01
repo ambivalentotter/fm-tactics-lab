@@ -34,7 +34,8 @@ class HistoryCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.runs = Path(folder.name)
+        self.runs = Path(folder.name)/'runs'
+        self.runs.mkdir()
         self.submitted = []
         for patcher in (patch.object(app, 'RUNS', self.runs), patch.object(app, 'JOBS', {}),
                         patch.object(app, 'execution_available', lambda: True),

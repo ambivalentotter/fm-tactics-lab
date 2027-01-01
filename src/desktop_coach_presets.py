@@ -191,7 +191,7 @@ def ensure(lib,key,clubs=None,slot=None):
                    'formation_code':option['formation_code'],'exact':option['exact'],
                    'position_difference':option['position_difference']}for option in options]
             preset=options[0]['preset'];match=options[0]['match']
-            test=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(test,preset)
+            test=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(test,preset,theirs=True)
             teams.append({'team_id':team_id,'club_uid':club['uid'],'name':club.get('short_name')or club['name'],
                           'coach_uid':staff_row.get('unique_id'),
                           'coach_name':staff_row.get('name')or staff_row.get('full_name')or str(staff_row.get('unique_id')),
@@ -243,7 +243,7 @@ def _preset(lib,key,candidate):
     return preset,t
 
 def _preset_team(lib,preset,name,tactic_name):
-    result=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(result,preset)
+    result=copy.deepcopy(lib.app.DEFAULT['teams'][1]);lib.apply_plan(result,preset,theirs=True)
     result.update(name=name,tactic_name=tactic_name)
     neutral=lib.app.unpack_oi(0x80000)
     result['opposition']={'players':[copy.deepcopy(neutral)for _ in result['opposition']['players']],

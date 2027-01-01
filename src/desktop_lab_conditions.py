@@ -140,9 +140,7 @@ def with_tactic(scenario, reference):
 
     def renumber(values):
         return [orders[0][value] for value in values if value in orders[0]]
-    own.pop('native_source_plan', None)
-    for key in ('tactic_name', 'mentality', 'instructions', 'native_extra_team_bits', 'phases', 'setpieces',
-                'native_source_plan'):
+    for key in ('tactic_name', 'mentality', 'instructions', 'native_extra_team_bits', 'phases', 'setpieces'):
         if key in source:
             own[key] = source[key]
     own['captains'] = renumber(source['captains'])

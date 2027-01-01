@@ -139,7 +139,7 @@ MOST_AT_ONCE = 32
 class Entry:
     def __init__(self, job, direct=False):
         self.job = job
-        self.call = None      # what plays it; None while it is prepared, or when it is to be read from its folder
+        self.call = None      # what plays it; None while it is prepared or waits: then it is read from its folder
         self.direct = direct  # started by the user while nothing played: a stopped queue does not hold it
 
 
@@ -151,12 +151,12 @@ def alone(job):
 class ExperimentQueue:
     """Plays experiments in order, one or several at once, each in a thread of its own.
 
-    ``submit`` takes what plays an experiment. What was added is read back from the experiment's
-    folder if it waits over a restart or is large, so a later edit on the page changes nothing in it.
+    ``submit`` takes what plays an experiment. One that has to wait is read back from its folder when its
+    turn comes, as after a restart: a later edit on the page changes nothing in it, and its tactics, the
+    engine and its files are checked again at that moment.
     Everything here is guarded by the app's LOCK.
     """
     FILE = 'queue.json'
-    KEPT_INPUTS = 200  # match inputs a waiting experiment keeps in memory, about 0.2 MB each
 
     def __init__(self, app):
         self.app = app
@@ -208,28 +208,10 @@ class ExperimentQueue:
             entry.call = (function, *args)
             self.advance()
             if entry in self.waiting:
-                job['stage'] = WAITING
-                self._put_away(entry)
+                job['stage'], entry.call = WAITING, None
+                for key in ('_pool_variants', '_pool_draws', '_planned'):
+                    job.pop(key, None)
             self._save()
-
-    def _put_away(self, entry):
-        """A large set of inputs stays in the folder only."""
-        job, call = entry.job, entry.call
-        inputs = sum(len(value) for value in call[2:3] if isinstance(value, list))
-        inputs += sum(map(len, (job.get('_pool_variants') or {}).values()))
-        if inputs > self.KEPT_INPUTS:
-            self._forget(entry)
-
-    def _forget(self, entry):
-        entry.call = None
-        for key in ('_pool_variants', '_pool_draws', '_planned'):
-            entry.job.pop(key, None)
-
-    def reload(self):
-        """The engine was changed: every waiting experiment is checked against it when it starts."""
-        for entry in self.waiting:
-            if entry.call:
-                self._forget(entry)
 
     def _prepare(self, function, job, *args):
         try:

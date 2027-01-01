@@ -371,7 +371,7 @@ class Seasons:
         config, encoded = directory/f'{label}.bin', self.app.encode_scenario(board)
         if not match_files.exists(directory, config.name):
             config.write_bytes(encoded)
-        elif match_files.restore(directory, config.name) != encoded:
+        elif not self.app.legality.same_input(encoded, match_files.restore(directory, config.name)):
             raise ValueError('重新计算的比赛输入与保存的不同，请新建实验')
         self.playing[label] = match
         self.before[label] = lane.state
@@ -400,7 +400,7 @@ class Seasons:
                 progress(done, len(runs))
                 label = lane.label()
                 board, match = self.build(lane, lane.round, lane.state)
-                if self.app.saved_input(job, f'{label}.bin', False) != self.app.encode_scenario(board) or \
+                if not self.app.legality.same_input(self.app.saved_input(job, f'{label}.bin', False), self.app.encode_scenario(board)) or \
                         runs[label]['seed'] != self.seed(lane.season, lane.round):
                     raise ValueError('重新计算的比赛输入与保存的不同，请新建实验')
                 self.before[label] = lane.state
@@ -550,6 +550,7 @@ def start(app, data):
     if schedule == 'save' and not league['fixtures']:
         schedule = 'made_up'
     mode, (first,) = app.match_seeds(data, 1)
+    app.legality.require(app, *boards.values())
     settings.update(save_id=save_id, club_uid=club, club=own['name'], seed_mode=mode, first_seed=first,
                     rule=chosen_rule(app, data, league['database_id']), strength=round(team_strength(own), 3),
                     schedule=dict(kind=schedule, season=league['season']),
@@ -611,9 +612,15 @@ def prepare(app, job, boards, league):
         inputs = dict(boards=boards, first_team=first_team(folder, club, boards['A']['teams'][0]))
         # Only the teams are needed yet, to rank the clubs.
         teams = Seasons(app, {**settings, 'opponents': opponents}, inputs)
+        checked = []
         for number, row in enumerate(opponents, 1):
             stage(f'正在比较对手实力 {number} / {len(opponents)}')
-            row['strength'] = round(team_strength(teams.opponent(row, boards['A']['teams'][0])), 3)
+            team = teams.opponent(row, boards['A']['teams'][0])
+            row['strength'] = round(team_strength(team), 3)
+            checked.append((row['name'], team))
+        # A season must not stop halfway because of a later opponent. What the game itself gave a club is only a note.
+        app.legality.refuse([(name, app.legality.judge(app, team)) for name, team in checked])
+        notes = app.legality.game_notes(app, checked)
         for rank, row in enumerate(sorted(opponents, key=lambda row: (-row['strength'], row['club_uid'])), 1):
             row['rank'] = rank
         settings['opponents'] = opponents
@@ -628,7 +635,7 @@ def prepare(app, job, boards, league):
         # The saved seasons must read back identically, or a resume would refuse them.
         settings = json.loads(json.dumps(settings))
         provenance = {
-            'host_sha256': app.desktop_engine.sha(app.native_host()),
+            'legality': app.legality.RULES, 'host_sha256': app.desktop_engine.sha(app.native_host()),
             'fixture_sha256': hashlib.sha256((app.NATIVE/'fixtures/match.pkm').read_bytes()).hexdigest(),
             'native_dll_sha256': app.ENGINE_DLL_SHA256,
             'engine_resource_fingerprint': app.ENGINE_COMPATIBILITY['resource_fingerprint'],
@@ -641,7 +648,7 @@ def prepare(app, job, boards, league):
                 raise CancelledError
             (job['_dir']/INPUTS).write_bytes(content)
             (job['_dir']/'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False), encoding='utf8')
-            job.update(season=settings, preparing=False, stage=None, _planned=Seasons(app, settings, json.loads(content)))
+            job.update(season=settings, rule_notes=notes, preparing=False, stage=None, _planned=Seasons(app, settings, json.loads(content)))
             app.persist(job)
         app.POOL.submit(app.execute, job, [], [])
     except CancelledError:
@@ -686,5 +693,7 @@ def resume(app, job, provenance, waited=True):
     library.check_binding(library.folder(settings['save_id']))
     if library.status(settings['save_id']).get('source_sha256') != provenance['save_source']['source_sha256']:
         raise ValueError('存档已改变，无法续跑')
-    job['_planned'] = Seasons(app, settings, json.loads(content))
+    inputs = json.loads(content)
+    app.legality.require(app, *inputs['boards'].values())
+    job['_planned'] = Seasons(app, settings, inputs)
     return job['_planned']

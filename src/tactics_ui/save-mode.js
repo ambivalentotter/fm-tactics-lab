@@ -188,7 +188,7 @@ async function careerOriginal(){
  const team=JSON.parse(localStorage.getItem('fm27-career-original'));
  if(!hasOldDuties({teams:[team]}))return team;
  const snapshot=clone(state);snapshot.teams[0]=team;
- const corrected=(await restoreScenario(snapshot)).teams[0];
+ const corrected=(await restoreScenario(snapshot,'imported')).teams[0];
  localStorage.setItem('fm27-career-original',JSON.stringify(corrected));
  return corrected;
 }
@@ -196,18 +196,18 @@ async function restoreComparisonReference(){
  const original=await careerOriginal().catch(()=>null);
  const stored='fm27-mode-reference-'+saveMode;
  if(localStorage.getItem(stored)!==null){
-  const saved=await storedScenario(stored);
-  return saved?await restoreScenario(saved):null;
+  const saved=await storedScenario(stored,'reference');
+  return saved?await restoreScenario(saved,'reference'):null;
  }
- const legacy=await storedScenario('fm27-lab-reference-v1');
- if(saveMode==='free')return legacy?await restoreScenario(legacy):null;
+ const legacy=await storedScenario('fm27-lab-reference-v1','reference');
+ if(saveMode==='free')return legacy?await restoreScenario(legacy,'reference'):null;
  const source=legacy?.teams?.[0]?.roster_source;
  if(source&&source.id===saveLoaded?.save_id&&source.club_uid===saveLoaded?.club_uid)
-  return restoreScenario(legacy);
+  return restoreScenario(legacy,'reference');
  const binding=original?.roster_source;
  if(binding&&binding.id===saveLoaded?.save_id&&binding.club_uid===saveLoaded?.club_uid){
   const snapshot=clone(state);snapshot.teams[0]=original;
-  return restoreScenario(snapshot);
+  return restoreScenario(snapshot,'reference');
  }
  return null;
 }
@@ -234,13 +234,13 @@ async function setSaveMode(value){
  clearTimeout(saveTimer);
  saveModeDraft();storeComparisonReference();
  let draft=null,compared=null;
- try{draft=await storedScenario('fm27-mode-draft-'+value);}catch(e){toast('模式草稿读取失败');}
- try{compared=await storedScenario('fm27-mode-reference-'+value);}catch(e){}
+ try{draft=await storedScenario('fm27-mode-draft-'+value,'board',value);}catch(e){toast('模式草稿读取失败');}
+ try{compared=await storedScenario('fm27-mode-reference-'+value,'reference',value);}catch(e){}
  saveMode=value;
  localStorage.setItem('fm27-mode-value',value);
  if(draft)state=draft;
  reference=compared||null;
- side=slot=player=0;save();render();drawSaveMode();
+ side=slot=player=0;save();showCorrections();render();drawSaveMode();
  if(value==='save')pollSave();
  if(value==='free')initializeBoardRoster().then(render);
 }

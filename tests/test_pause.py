@@ -160,7 +160,7 @@ class PauseTests(PauseCase):
 
     def test_pause_is_offered_only_where_resume_works(self):
         job = self.begin()
-        job['initial_state_policy'] = {'id': 'save-player-state-v1'}
+        job['initial_state_policy'] = {'id': 'controlled-start-v2'}
         self.stops[1] = ['/api/pause']
         self.work()
         self.assertEqual((job['status'], job['pausable']), ('complete', False))

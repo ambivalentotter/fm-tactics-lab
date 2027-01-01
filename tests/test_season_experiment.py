@@ -296,6 +296,42 @@ class Seasons(SeasonCase):
             with self.subTest(change):
                 self.begin(400, **change)
 
+    def test_a_tactic_the_game_does_not_allow_stops_the_season_before_its_first_match(self):
+        def bad(value):
+            value['teams'][0]['phases'][0][2]['role'] = 'Poacher'
+            return value
+        for rules in ('game', 'lab'):
+            self.assertIn('不符合游戏规则', self.begin(400, scenario={**bad(self.library.board()), 'rules': rules}))
+            self.assertIn('不符合游戏规则', self.begin(400, switch=dict(mode='away_only'), tactic_b=bad(self.library.board())['teams'][0],
+                                                       scenario={**self.library.board(), 'rules': rules}))
+        # A later opponent counts as well: his tactic is checked when the season starts. The game gave him this one.
+        plain = self.library.opponent_team
+        def opponent(key, candidate, side, own_team):
+            team = plain(key, candidate, side, own_team)
+            if candidate.endswith(str(RIVALS[-1])):
+                team['tactic_name'] = 'Theirs'
+                team['phases'][0][2].update(role='Poacher', duty=app.role_duty.DUTIES['Poacher'])
+                if given:
+                    app.legality.remember(app, team)
+            return team
+        given = True
+        with patch.object(self.library, 'opponent_team', opponent):
+            job = self.begin()
+            self.work()
+        self.assertEqual((job['status'], job['completed']), ('complete', job['total']))
+        row, = job['rule_notes']
+        self.assertEqual(row['name'], f'Club {RIVALS[-1]}')
+        self.assertIn(app.ROLES['Poacher']['label'], row['notes'][0])
+        # Without that it stops the season before its first match.
+        (self.runs.parent/'game_rules'/app.legality.GAME_TACTICS).unlink()
+        given, self.inputs = False, {}
+        with patch.object(self.library, 'opponent_team', opponent):
+            job = self.begin()
+            self.work()
+        self.assertEqual((job['status'], job['completed'], self.inputs), ('error', 0, {}))
+        self.assertIn('不符合游戏规则', job['error'])
+        self.assertIn(app.ROLES['Poacher']['label'], job['error'])
+
     def test_options_name_the_rule_and_whether_there_is_a_calendar(self):
         found = self.post('/api/season/options', dict(save_id=SAVE, club_uid=CLUB))
         self.assertEqual((found['rounds'], found['schedule']), (8, False))
@@ -683,6 +719,19 @@ class Queue(SeasonCase):
         self.assertEqual((season['status'], season.get('error')), ('complete', None))
         self.until(lambda: not app.PACKING.busy())
         self.assertEqual(self.bins(season), expected)
+
+    def test_the_tactic_of_a_waiting_season_is_checked_when_its_turn_comes(self):
+        first, season = self.plain(), self.begin()
+        self.prepared(season)
+        self.inputs = {}
+        finding = dict(level='illegal', kind='rule', phase=0, slot=1, text='changed rule')
+        real = app.legality.check
+        with patch.object(app.legality, 'check', lambda server, tactic, *rest: real(server, tactic, *rest) + [finding] * (
+                tactic.get('name') == 'Our club')):
+            self.gate.set()
+            self.until(lambda: season['status'] not in ('queued', 'running'))
+        self.assertEqual((first['status'], season['status'], season['completed']), ('complete', 'error', 0))
+        self.assertIn('changed rule', season['error'])
 
     def test_a_packed_season_goes_on_like_a_loose_one(self):
         self.gate.set()

@@ -55,3 +55,50 @@ test('no page code writes a role without its duty',()=>{
  for(const file of fs.readdirSync(ui).filter(name=>name.endsWith('.js')))
   assert.doesNotMatch(read(file).replace(/function giveRole.*/,''),/\.duty='0'|\.role=(?!=)/,file);
 });
+// The page keeps what the server's check of the rules keeps, see src/desktop_legality.py.
+const places=['GK','DR','DCR','DCL','DL','DMC','MCR','MCL','AMR','AML','ST'];
+function instruction(wanted){
+ const {c}=page(),version=catalog.pi_policy_version;
+ for(const key of Object.keys(catalog.pi_policies)){
+  const [p,position,role,duty]=key.split(':'),row=catalog.pi_policies[key][version];
+  if(p!=='0'||!places.includes(position)||catalog.role_duties[role]!==duty||!catalog.role_eligibility_context['0:1'][position][0].includes(role))continue;
+  const cell={position,role,duty};
+  for(const g of catalog.player_instructions)if(g.phase===0)for(const o of g.options)if(o.id&&wanted(row[o.id],c.keptInstruction(cell,0,o.id)))return {cell,group:g.id,value:o.id};
+ }
+}
+function put({cell,group,value}){
+ const made=page(),cells=places.map(position=>({...made.cell,instructions:{...made.cell.instructions},position}));
+ const own=cells[places.indexOf(cell.position)];
+ Object.assign(own,cell);own.instructions[group]=value;
+ made.c.state.teams[0].phases[0]=cells;made.c.current=()=>own;
+ return {...made,own,cells};
+}
+test('an imported tactic keeps what the role fixes on and what the game offers only at other places',()=>{
+ for(const [wanted,kept] of [[s=>s==='3',true],[(s,k)=>s==='1'&&k,true],[(s,k)=>s==='1'&&!k,false],[s=>s==='2',false]]){
+  const found=instruction(wanted);assert.ok(found);
+  const {c,own,cells}=put(found);
+  c.harmonizeCell(own,0,cells.indexOf(own),0);
+  assert.equal(own.instructions[found.group],kept?found.value:0);
+  // The player gets another place or role: only what the game offers there stays.
+  own.instructions[found.group]=found.value;
+  c.harmonizeCell(own,0,cells.indexOf(own),0,cells,true);
+  assert.equal(own.instructions[found.group],0);
+ }
+});
+test('an instruction that is only kept is marked, and can be taken away',()=>{
+ const found=instruction((s,k)=>s==='1'&&k),{c}=put(found),notes=[];
+ const group=catalog.player_instructions.find(g=>g.id===found.group);
+ const control={dataset:{pi:String(group.id)},options:group.options.map(o=>({value:String(o.id)})),closest:()=>({append:note=>notes.push(note.textContent)})};
+ c.$$=selector=>selector==='[data-pi]'?[control]:[];
+ c.policyControls();
+ assert.deepEqual([control.disabled,notes],[false,['游戏只在其他位置提供此选项']]);
+ assert.equal(control.options.find(o=>o.value==='0').disabled,false);
+});
+test('a role that the line-up rules out is replaced, unless the rules only note it',t=>{
+ const back={cell:{position:'DCR',role:'WideCentreBack',duty:catalog.role_duties.WideCentreBack},group:1,value:0};
+ let {c,own,cells}=put(back);
+ c.harmonizeCell(own,0,2,0);assert.notEqual(own.role,'WideCentreBack');
+ catalog.lost_role='note';t.after(()=>delete catalog.lost_role);
+ ({c,own,cells}=put(back));
+ c.harmonizeCell(own,0,2,0);assert.equal(own.role,'WideCentreBack');
+});

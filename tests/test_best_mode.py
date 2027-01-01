@@ -86,12 +86,17 @@ def whole_valid(settings, chosen):
             return False
         for slot, cell in enumerate(cells):
             touched = (phase, slot) in changed
-            if (touched or not own['covered'][phase][slot]) and cell['role'] not in app.role_options(cells, phase, cell['position']):
+            if cell['role'] not in app.role_options(cells, phase, cell['position']):
                 return False
             if touched:
-                policy = app.cell_policy(side, phase, slot, cell)
-                if any(value and policy[value] != '0' for value in cell['instructions'].values()):
-                    return False
+                policy, before = app.cell_policy(side, phase, slot, cell), own['phases'][phase][slot]
+                for option in (listed[index] for index in chosen):
+                    if (option['kind'], option['phase'], option['slot']) == ('player', phase, slot):
+                        value, had = option['value'], before['instructions'][str(option['group_id'])]
+                        if policy[value] != '0' if value else policy[had] == '3':
+                            return False
+    # Whatever the rules let through must pass the check before a match, without a single note.
+    assert not [row for row in app.legality.check(app, {'mentality': 3, **team})], chosen
     return True
 
 
