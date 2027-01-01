@@ -10,6 +10,7 @@ from pathlib import Path
 
 import desktop_generation_protocol
 import desktop_locale
+from desktop_generation_inputs import LEAGUE_UNKNOWN
 
 PROFILE='source-direct-duel-v1'
 FRAGMENTS='staff_fragments'
@@ -98,7 +99,9 @@ def ensure(lib,key):
         except (OSError,ValueError):usable=False
     if not usable:
         result=_run('desktop_generation_inputs.py',(source,out),out/'inputs.log',300)
-        if result.returncode:raise ValueError('真实AI战术源数据准备失败，见 real_generation/inputs.log')
+        if result.returncode:
+            if LEAGUE_UNKNOWN in (out/'inputs.log').read_text('utf8','replace'):raise ValueError(LEAGUE_UNKNOWN)
+            raise ValueError('真实AI战术源数据准备失败，见 real_generation/inputs.log')
     fragments=out/'staff_fragments.json'
     usable=False
     if fragments.exists()and not stale:

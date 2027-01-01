@@ -151,6 +151,7 @@ window.FM27EnglishMessages = {
  "同一球员出现多条不同记录": "The same player has several different records",
  "没有匹配到本队球员，请在游戏列表中加入唯一 ID": "No players from this team were matched. Add the Unique ID column to the list in the game",
  "来源存档已更新，请重新读取存档后再生成真实AI战术": "The source save has been updated. Read it again before generating real AI tactics",
+ "无法从存档确认你的球队属于哪个联赛，不能生成真实AI战术": "The save does not show which league your club plays in, so real AI tactics cannot be generated",
  "真实AI战术源数据准备失败，见 real_generation/inputs.log": "Could not prepare source data for real AI tactics. See real_generation/inputs.log",
  "真实AI战术教练档案准备失败，见 real_generation/prepare.log": "Could not prepare coach profiles for real AI tactics. See real_generation/prepare.log",
  "你的主教练档案无法从存档定位：{}": "Your head coach profile could not be found in the save: {}",

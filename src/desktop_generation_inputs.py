@@ -3,6 +3,16 @@ from pathlib import Path
 import hashlib,json,struct
 
 PROFILE='source-career-generation-inputs-v1'
+LEAGUE_UNKNOWN='无法从存档确认你的球队属于哪个联赛，不能生成真实AI战术'
+
+def managed_league(fixtures,clubs,date,club):
+    """The league of the managed club, found as when the save is read; ValueError without exactly one."""
+    from desktop_opponent_scope import identify
+    from desktop_save_worker import league_catalog
+    leagues=league_catalog(fixtures,clubs,save_date=date)['leagues']
+    league=identify({'fixtures':fixtures,'date':date,'leagues':leagues},club)['league']
+    if league is None:raise ValueError(LEAGUE_UNKNOWN)
+    return league
 
 def export(source,folder,include_manager_section=False):
     import desktop_save_compat
@@ -12,7 +22,6 @@ def export(source,folder,include_manager_section=False):
     from fmsave._container import read_section
     from desktop_save_worker import plain
     from desktop_save_players import selected_players
-    from desktop_opponent_scope import identify
     from desktop_storage import bounded_output
     source=Path(source);folder=Path(folder);bounded_output(folder);folder.mkdir(parents=True,exist_ok=True)
     before=source.stat()
@@ -43,9 +52,8 @@ def export(source,folder,include_manager_section=False):
                 clubs=[plain(v)for v in save.clubs()];fixtures=[plain(v)for v in save.fixtures()]
                 assert len(managed)==1,'Explicit managed-club selection required for multiple managers.'
                 club=managed[0]['club_uid']
-                scope=identify({'fixtures':fixtures,'date':str(save.info.game_date)},club)
-                assert scope['league']is not None and not scope['ambiguous_leagues'],'League scope ambiguous.'
-                wanted=set(scope['league']['club_uids'])
+                league=managed_league(fixtures,clubs,str(save.info.game_date),club)
+                wanted=set(league['club_uids'])
                 players,identities,counts,first_counts,native=selected_players(save,wanted)
                 staff=[plain(s)for s in save.staff()if s.club_uid in wanted]
                 for row in staff:
@@ -65,7 +73,7 @@ def export(source,folder,include_manager_section=False):
                     (folder/(name+'.bin')).write_bytes(raw)
                     sections[name]={'schema':save.info.section_schemas[name],'size':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
                 value={'profile':PROFILE,'source':str(source),'source_sha256':digest,'build':save.info.build,
-                    'date':str(save.info.game_date),'managed':managed,'league':scope['league'],
+                    'date':str(save.info.game_date),'managed':managed,'league':league,
                     'clubs':[c for c in clubs if c['uid']in wanted],
                     'players':[plain(p)for p in players],'staff':staff,'player_selectors':selectors,
                     'fixtures':[f for f in fixtures if f.get('home_club_uid')in wanted and f.get('away_club_uid')in wanted],
