@@ -39,8 +39,8 @@ An estimate describes the matches played: these opponents, venues and team quali
 ## Whole-match comparison
 
 - The verdict is the estimated points gap of B over A with its 95% range. With paired matches it rests on the differences of the pairs, so what two matches with the same seed share drops out. It is given once all matches are played. Before that the page says whether B is ahead or behind so far, by the same range of the matches played: from 100 matches per tactic on in estimated points, below that in the xG difference. Under a filter by team quality a second gap rests on the matches the filter leaves.
-- With equal tactics a simulated verdict was wrong in 4.5% to 5.9% of runs, with 100 to 1,500 matches per tactic, home and away or at home only. A true gap of 0.10 points per match is found in 80% of runs with about 1,500 matches per tactic, 0.15 with about 550, and 0.20 with about 250.
-- These error rates hold for the final verdict. The state during a run is off more often, because it is looked at again and again: with equal tactics it showed a false lead at some point between matches 10 and 99 per tactic in 30% of simulated runs.
+- With equal tactics a simulated verdict was wrong in 4.5% to 5.9% of runs, with 100 to 1,500 matches per tactic, home and away or at home only. A true gap of 0.10 points per match is found in 80% of runs with about 1,500 matches per tactic, 0.15 with about 550, and 0.20 with about 250. At home only the same numbers find it in 76% to 80% of runs.
+- These error rates hold for the final verdict. The state during a run is off more often, because it is looked at again and again: with equal tactics it showed a false lead at some point between matches 10 and 99 per tactic in 30% of simulated runs, between matches 100 and 500 in about 20%, and between matches 100 and 1,500 in about 28%.
 - For points won and the xG difference, with paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means. Both use the same method; the range of a single tactic is the 95% t interval of its mean. When every match gave the same points, no range is shown for points.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
 - With one or two tested tactics, every opponent of the tactic list gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
@@ -195,7 +195,7 @@ The optional final round does. It is a comparison of several tactics (above) bet
 
 ## Seeds
 
-A lab experiment derives its seeds from the starting seed and everything that defines the experiment. Two different experiments therefore do not share matches, and a repeated one plays the same matches. In the automatic plan, tactics that share a seed count as independent: their results have a correlation of .003 over 9,500 recorded matches.
+A lab experiment derives its seeds from the starting seed and everything that defines the experiment. Two different experiments therefore do not share matches, and a repeated one plays the same matches. In the automatic plan, tactics that share a seed count as independent: in 12,300 recorded pairs of matches with the same seed, opponent and venue, neither the points won nor the calm scores of the two were correlated (0.00 ± 0.02).
 
 ## References
 
