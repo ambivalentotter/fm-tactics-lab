@@ -12,14 +12,8 @@ import time
 if not Path(__file__).with_name("fm27_season.py").is_file():
     # In the source tree the modules are in src; a release has them beside this script.
     sys.path.append(str(Path(__file__).resolve().parents[1]/"src"))
-from fm27_season import (LEAGUE_RULES, availability, book, coachless_team, enter_cards, enter_injuries,
+from fm27_season import (COMPETITION_THRESHOLDS, availability, book, coachless_team, enter_cards, enter_injuries,
                          interval_morale, player_state, recover, serve_bans, set_opponent)
-
-# By the competition's id in the save. Other leagues have to come with a policy file.
-LEAGUE_THRESHOLDS = {
-    '7': LEAGUE_RULES[11]["thresholds"],    # Premier League
-    '51': LEAGUE_RULES[67]["thresholds"],   # La Liga
-}
 
 
 def read(path):
@@ -67,7 +61,7 @@ def main():
         parser.error("核对表和录像目录用于校准模式")
     project=args.project.resolve()
     out=args.output.resolve()
-    cfg=dict(league=7, league_length=38, competitions={"7":LEAGUE_THRESHOLDS["7"]},
+    cfg=dict(league=7, league_length=38, competitions={"7":COMPETITION_THRESHOLDS[7]},
              morale_mode="native_finish", morale_change={"W":1,"D":0,"L":-3}, injury_days=14, straight_red_games=3, rest_proxy_hours=2, rotation_minutes=75, rotation_rest_hours=72)
     policy=read(args.policy) if args.policy else {}
     if policy:
@@ -159,16 +153,16 @@ def main():
         args.season=upcoming.pop()
     if not any(t["club_uid"]==club for t in dataset["managed"]):
         raise ValueError("选择的存档没有执教这支球队")
-    if any(f.get("played") and f.get("competition_id") in (7,51) for f in dataset["fixtures"]
+    if any(f.get("played") and f.get("competition_id") in COMPETITION_THRESHOLDS for f in dataset["fixtures"]
            if f.get("season_start_year")==args.season and f.get("home_team_slot")==f.get("away_team_slot")==0
            and club in (f["home_club_uid"],f["away_club_uid"])) and "league" not in policy:
         raise ValueError("此档已经踢过所选赛季的联赛。请选联赛首轮前的存档")
     if not {"league","competitions"}.intersection(policy):
         leagues=[r for r in dataset["leagues"] if club in r["club_uids"] and r.get("season")==args.season and r.get("complete")]
-        if len(leagues)!=1 or leagues[0]["competition_id"] not in (7,51):
+        if len(leagues)!=1 or leagues[0]["competition_id"] not in COMPETITION_THRESHOLDS:
             raise ValueError("此赛季没有唯一可识别的英超或西甲联赛，请选择对应存档或提供赛事规则")
         if leagues[0]["competition_id"]==51:
-            cfg.update(league=51,competitions={"51":LEAGUE_THRESHOLDS["51"]})
+            cfg.update(league=51,competitions={"51":COMPETITION_THRESHOLDS[51]})
     elif not {"league","competitions"}<=policy.keys():
         raise ValueError("自定义联赛规则需要同时指定 league 和 competitions")
     if calibration and "competitions" not in policy:

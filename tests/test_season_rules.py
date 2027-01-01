@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'src'), str(ROOT/'scripts')]
 import fm27_career_calibration as calibration
 import fm27_season as rules
-from simulate_season import LEAGUE_THRESHOLDS
 
 
 def cards(yellow=0, red=0, side=0, player=1):
@@ -50,9 +49,9 @@ class Table(unittest.TestCase):
         self.assertEqual(self.bans(32, 5), [5])
 
     def test_the_script_knows_its_leagues_by_the_save_s_own_ids(self):
-        self.assertEqual(set(LEAGUE_THRESHOLDS), {'7', '51'})
-        self.assertEqual(LEAGUE_THRESHOLDS['7'], [[5, 19, 1], [10, 32, 2], [15, 38, 3]])
-        self.assertEqual(LEAGUE_THRESHOLDS['51'], [[n, 38, 1] for n in range(5, 39, 5)])
+        self.assertEqual(set(rules.COMPETITION_THRESHOLDS), {7, 51})
+        self.assertEqual(rules.COMPETITION_THRESHOLDS[7], [[5, 19, 1], [10, 32, 2], [15, 38, 3]])
+        self.assertEqual(rules.COMPETITION_THRESHOLDS[51], [[n, 38, 1] for n in range(5, 39, 5)])
 
     def test_calibration_does_not_judge_a_competition_it_has_no_rules_for(self):
         def history(competition):
@@ -98,6 +97,12 @@ class Match(unittest.TestCase):
         state, notes = self.play(cards(yellow=1, red=1))
         self.assertEqual((state['yellows'][101][rules.LEAGUE], state['red'][101], state['bans'][101][rules.LEAGUE]), (5, 1, 1))
         self.assertEqual(notes['cards'][0]['new_ban'], 2)
+
+    def test_without_bans_a_card_announces_none(self):
+        self.with_yellows(4)
+        self.rules['suspensions'] = False
+        for totals in (cards(yellow=1), cards(red=1), cards(yellow=2, red=1)):
+            self.assertEqual(self.play(totals)[1]['cards'][0]['new_ban'], 0)
 
     def test_a_ban_is_served_before_the_new_one_is_entered(self):
         self.with_yellows(4)

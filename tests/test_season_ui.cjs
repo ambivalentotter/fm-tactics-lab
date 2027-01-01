@@ -75,6 +75,14 @@ function seasonJob(change = {}, table = {}) {
  assert.doesNotMatch(html, /1 : 3/, 'the season without tactic B is shown only when chosen');
  assert.match(text, /Season 2 · Tactic A only/);
 
+ // A card that brings no ban, as with bans switched off, is not announced as one.
+ {
+  const job = seasonJob();
+  for (const run of job.runs) for (const card of run.season.cards) card.new_ban = 0;
+  assert.doesNotMatch(english(page(job)), /New ban/);
+  page(seasonJob());
+ }
+
  // Matches are named by season and round everywhere, with the clubs' own names.
  const call = code => vm.runInContext(code, context);
  assert.equal(call(`FM27I18n.translate(variantLabel('S1_02',selectedJob))`), 'Season 1 · Round 2 · Second Club · away');

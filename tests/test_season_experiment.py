@@ -38,7 +38,7 @@ class Library(desktop_save_mode.SaveLibrary):
     """A save that exists only here. Choosing a match squad is the app's own code."""
 
     def __init__(self, folder, squad, fixtures=(), without_coach=(603,)):
-        self.app, self.root, self.active, self.real_active = app, folder, None, None
+        self.app, self.root, self.active, self.real_active, self.failed = app, folder, None, None, {}
         self.squad, self.without_coach, self.asked = squad, without_coach, []
         (folder/'rosters').mkdir()
         for club in RIVALS:
@@ -332,7 +332,8 @@ class LineUps(SeasonCase):
         self.quiet()
         banned = CLUB * 100 + 4
         self.events['S1_02'] = self.cards(banned, red=1)
-        self.play(suspensions=False, rotation=False)
+        job = self.play(suspensions=False, rotation=False)
+        self.assertEqual([(card['red'], card['new_ban']) for run in job['runs'] for card in run['season']['cards']], [(1, 0)])
         self.assertTrue(all(banned in self.own(f'S1_{n:02}') for n in range(1, 9)))
 
     def test_captains_and_takers_name_the_same_players_after_a_change(self):

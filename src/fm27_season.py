@@ -25,6 +25,8 @@ LEAGUE_RULES = {
     16: dict(id='ligue_1', thresholds=[[n, 34, 1] for n in range(5, 35, 5)],
              straight_red_games=2, bench=9, assumed=True),
 }
+# Calendars name a competition by another id, the save's own. The other three are not known, so nothing is assumed for them.
+COMPETITION_THRESHOLDS = {7: LEAGUE_RULES[11]['thresholds'], 51: LEAGUE_RULES[67]['thresholds']}
 MOST_YELLOWS = 80  # more than a player can collect in a season
 GENERAL_BENCH = 12
 
@@ -202,6 +204,9 @@ def advance(state, match, result):
                               rules['injury_days']) if rules['injuries'] else []
     cards = enter_cards(totals, side, uids, state['yellows'], state['bans'], state['red'], LEAGUE,
                         match['round'], rules['cards']['thresholds'], rules['cards']['straight_red_games'])
+    if not rules['suspensions']:
+        for card in cards:
+            card['new_ban'] = 0
     scored, conceded = (result['result']['score'][i] for i in (side, 1 - side))
     if rules['morale'] == 'result_delta':
         change = rules['morale_change']['W' if scored > conceded else 'L' if scored < conceded else 'D']
