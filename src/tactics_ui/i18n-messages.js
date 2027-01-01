@@ -1953,7 +1953,7 @@ window.FM27EnglishMessages = {
  "进行中的实验平分这些并行；减少时，多出的引擎先打完手上的比赛。": "Shared equally by the experiments that are running. With fewer, surplus engines finish their matches first.",
  "没有正在进行的实验": "No experiment is running",
  "此实验进行中不能更改并行数": "The workers of this experiment cannot be changed while it runs",
- "同时进行 {} 项实验，并行数至少为 {}": "{} experiments are running at once, so there must be at least {} workers",
+ "同时进行 {} 项实验，并行数至少为 {}": "Running {} experiments at once needs at least {} workers",
  "上移": "Move up",
  "下移": "Move down",
  "单独运行": "Runs alone",
