@@ -1,0 +1,140 @@
+/* The page's top line, the team rows, the small menus, the bottom bar (calm.js) and the one-line results status. */
+
+/* Top line: page name, mode, save state, File. */
+.shell header { padding: 10px 24px; gap: 16px; justify-content: flex-start; flex-direction: row; align-items: center; }
+header h1 { font-size: 18px; letter-spacing: -.2px; }
+header .header-actions { margin-inline-start: auto; }
+#mode-switch[hidden] { display: none; }
+#mode-switch .segmented { padding: 3px; }
+#mode-switch .segmented button { padding: 5px 13px; }
+.shell main { padding-top: 16px; }
+
+/* Small menus. */
+.menu { position: relative; }
+.menu > summary { list-style: none; cursor: pointer; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary::after { content: "▾"; margin-inline-start: 6px; }
+.menu-items { position: absolute; z-index: 30; inset-inline-end: 0; top: calc(100% + 4px); display: grid; min-width: 220px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); box-shadow: 0 8px 24px #0008; }
+.menu-items button { padding: 8px 10px; border-radius: 5px; text-align: start; font-size: 12px; white-space: nowrap; }
+.menu-items button:hover { background: #ffffff14; }
+.menu-items small { padding: 6px 10px 4px; color: var(--muted); }
+
+/* One row per team: name, tactic, files, players. */
+.toolbar { margin-bottom: 14px; }
+.toolbar-left.team-rows { flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
+.team-row { display: grid; grid-template-columns: minmax(8rem, 13rem) minmax(6rem, 1fr) auto; align-items: center; gap: 4px 12px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }
+.team-row.editing { border-color: #6f5290; background: #ffffff08; }
+.team-pick { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 4px; text-align: start; }
+.team-pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-tactic { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.team-row .team-load-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+
+/* Instructions: name and choice on one line, in columns. */
+.fm-card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); gap: 6px 12px; }
+.instruction-tile { flex-direction: row; min-height: 0; gap: 10px; padding: 5px 8px 5px 10px; border-radius: 7px; }
+.instruction-tile .tile-title { flex: 1 1 0; align-self: center; min-height: 0; font-size: 12px; line-height: 1.35; text-align: start; }
+.instruction-tile select { flex: 0 1 auto; width: auto; min-width: 48%; max-width: 62%; min-height: 30px; padding-block: 4px; field-sizing: content; }
+.tile-locked:after { position: static; order: 1; }
+.tile-locked .tile-title { padding-right: 0; }
+
+/* Bulk edit of players. */
+details.team-bulk-controls { margin-top: 16px; }
+details.team-bulk-controls > summary { cursor: pointer; font-weight: 600; }
+
+/* Board: the reference tactic under Restore sample. */
+.toolbar:has(.reference-a) { align-items: flex-start; }
+.toolbar-right:has(.reference-a) { flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
+.reference-a { display: grid; justify-items: end; gap: 2px; }
+.reference-kept { display: flex; align-items: center; gap: 6px; max-width: 200px; font-size: 12px; line-height: 18px; }
+.reference-kept small { flex: none; color: var(--muted); }
+.reference-kept b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#remove-reference { flex: none; padding: 0 2px; color: #d9b8ff; font-size: 12px; text-decoration: underline; }
+.phase-board:not(.active-phase) .pitch { cursor: pointer; }
+
+/* Lab page. */
+.lab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.lab-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px; }
+.lab-card h2 { margin: 0; font-size: 15px; }
+.lab-card p { flex: 1; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+
+/* Bottom bar: one row, two at most on a narrow window; the other settings open above it. */
+footer.runbar { display: block; padding: 9px 16px 11px; }
+.run-more { display: grid; gap: 8px; margin-block-end: 9px; padding-block: 4px 10px; border-block-end: 1px solid var(--line); }
+.run-more[hidden] { display: none; }
+.run-group { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: start; }
+.run-group-name { font-size: 12px; font-weight: 600; line-height: 32px; }
+.run-group-body { display: flex; min-block-size: 32px; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-inline-size: 0; }
+.run-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
+.run-main { display: flex; flex: none; align-items: center; gap: 8px 12px; min-inline-size: 0; }
+.runbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.runbar :is(label, .run-quality, .button)[hidden], .run-more [hidden] { display: none; }
+.runbar :is(.run-more, .run-main) :is(select, button, input:not([type="checkbox"])) { block-size: 32px; padding-block: 0; font-size: 12px; }
+.runbar label input[type="checkbox"] { inline-size: auto; margin: 0; }
+.runbar .run-quality, .runbar #run-matchup { font-size: 12px; }
+#count { inline-size: 62px; }
+#workers, .run-main #worker-budget { inline-size: 56px; padding-inline: 7px; }
+#random-manage { max-inline-size: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#random-manage, #run-options-toggle { padding-inline: 9px; }
+#run span { display: none; }
+.run-more .run-settings { flex: 1 1 15rem; gap: 8px; flex-wrap: nowrap; min-inline-size: 0; }
+.run-more label:has(#compare) { flex: 1 1 15rem; flex-wrap: nowrap; min-inline-size: 0; }
+/* What the next run will be: on one line, shortened when there is no room; the full text is its tooltip. */
+.run-more :is(#match-settings-summary, #run-comparison-summary) { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* State, speed and time left always show; only the detail after them gives way. */
+.runbar .run-description { display: flex; flex: 1 0 auto; align-items: center; gap: 8px; min-inline-size: 0; white-space: nowrap; }
+.runbar .run-description > * { flex: none; margin: 0; }
+.runbar .run-speed { font-size: 12px; color: #c9c2d8; font-variant-numeric: tabular-nums; }
+.runbar .run-speed:empty { display: none; }
+.runbar #run-detail { flex: 1 1 0; inline-size: 0; max-inline-size: none; overflow: hidden; text-overflow: ellipsis; }
+/* Nothing has been played yet: the settings speak for themselves. */
+.runbar[data-state=""] .run-description { display: none; }
+.run-actions { display: flex; flex: 1 0 auto; justify-content: flex-end; align-items: center; gap: 7px; min-inline-size: 0; margin-inline-start: auto; }
+.run-actions .button { block-size: 34px; padding-block: 0; padding-inline: 11px; }
+.run-note { flex: 1 1 0; contain: inline-size; overflow: hidden; text-align: end; color: #d9b8ff; text-overflow: ellipsis; white-space: nowrap; }
+.run-note:empty { display: none; }
+#run-options-toggle i { display: inline-block; margin-inline-start: 8px; border-style: solid; border-width: 0 4px 5px; border-color: transparent transparent currentColor; }
+#run-options-toggle[aria-expanded="true"] i { transform: rotate(180deg); }
+/* How long the next run would be, and what it would change, say nothing while one is being played. */
+.runbar:is([data-state="running"], [data-state="queued"]) :is(#run-match-count, .run-note) { display: none; }
+/* An unfinished experiment can be resumed or cancelled first; a finished one needs no detail. */
+.runbar[data-state="paused"] #run-match-count, .runbar[data-state="complete"] #run-detail { display: none; }
+.runbar[data-state="complete"] .run-description { flex: none; }
+/* Pause and Cancel take the place of Run while it cannot be used. */
+.runbar:is([data-state="running"], [data-state="queued"]) #run:disabled { display: none; }
+/* Two rows: the settings, then state and actions. */
+@media (max-width: 1400px) {
+  .run-actions { flex: 0 0 auto; }
+  .run-note { flex: none; contain: none; max-inline-size: 180px; }
+  .run-main { flex: 1 0 100%; }
+  .runbar .run-description { flex: 1 1 0; }
+  .runbar .run-speed { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 700px) {
+  .run-group { grid-template-columns: minmax(0, 1fr); }
+  .run-group-name { line-height: 20px; }
+}
+
+/* Results: how the run stands, on one line. */
+.batch-status { margin-bottom: 14px; padding: 8px 14px; }
+.run-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.run-state .status-dot { margin: 0 -6px 0 0; }
+.run-state[data-state="error"] .status-dot { background: #e07a6c; }
+.run-state:is([data-state="cancelled"], [data-state="interrupted"], [data-state="paused"]) .status-dot { background: #d9b45b; }
+.run-state .run-failed { color: #ffb4a8; font-weight: 600; }
+.batch-status > :is(.results-error, .notice) { margin: 8px 0 0; }
+.run-state-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.run-state .batch-about { margin: 0; color: var(--muted); }
+/* Opened, it takes the line below. */
+.run-state .batch-about[open] { order: 1; flex: 1 0 100%; }
+.metric-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.match-list .result-layout { padding: 0 16px; }
+.tag.unverified { background: #5a3a2c; color: #ffd2b8; }
+.distribution-menus { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 8px; }
+.distribution-menus label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+
+/* More statistics: one row per figure, both teams side by side. */
+.stat-compact { max-width: 700px; margin-bottom: 12px; padding: 0 16px; }
+.stat-compact .ab-table { width: 100%; }
+.stat-compact .ab-table :is(th, td):not(:first-child) { text-align: right; }
+.stat-compact .ab-table thead th[colspan] { text-align: center; }
+.stat-quality { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }

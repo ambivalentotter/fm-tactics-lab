@@ -2367,7 +2367,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'fold.js', 'fold.css', 'best-tactic.js',
+        'experiment-results.js', 'fold.js', 'fold.css', 'best-tactic.js', 'calm.js', 'calm.css',
     }
 
     def send(self, value, status=200, kind='application/json; charset=utf-8'):
@@ -2440,6 +2440,8 @@ def main():
     if args.stdio:
         from desktop_stdio import serve
         return serve(TacticsApi, request_size_limit)
+    # A page asks for all its files at once; the default queue of 5 refuses some of them.
+    ThreadingHTTPServer.request_queue_size=128
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     print(f'FM27 tactics lab: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()

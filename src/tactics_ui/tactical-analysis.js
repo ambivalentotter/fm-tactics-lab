@@ -21,7 +21,7 @@ function bindLabTabs(dialog,change){
   const kind=button.dataset.labKind;
   if(button.getAttribute('aria-pressed')==='true'||change?.(kind))return;
   dialog.close();
-  if(kind==='attribute')openAttributeScreen();else if(kind==='best')openBestTactic();else openTacticalLab(kind);
+  openLab(kind);
  });
 }
 function markLabTab(dialog,kind){
@@ -80,6 +80,26 @@ function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()
  return memory;
 }
 
+// The closed sampling block names its current choices: every field of it, or only those marked for it.
+function samplingLine(dialog){
+ const block=dialog.querySelector('[data-sampling]'),marked=block.querySelectorAll('label[data-summary]');
+ const show=()=>{
+  const labels=[...(marked.length?marked:block.querySelectorAll('label'))].filter(label=>!label.closest('[hidden]'));
+  block.querySelector('[data-sampling-line]').innerHTML=labels.map(label=>{
+   const input=label.querySelector('input,select');
+   if(input.type==='checkbox')return input.checked?label.textContent.trim():'';
+   const value=input.tagName==='SELECT'?input.selectedOptions[0]?.textContent||'':input.value;
+   // A figure needs its name; a choice in words speaks for itself.
+   return /^[\d.%]+$/.test(value)?label.firstChild.textContent.trim()+' '+value:value;
+  }).filter(Boolean).map(text=>`<span>${esc(text)}</span>`).join(' · ');
+ };
+ // After the page has reacted to the change itself.
+ const later=()=>setTimeout(show);
+ for(const type of ['input','change'])dialog.addEventListener(type,later);
+ later();
+ return later;
+}
+
 function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  const dialog=document.createElement('dialog');
  dialog.className='save-dialog tactical-lab-dialog';
@@ -103,6 +123,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <p class="tiny muted">每个所选位置都会测试全部角色。</p></fieldset>
  ${career?`<button type="button" class="button" data-lab-pick>选择存档对手</button> <span data-lab-opponent-count></span><p class="tiny muted" data-lab-opponent-names translate="no"></p>`:''}
  <div data-lab-conditions></div>
+ <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
  <div class="attribute-options">
  <label>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
  </div>
@@ -117,7 +138,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required></label>
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
- <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div>
+ <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div></details>
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label></div>
  <p data-lab-estimate role="status"></p>
  <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button><button type="button" class="button" data-lab-close>取消</button>
@@ -262,6 +283,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  document.body.append(dialog);dialog.showModal();
  // Twice: the first pass sets the fields that decide what the other menus offer.
  for(let pass=0;pass<2;pass++){memory.restore();limitPhases();redraw();}
+ samplingLine(dialog);
  focusLabTab(dialog);
 }
 
@@ -424,9 +446,23 @@ resultsView=function(){
  const report=tacticalReport(selectedJob),marker='<!--after-batch-status-->';
  return html.includes(marker)?html.replace(marker,()=>report):report+html;
 };
+// The Lab page: what each lab is for. Each opens in its own window, where the others are one tab away.
+const labAbout=[
+ ['best','搜索所选改动的各种组合，再用新的比赛验证其中最好的战术是否胜过原战术。'],
+ ['role','比较一个或全部首发位置可用的角色。'],
+ ['team','比较球队指令的改动。'],
+ ['player','比较一个或全部首发位置的个人指令。'],
+ ['position','比较一名球员踢不同位置和角色的效果。'],
+ ['attribute','逐项调整属性，用同种子比赛比较，再用新种子复测。'],
+];
+function openLab(kind){
+ if(kind==='attribute')openAttributeScreen();else if(kind==='best')openBestTactic();else openTacticalLab(kind);
+}
+function labView(){
+ return `<div class="toolbar"><div class="toolbar-left">${teamSwitch()}</div></div><div class="lab-cards">${labAbout.map(([kind,about])=>`<section class="card lab-card"><h2>${kind==='attribute'?'属性实验室':tacticalLabNames[kind]}</h2><p>${about}</p><button type="button" class="button" data-lab-open="${kind}">打开</button></section>`).join('')}</div>`;
+}
 const tacticalBindPrevious=bind;
 bind=function(){
  tacticalBindPrevious();
- const button=$('#run-attribute-screen');
- if(button){if(button.textContent!=='实验室')button.textContent='实验室';button.onclick=()=>openTacticalLab();}
+ $$('[data-lab-open]').forEach(button=>button.onclick=()=>openLab(button.dataset.labOpen));
 };

@@ -62,9 +62,8 @@ test('the results page says paused and offers to resume, also when only the chec
  const c=vm.createContext({resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:()=>'',unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
  vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration','bind=function'),c);
  const view=j=>vm.runInContext(`selectedJob=${JSON.stringify({batch_schema:1,elapsed_seconds:5,...j})};resultsView()`,c);
- for(const completed of [60,400])assert.match(view(job('a','paused',{completed})),/id="batch-resume".*已暂停/s);
+ for(const completed of [60,400])assert.match(view(job('a','paused',{completed})),/实验已暂停.*id="batch-resume"/s);
  assert.doesNotMatch(view(job('a','cancelled',{completed:400})),/batch-resume/);
- assert.match(app,/j\.status==='paused'\?'实验已暂停'/);
 });
 test('the English texts',()=>{
  const {FM27EnglishMessages:whole,FM27English:words}=messages.window;

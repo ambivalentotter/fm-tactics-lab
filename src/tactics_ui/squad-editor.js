@@ -24,8 +24,6 @@ function squadStatus(p,t=team()){
  const slot=t.lineup.indexOf(index);
  return slot<0?'替补':`首发 · 有球 ${desktopPositionNames[t.phases[0][slot].position]} ／ 无球 ${desktopPositionNames[t.phases[1][slot].position]}`;
 }
-const squadToolbarPrevious=toolbar;
-toolbar=function(){let html=squadToolbarPrevious();if(team().squad)html=html.replace(`${team().players.length} 人名单`,`一线队 ${team().squad.length} 人 · 本场 ${team().roster_size} / 23 人`);return html;};
 const squadTacticsPrevious=tacticsView;
 tacticsView=function(){
  const html=squadTacticsPrevious(),t=team();if(!t.squad)return html;
@@ -39,8 +37,10 @@ playersView=function(){
  syncSquadFromMatch(t);squadPlayer=Math.min(squadPlayer,Math.max(0,t.squad.length-1));
  const p=t.squad[squadPlayer];
  const fragment=document.createElement('div');fragment.innerHTML=squadPlayersPrevious();
+ // The single-attribute row works on the match squad only.
+ fragment.querySelector('.attribute-bulk')?.remove();
  const bulk=fragment.querySelector('.team-bulk-controls')?.outerHTML||'';
- return `${toolbar()}<div class="player-layout"><aside class="card player-list"><div style="padding:12px"><b>完整一线队 · ${t.squad.length}人</b><p class="tiny muted">未入选球员保留在这里，不参与模拟。</p><button class="button small" id="squad-selection">排首发／选替补</button></div>${t.squad.map((p,i)=>`<button data-squad-player="${i}" class="player-item ${i===squadPlayer?'active':''}"><span class="number">${kitNumber(p,i)}</span><span>${esc(displayName(p))}<small>${esc(squadStatus(p,t))}</small></span></button>`).join('')}</aside><section class="card"><div class="card-body">${bulk}<h2>${esc(displayName(p))}</h2><p class="tiny muted">${esc(squadStatus(p,t))} · CA ${p.native_profile?.current_ability??'未知'} · 所有属性可编辑，未入选球员的修改不会进入本场模拟。</p><label>姓名 <input id="squad-name" maxlength="48" value="${esc(FM27I18n.label(displayName(p)))}"></label><label class="raw-toggle"><input id="raw" type="checkbox" ${raw?'checked':''}>内部原值</label><div class="squad-attributes">${catalog.attributes.map(a=>`<label>${esc(a.label)}<input type="number" data-squad-attribute="${a.id}" value="${a.id<15||raw?p.attributes[a.id]:p.attributes[a.id]/5}" min="0" max="${a.id<15||!raw?20:100}" step="${a.id<15||raw?1:0.2}"></label>`).join('')}</div><button class="button small" id="squad-attribute-reset">恢复该球员导入属性</button></div></section></div>`;
+ return `${toolbar()}<div class="player-layout"><aside class="card player-list"><div style="padding:12px"><b>完整一线队 · ${t.squad.length}人</b><p class="tiny muted">未入选球员保留在这里，不参与模拟。</p><button class="button small" id="squad-selection">排首发／选替补</button></div>${t.squad.map((p,i)=>`<button data-squad-player="${i}" class="player-item ${i===squadPlayer?'active':''}"><span class="number">${kitNumber(p,i)}</span><span>${esc(displayName(p))}<small>${esc(squadStatus(p,t))}</small></span></button>`).join('')}</aside><section class="card"><div class="card-body"><h2>${esc(displayName(p))}</h2><p class="tiny muted">${esc(squadStatus(p,t))} · CA ${p.native_profile?.current_ability??'未知'} · 所有属性可编辑，未入选球员的修改不会进入本场模拟。</p><label>姓名 <input id="squad-name" maxlength="48" value="${esc(FM27I18n.label(displayName(p)))}"></label><label class="raw-toggle"><input id="raw" type="checkbox" ${raw?'checked':''}>内部原值</label><div class="squad-attributes">${catalog.attributes.map(a=>`<label>${esc(a.label)}<input type="number" data-squad-attribute="${a.id}" value="${a.id<15||raw?p.attributes[a.id]:p.attributes[a.id]/5}" min="0" max="${a.id<15||!raw?20:100}" step="${a.id<15||raw?1:0.2}"></label>`).join('')}</div><button class="button small" id="squad-attribute-reset">恢复该球员导入属性</button>${bulk}</div></section></div>`;
 };
 
 const savedPositionKeys=['gk','sw','dl','dc','dr','dm','ml','mc','mr','aml','amc','amr','stc','wbl','wbr'];

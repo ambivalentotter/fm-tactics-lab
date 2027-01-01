@@ -43,10 +43,10 @@ function tacticSnapshotLabel(job, group){
  const snapshot=job.tactic_snapshots?.[group];
  const legacy=job.experiment_type==='save_opponents'?null:job.variant_names?.[group];
  const name=snapshot?.name||legacy;
- const label=group==='A'?'对照 A':'本次 B';
+ const label=!isComparison(job)?'':group==='A'?'对照 A':'本次 B';
  const title=name?`<strong translate="no">${esc(name)}</strong>`:
   `<strong>${snapshot?'手动战术':'旧记录无战术名称'}</strong>`;
- return `<div class="tactic-snapshot"><small>${label}</small>${title}${
+ return `<div class="tactic-snapshot">${label?`<small>${label}</small>`:''}${title}${
   snapshot?.team?`<span translate="no">${esc(snapshot.team)}</span>`:''
  }${snapshot?.opponent?`<span>对手 <span translate="no">${esc(snapshot.opponent.name||snapshot.opponent.team||'')}</span></span>`:''}</div>`;
 }
@@ -114,12 +114,21 @@ function abError(matches,read){
 }
 const abNet=match=>match.xg-match.xga,abMeasured=match=>Number.isFinite(match.xg)&&Number.isFinite(match.xga);
 const abPoints=match=>match.gf>match.ga?3:match.gf===match.ga?1:0;
+// The 95% range of abLevel.
+function abLevelRange(matches,read){
+ const error=abError(matches,read);
+ return error?abRange(abLevel(matches,read),Math.sqrt(error.variance),error.freedom):null;
+}
+// Points take three values only: a few matches that all ended alike say nothing about their spread, so they get no range.
+const abPointsRange=range=>range&&range[1]>range[0]?range:null;
 function abTactic(matches){
  const measured=matches.filter(abMeasured),count=test=>matches.filter(test).length;
- const xgd=abLevel(measured,abNet),error=abError(measured,abNet);
- return {n:matches.length,xg:abLevel(measured,m=>m.xg),xga:abLevel(measured,m=>m.xga),xgd,
-  range:error?abRange(xgd,Math.sqrt(error.variance),error.freedom):null,
+ // A match gives 0 to 3 points, and so does the average.
+ const points=abPointsRange(abLevelRange(matches,abPoints));
+ return {n:matches.length,xg:abLevel(measured,m=>m.xg),xga:abLevel(measured,m=>m.xga),xgd:abLevel(measured,abNet),
+  range:abLevelRange(measured,abNet),
   gf:abLevel(matches,m=>m.gf),ga:abLevel(matches,m=>m.ga),gd:abLevel(matches,m=>m.gf-m.ga),points:abLevel(matches,abPoints),
+  pointsRange:points&&[Math.max(0,points[0]),Math.min(3,points[1])],
   wins:count(m=>m.gf>m.ga),draws:count(m=>m.gf===m.ga),losses:count(m=>m.gf<m.ga)};
 }
 // B minus A: per pair when both played the same quality, opponent, venue and seed, otherwise between the two averages.
@@ -132,21 +141,24 @@ function abDifference(matches){
  }
  const complete=[...pairs.values()].filter(pair=>pair.A&&pair.B),paired=complete.length>0;
  const side=group=>paired?complete.map(pair=>pair[group]):matches.filter(match=>match.group===group);
- const a=abTactic(side('A')),b=abTactic(side('B')),result={paired,n:paired?complete.length:null,range:null,xgd:null};
- for(const key of ['gd','points','wins','draws','losses'])result[key]=a.n&&b.n?b[key]-a[key]:null;
+ const a=abTactic(side('A')),b=abTactic(side('B')),result={paired,n:paired?complete.length:null,range:null,xgd:null,pointsRange:null};
+ for(const key of ['xg','xga','gd','points','wins','draws','losses'])result[key]=a.n&&b.n?b[key]-a[key]:null;
  if(paired){
-  const deltas=complete.filter(pair=>abMeasured(pair.A)&&abMeasured(pair.B)).map(pair=>({...pair.B,delta:abNet(pair.B)-abNet(pair.A)}));
-  const error=abError(deltas,pair=>pair.delta);
-  result.xgd=abLevel(deltas,pair=>pair.delta);
-  if(error)result.range=abRange(result.xgd,Math.sqrt(error.variance),error.freedom);
+  const deltas=(pairs,read)=>pairs.map(pair=>({...pair.B,delta:read(pair.B)-read(pair.A)})),change=pair=>pair.delta;
+  const net=deltas(complete.filter(pair=>abMeasured(pair.A)&&abMeasured(pair.B)),abNet);
+  result.xgd=abLevel(net,change);result.range=abLevelRange(net,change);
+  result.pointsRange=abPointsRange(abLevelRange(deltas(complete,abPoints),change));
   return result;
  }
  if(a.xgd!=null&&b.xgd!=null)result.xgd=b.xgd-a.xgd;
- const [x,y]=['A','B'].map(group=>abError(side(group).filter(abMeasured),abNet));
- if(x&&y){
+ const welch=(delta,test,read)=>{
+  const [x,y]=['A','B'].map(group=>abError(side(group).filter(test),read));
+  if(!x||!y)return null;
   const p=x.variance,q=y.variance;
-  result.range=abRange(result.xgd,Math.sqrt(p+q),p+q?(p+q)**2/(p*p/x.freedom+q*q/y.freedom):1);
- }
+  return abRange(delta,Math.sqrt(p+q),p+q?(p+q)**2/(p*p/x.freedom+q*q/y.freedom):1);
+ };
+ result.range=welch(result.xgd,abMeasured,abNet);
+ result.pointsRange=abPointsRange(welch(result.points,()=>true,abPoints));
  return result;
 }
 function abRow(matches){
@@ -178,9 +190,9 @@ const abBounds=range=>range?`${abSigned(range[0])} ～ ${abSigned(range[1])}`:'�
 const abTone=range=>!range?'':range[0]>0?'up':range[1]<0?'down':'';
 function abVerdict({range}){
  if(!range)return '比赛太少，还不能给出 95% 区间';
- if(range[0]>0)return 'B 更好：95% 区间全部高于 0';
- if(range[1]<0)return 'B 更差：95% 区间全部低于 0';
- return '没有明确差别：95% 区间包含 0';
+ if(range[0]>0)return '按净 xG，B 更好：95% 区间全部高于 0';
+ if(range[1]<0)return '按净 xG，B 更差：95% 区间全部低于 0';
+ return '按净 xG，没有明确差别：95% 区间包含 0';
 }
 function abSorted(rows){
  if(!abSort)return rows;
@@ -191,12 +203,13 @@ function abSorted(rows){
   return abSort.direction*(field?a-b:a.localeCompare(b,FM27I18n.language));
  });
 }
-const abColumns=[['n','场数'],['xg','xG'],['xga','对手 xG'],['xgd','净 xG'],['gf','进球'],['ga','失球'],['points','积分']];
+const abBoundsPlain=range=>range?`${abNumber(range[0])} ～ ${abNumber(range[1])}`:'—';
+const abColumns=[['n','场数'],['points','积分'],['xgd','净 xG'],['xg','xG'],['xga','对手 xG']];
 // unfold gives the lines under an open row, as [label, row]. They are only worked out for open rows.
 function abBreakdown(matches,rows,title,name,sortable,unfold){
  const help='每场 B 减 A。';
  const header=(key,label,first='')=>sortable?sortHeader(key,label,first,abSort,'ab-sort'):`<th ${first}>${label}</th>`;
- const cells=row=>`<td class="ab-first ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
+ const cells=row=>`<td class="ab-first ab-delta ${abTone(row.d.pointsRange)}">${abSigned(row.d.points)}</td><td>${abBounds(row.d.pointsRange)}</td><td class="ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
   +['a','b'].map(group=>abColumns.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${key==='n'?row[group].n:key==='xgd'?abSigned(row[group][key]):abNumber(row[group][key])}</td>`).join('')).join('');
  const line=(row,label,lines)=>{
   const open=Boolean(lines)&&abOpen.has(row.key);
@@ -204,8 +217,8 @@ function abBreakdown(matches,rows,title,name,sortable,unfold){
    +(open?lines(row).map(([label,part])=>`<tr class="ab-sub"><th scope="row">${label}</th>${cells(part)}</tr>`).join(''):'');
  };
  const total={key:sortable?'total':'quality-total',part:matches,...abRow(matches)};
- return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="2" class="ab-first" title="${help}">B − A</th><th colspan="7" class="ab-first">对照 A</th><th colspan="7" class="ab-first">本次 B</th></tr>
-  <tr>${header('d.xgd','净 xG',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
+ return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="4" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">对照 A</th><th colspan="${abColumns.length}" class="ab-first">本次 B</th></tr>
+  <tr>${header('d.points','积分',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${header('d.xgd','净 xG',`title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
   <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row),row.part.length?unfold:null)).join('')}</tbody>${rows.length>1?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
 }
 const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('当前对手'))}</span>${row.share==null?'':` <small>${pct(row.share)}</small>`}`;
@@ -214,13 +227,16 @@ function abOpponentTable(job,matches){
  const lines=job.run_conditions?.matchups?.length>1?row=>abQualityRows(job,row.part).map(part=>[abQualityName(part),part]):null;
  return abBreakdown(matches,abOpponents(matches),'对手战术',abOpponentName,true,lines);
 }
-// The same for a run of one tactic: its result against each quality.
+// One tactic per line: points and xG difference with their ranges first, then what they are made of.
+const abLineHead=first=>`<thead><tr><th>${first}</th><th>场数</th><th>场均积分</th><th>95% 区间</th><th>场均净 xG</th><th>95% 区间</th><th>xG</th><th>对手 xG</th><th>场均净胜球</th><th>胜 / 平 / 负</th></tr></thead>`;
+const abLine=(t,label)=>`<tr><th scope="row">${label}</th><td>${t.n}</td><td>${abNumber(t.points)}</td><td>${abBoundsPlain(t.pointsRange)}</td><td>${abSigned(t.xgd)}</td><td>${abBounds(t.range)}</td><td>${abNumber(t.xg)}</td><td>${abNumber(t.xga)}</td><td>${abSigned(t.gd)}</td><td>${t.wins} / ${t.draws} / ${t.losses}</td></tr>`;
+// The same for a run of one tactic: its result against each quality, and against each opponent of a mix.
 function qualityReport(job){
- const {matches}=abMatches(job),rows=abQualityRows(job,matches);
- if(!rows.length||!matches.length)return '';
- const line=(t,label)=>`<tr><th scope="row">${label}</th><td>${t.n}</td><td>${abSigned(t.xgd)}</td><td>${abBounds(t.range)}</td><td>${abSigned(t.gd)}</td><td>${abNumber(t.points)}</td><td>${t.wins} / ${t.draws} / ${t.losses}</td></tr>`;
- return `<section class="card ab-report"><div class="card-head"><h3>各球队实力的结果</h3></div><div class="table-scroll"><table class="ab-table"><thead><tr><th>球队实力</th><th>场数</th><th>场均净 xG</th><th>95% 区间</th><th>场均净胜球</th><th>场均积分</th><th>胜 / 平 / 负</th></tr></thead>
-  <tbody>${rows.map(row=>line(row.b,abQualityName(row))).join('')}</tbody><tfoot>${line(abTactic(matches),'合计')}</tfoot></table></div></section>`;
+ const {matches}=abMatches(job),qualities=matches.length?abQualityRows(job,matches):[],opponents=abOpponents(matches);
+ const table=(title,first,rows,name)=>`<section class="card ab-report"><div class="card-head"><h3>${title}</h3></div><div class="table-scroll"><table class="ab-table">${abLineHead(first)}
+  <tbody>${rows.map(row=>abLine(row.b,name(row))).join('')}</tbody><tfoot>${abLine(abTactic(matches),'合计')}</tfoot></table></div></section>`;
+ return (qualities.length?table('各球队实力的结果','球队实力',qualities,abQualityName):'')
+  +(opponents.length>1?table('各对手战术的结果','对手战术',opponents,abOpponentName):'');
 }
 function abReport(job){
  const {matches,stage}=abMatches(job);
@@ -231,40 +247,31 @@ function abReport(job){
   ?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
  const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
- const row=(group,label)=>{const t=total[group];return `<tr><th scope="row">${label}${name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''}</th><td>${t.n}</td><td>${abSigned(t.xgd)}</td><td>${abBounds(t.range)}</td><td>${abSigned(t.gd)}</td><td>${abNumber(t.points)}</td><td>${t.wins} / ${t.draws} / ${t.losses}</td></tr>`;};
+ const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
  return `<section class="card ab-report"><div class="card-head"><h3>A/B 对比</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${abTone(d.range)}" role="status">${abVerdict(d)}</strong></div>
-  <div class="table-scroll"><table class="ab-table ab-summary"><thead><tr><th>战术</th><th>场数</th><th>场均净 xG</th><th>95% 区间</th><th>场均净胜球</th><th>场均积分</th><th>胜 / 平 / 负</th></tr></thead><tbody>
-  ${row('a','对照 A')}${row('b','本次 B')}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.gd)}</td><td>${abSigned(d.points)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>
+  <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead('战术')}<tbody>
+  ${row('a','对照 A')}${row('b','本次 B')}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td class="ab-delta ${abTone(d.pointsRange)}">${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>
   ${tables}${tables&&!job.tactic_pool?.enabled?'':abOpponentTable(job,matches)}</section>`;
 }
-// Every row comes from what the engine reports for a team in every mode: score, xG, shots,
-// shots on target, passes, completed passes and possession. Ratios are ratios of totals.
+// Every figure comes from what the engine reports for a team in every mode: score, xG, shots, shots on
+// target, passes, completed passes and possession. Ratios are ratios of totals. A figure is read for one
+// team from its own side of the match, so the same line serves both teams.
 const statMean=read=>matches=>{const total=abTotal(matches,read);return Number.isFinite(total)?total/matches.length:null;};
 const statRatio=(read,base)=>matches=>{const total=abTotal(matches,base);return total?abTotal(matches,read)/total:null;};
 const statRows=[
- ['进攻数据'],
  ['进球',statMean(m=>m.gf)],
  ['xG',statMean(m=>m.own.xg)],
+ ['零封率',statMean(m=>+(m.ga===0)),'percent'],
  ['射门次数',statMean(m=>m.own.shots)],
  ['射正',statMean(m=>m.own.shots_on_target)],
  ['射正率',statRatio(m=>m.own.shots_on_target,m=>m.own.shots),'percent'],
  ['每次射门 xG',statRatio(m=>m.own.xg,m=>m.own.shots),'small'],
- ['防守数据'],
- ['失球',statMean(m=>m.ga)],
- ['对手 xG',statMean(m=>m.other.xg)],
- ['被射门次数',statMean(m=>m.other.shots)],
- ['被射正次数',statMean(m=>m.other.shots_on_target)],
- ['被射正率',statRatio(m=>m.other.shots_on_target,m=>m.other.shots),'percent'],
- ['每次被射门 xG',statRatio(m=>m.other.xg,m=>m.other.shots),'small'],
- ['零封率',statMean(m=>+(m.ga===0)),'percent'],
- ['对手传球次数',statMean(m=>m.other.passes)],
- ['对手传球成功率',statRatio(m=>m.other.completed_passes,m=>m.other.passes),'percent'],
- ['控球与传球'],
  ['控球率',statMean(m=>m.own.possession),'percent'],
  ['传球次数',statMean(m=>m.own.passes)],
  ['成功传球',statMean(m=>m.own.completed_passes)],
  ['传球成功率',statRatio(m=>m.own.completed_passes,m=>m.own.passes),'percent'],
 ];
+const statOther=match=>({...match,gf:match.ga,ga:match.gf,own:match.other,other:match.own});
 function statText(value,kind,signed=false){
  if(value==null)return '—';
  const text=kind==='percent'?pct(value):kind==='small'?value.toFixed(3):fmt(value);
@@ -273,30 +280,29 @@ function statText(value,kind,signed=false){
  const change=text.replace('%',' pp');
  return Number.parseFloat(text)===0?change.replace('-',''):(value>0?'+':'')+change;
 }
+// The team quality whose figures are shown, per experiment; all of them together until one is chosen.
+const statQuality=new Map();
 function matchStatistics(job){
- const matches=abMatches(job).matches.filter(match=>match.own&&match.other),compare=isComparison(job);
- if(!matches.length)return '<p class="tiny muted ab-note">没有球队统计</p>';
- // A comparison shows no opponent columns: the defence rows already hold their figures.
- const sections=[['合计',matches],...(job.run_conditions?.matchups||[]).map(({id})=>[labMatchupNames[id],matches.filter(match=>match.quality===id)])];
- const columns=sections.map(([,part])=>(compare?[['A',0,'对照 A'],['B',0,'本次 B']]:[['B',0,'己方'],['B',1,'对手']])
-  .map(([group,opponent,label])=>({label,matches:part.filter(match=>match.group===group)
-   .map(match=>opponent?{...match,gf:match.ga,ga:match.gf,own:match.other,other:match.own}:match)})));
- const split=sections.length>1,width=2+compare,first=index=>split&&!index?' class="ab-first"':'';
- const value=(column,read)=>column.matches.length?read(column.matches):null;
- const row=([label,read,kind])=>{
-  if(!read)return `<tr class="stat-group"><th scope="rowgroup" colspan="${sections.length*width+1}">${label}</th></tr>`;
-  return `<tr><th scope="row">${label}</th>${columns.map(pair=>{
-   const values=pair.map(column=>value(column,read)),delta=compare&&values[0]!=null&&values[1]!=null?values[1]-values[0]:null;
-   return `${values.map((item,index)=>`<td${first(index)}>${statText(item,kind)}</td>`).join('')}${compare?`<td class="ab-first">${statText(delta,kind,true)}</td>`:''}`;
-  }).join('')}</tr>`;
- };
- const labels=columns.map(pair=>pair.map((column,index)=>`<th${first(index)}>${column.label}</th>`).join('')+(compare?'<th class="ab-first">B − A</th>':'')).join('');
- const head=split?`<th rowspan="2">场均</th>${sections.map(([label])=>`<th colspan="${width}" class="ab-first">${label}</th>`).join('')}</tr><tr>${labels}`:`<th>场均</th>${labels}`;
- return `<div class="table-scroll"><table class="ab-table"><thead><tr>${head}</tr></thead><tbody>${statRows.map(row).join('')}</tbody></table></div>`;
+ const played=abMatches(job).matches.filter(match=>match.own&&match.other),compare=isComparison(job);
+ if(!played.length)return '<p class="tiny muted ab-note">没有球队统计</p>';
+ const qualities=(job.run_conditions?.matchups||[]).filter(({id})=>played.some(match=>match.quality===id)),chosen=statQuality.get(job.id)||'';
+ const matches=chosen?played.filter(match=>match.quality===chosen):played;
+ const teams=[matches,matches.map(statOther)],groups=compare?['A','B']:['B'];
+ const first=index=>index?'':' class="ab-first"';
+ const row=([label,read,kind])=>`<tr><th scope="row">${label}</th>${teams.map(part=>{
+  const values=groups.map(group=>{const own=part.filter(match=>match.group===group);return own.length?read(own):null;});
+  const delta=compare&&values[0]!=null&&values[1]!=null?values[1]-values[0]:null;
+  return values.map((value,index)=>`<td${first(index)}>${statText(value,kind)}</td>`).join('')+(compare?`<td>${statText(delta,kind,true)}</td>`:'');
+ }).join('')}</tr>`;
+ const names=['己方','对手'],labels='<th class="ab-first">对照 A</th><th>本次 B</th><th>B − A</th>';
+ const head=compare?`<tr><th rowspan="2">场均</th>${names.map(name=>`<th colspan="3" class="ab-first">${name}</th>`).join('')}</tr><tr>${labels}${labels}</tr>`
+  :`<tr><th>场均</th>${names.map(name=>`<th class="ab-first">${name}</th>`).join('')}</tr>`;
+ const choice=qualities.length>1?`<label class="stat-quality">球队实力 ${select([{id:'',label:'合计'},...qualities.map(({id})=>({id,label:labMatchupNames[id]}))],chosen,'data-stat-quality')}</label>`:'';
+ return `<div class="stat-compact">${choice}<div class="table-scroll"><table class="ab-table"><thead>${head}</thead><tbody>${statRows.map(row).join('')}</tbody></table></div></div>`;
 }
 const detailsShown=new Map();
-function abDetails(key,label,body,open=false){
- return `<details class="card ab-more" data-ab-details="${key}" ${detailsShown.get(key)??open?'open':''}><summary>${label}</summary>${body}</details>`;
+function abDetails(key,label,body){
+ return `<details class="card ab-more" data-ab-details="${key}" ${detailsShown.get(key)?'open':''}><summary>${label}</summary>${body}</details>`;
 }
 
 function experimentOverview(job){
@@ -325,19 +331,28 @@ function experimentOverview(job){
   · 本次 ${current.n} 场／历史 ${previous.n} 场 · ${mode}</span>`:'';
  const controls=completedMatchResult(job)?`<div class="history-compare">${details}
   <button type="button" class="button small" id="choose-history-baseline">选择历史对照</button></div>`:'';
+ // The A/B report above already gives both tactics' figures with their ranges.
+ const figures=compare?null:abTactic(abMatches(job).matches);
+ const range=text=>`<div class="sub">${text==='—'?'比赛太少，还不能给出 95% 区间':`95% 区间 ${text}`}</div>`;
+ const points=figures?.points??current.points;
+ const goals=(scored,conceded)=>`${fmt(scored)}${difference(scored,previous?.goals_for,2)}
+    <span class="muted">/ ${fmt(conceded)}</span>${difference(conceded,previous?.goals_against,2,'',true)}`;
+ const lead=`<div class="card metric"><small>场均积分</small><strong>${fmt(points)}${difference(points,previous?.points,2)}</strong>
+    ${figures?range(abBoundsPlain(figures.pointsRange)):'<div class="sub">胜 3 分 · 平 1 分</div>'}</div>`+(figures?.xgd==null?'':`
+   <div class="card metric"><small>场均净 xG</small><strong>${abSigned(figures.xgd)}</strong>
+    ${range(abBounds(figures.range))}</div>
+   <div class="card metric"><small>场均 xG / 对手 xG</small><strong>${abNumber(figures.xg)} <span class="muted">/ ${abNumber(figures.xga)}</span></strong>
+    <div class="sub">进球 / 失球 ${goals(figures.gf,figures.ga)}</div></div>`);
  const overview=`${scope?`<h3 class="result-round-scope">主统计 · ${scope}</h3>`:''}
   <div class="metric-grid">
-   <div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
+   ${lead}<div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
     <div class="sub">95% 区间 ${pct(current.win_interval[0])} — ${pct(current.win_interval[1])}</div>
     ${comment?`<div class="win-rate-comment">${comment}</div>`:''}</div>
    <div class="card metric"><small>胜 / 平 / 负</small><strong>${current.wins} <span class="muted">/ ${current.draws} / ${current.losses}</span></strong>
     <div class="sub">${current.n} 场有效完整比赛</div></div>
-   <div class="card metric"><small>场均进球 / 失球</small><strong>${fmt(current.goals_for)}${difference(current.goals_for,previous?.goals_for,2)}
-    <span class="muted">/ ${fmt(current.goals_against)}</span>${difference(current.goals_against,previous?.goals_against,2,'',true)}</strong></div>
-   <div class="card metric"><small>场均积分</small><strong>${fmt(current.points)}${difference(current.points,previous?.points,2)}</strong>
-    <div class="sub">胜 3 分 · 平 1 分</div></div>
+   ${figures?.xgd==null?`<div class="card metric"><small>场均进球 / 失球</small><strong>${goals(current.goals_for,current.goals_against)}</strong></div>`:''}
   </div>${snapshots}${controls}`;
- if(!compare)return overview+qualityReport(job)+(job.runs?.length?abDetails('statistics','更多统计',matchStatistics(job),true):'');
+ if(!compare)return overview+qualityReport(job)+(job.runs?.length?abDetails('statistics','更多统计',matchStatistics(job)):'');
  const more=job.runs?.length?abDetails('more','更多统计',matchStatistics(job)+(job.tactic_pool?.enabled?poolCard(job.tactic_pool):'')
   +(job.experiment_type==='save_opponents'?careerVenueSummary(job)+careerOpponentTable(job):'')):'';
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
@@ -409,44 +424,13 @@ document.addEventListener('click',event=>{
  scroll().forEach((box,index)=>box.scrollLeft=left[index]);
  $(focus).focus({preventScroll:true});
 });
+document.addEventListener('change',event=>{
+ if(!event.target.matches?.('[data-stat-quality]'))return;
+ statQuality.set(selectedJob.id,event.target.value);
+ event.target.closest('.stat-compact').outerHTML=matchStatistics(selectedJob);
+ $('[data-stat-quality]').focus();
+});
 document.addEventListener('toggle',event=>{
  const key=event.target.dataset?.abDetails;
  if(key)detailsShown.set(key,event.target.open);
 },true);
-
-// Bottom bar. Its last row is the run itself: state, Pause, Cancel, Run. The settings above are
-// grouped by what they decide. Seeds and workers apply to every kind of run and stay in view.
-// The rest is read only by runs started from this bar (some also by set-piece
-// tests or attribute research) and can be folded away. Runs last, after every
-// script has added its controls.
-{
- const inputs=$('.run-inputs'),toggle=document.createElement('button');
- const label=id=>$('#'+id).closest('label'),make=(tag,name)=>{const element=document.createElement(tag);element.className=name;return element;};
- const shared=['seed-mode','seed','worker-mode','workers','worker-budget'].map(label);
- const closing=[$('#pause'),$('#cancel'),$('#run-match-count'),$('#run')];
- const groups=[
-  ['实验',[label('experiment-name'),label('count'),label('seed-mode'),label('seed'),label('compare')]],
-  ['比赛条件',[label('random-mode'),$('#random-manage'),conditionInputs,runSettings]],
-  ['速度与记录',[label('worker-mode'),label('workers'),label('worker-budget'),label('quick-score-mode'),label('event-telemetry')]],
- ];
- const rows=make('div','run-groups'),actions=make('div','run-actions');
- groups.forEach(([name,controls],index)=>{
-  const row=make('div','run-group'),title=make('span','run-group-name'),body=make('div','run-group-body');
-  title.id='run-group-'+index;title.textContent=name;row.setAttribute('role','group');row.setAttribute('aria-labelledby',title.id);
-  controls.filter(control=>!shared.includes(control)).forEach(control=>control.classList.add('run-option'));
-  body.append(...controls);row.append(title,body);rows.append(row);
- });
- toggle.type='button';toggle.id='run-options-toggle';toggle.className='button';
- toggle.innerHTML='<span>比赛运行选项</span><i aria-hidden="true"></i>';
- actions.append(toggle,...closing);inputs.append(rows,actions);
- const show=open=>{
-  inputs.classList.toggle('run-options-folded',!open);
-  toggle.setAttribute('aria-expanded',String(open));
- };
- toggle.onclick=()=>{
-  const open=toggle.getAttribute('aria-expanded')!=='true';
-  localStorage.setItem('fm27-run-options',open?'open':'folded');
-  show(open);
- };
- show(localStorage.getItem('fm27-run-options')!=='folded');
-}
