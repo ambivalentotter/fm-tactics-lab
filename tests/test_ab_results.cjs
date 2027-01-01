@@ -59,20 +59,27 @@ near([1,10,11,20,30,100,1000].map(c.abCritical),[12.706,2.228,2.201,2.086,2.042,
  assert.equal(verdict([.12,.03,.21],[-.3,-.1]),'up|估计积分：B 更好 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
  assert.equal(verdict([-.12,-.21,-.03],null,200,'HH'),'down|估计积分：B 更差 每个主场约 -0.12（95% 区间 -0.21 ～ -0.03）');
  assert.equal(verdict([.12,-.03,.27],[.1,.3]),'|估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
- // While matches are played there is a figure and no verdict.
- assert.equal(verdict([.12,.03,.21],[.1,.3],100,'HA','running'),'|目前估计积分，B − A： 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+ // While matches are to come the state so far is named as such, with its colour.
+ for(const status of ['queued','running','paused']){
+  assert.equal(verdict([.12,.03,.21],[-.3,-.1],100,'HA',status),'up|目前估计积分：B 领先 每场约 +0.12（95% 区间 +0.03 ～ +0.21）');
+  assert.equal(verdict([-.12,-.21,-.03],[.1,.3],100,'HA',status),'down|目前估计积分：B 落后 每场约 -0.12（95% 区间 -0.21 ～ -0.03）');
+  assert.equal(verdict([.12,-.03,.27],[.1,.3],100,'HA',status),'|目前估计积分没有明确差别： 每场约 +0.12（95% 区间 -0.03 ～ +0.27）');
+ }
  assert.equal(verdict(null,[.1,.3],60),'up|净 xG：B 更好 估计积分需要每套至少 100 场');
  // Matches without shots: net xG, with nothing to explain. Experiments of older versions say why.
  assert.equal(verdict(null,[-.1,.3],400),'|净 xG 没有明确差别');
  assert.equal(verdict(undefined,[-.3,-.1],60),'down|净 xG：B 更差 按净 xG 判断：此实验早于版本 19');
  assert.equal(verdict(undefined,null,1),'|比赛太少，还不能给出 95% 区间 按净 xG 判断：此实验早于版本 19');
- // The same by net xG, below 100 matches as well.
- for(const status of ['queued','running','paused'])assert.equal(verdict(null,[.1,.3],60,'HA',status),'|目前净 xG，B − A： 每场约 +0.20（95% 区间 +0.10 ～ +0.30） 估计积分需要每套至少 100 场');
- assert.equal(verdict(undefined,[-.3,-.1],60,'HA','running'),'|目前净 xG，B − A： 每场约 -0.20（95% 区间 -0.30 ～ -0.10）');
+ // The same by net xG below 100 matches.
+ assert.equal(verdict(null,[.1,.3],60,'HA','running'),'up|目前净 xG：B 领先 每场约 +0.20（95% 区间 +0.10 ～ +0.30） 估计积分需要每套至少 100 场');
+ assert.equal(verdict(undefined,[-.3,-.1],60,'HA','paused'),'down|目前净 xG：B 落后 每场约 -0.20（95% 区间 -0.30 ～ -0.10）');
+ assert.equal(verdict(null,[-.1,.3],60,'HA','running'),'|目前净 xG 没有明确差别： 每场约 +0.10（95% 区间 -0.10 ～ +0.30） 估计积分需要每套至少 100 场');
  assert.equal(verdict(null,null,1,'HA','running'),'|比赛太少，还不能给出 95% 区间 估计积分需要每套至少 100 场');
- // Nor are the figures of the tables coloured by then.
- assert.match(c.abReport({...job,status:'running'}),/<section class="card ab-report ab-playing">/);assert.doesNotMatch(c.abReport({...job,status:'complete'}),/ab-playing/);
- assert.match(read('save-mode.css'),/\.ab-delta\.down\{[^}]*\}\s*\.ab-playing \.ab-delta\{color:inherit\}/);
+ // Only then does a tooltip say that it can change. The tables have their colours at any time.
+ const live=c.abReport({...job,status:'running',points_gap:[.12,.03,.21]}),ended=c.abReport({...job,status:'complete',points_gap:[.12,.03,.21]});
+ assert.match(live,/ab-verdict up" role="status" title="还会变化：全部比赛完成后才有最终结论。"><span>目前估计积分：B 领先/);assert.doesNotMatch(ended,/还会变化|目前/);
+ const body=html=>html.slice(html.indexOf('</strong>'));
+ assert.equal(body(live),body(ended));assert.match(live,/ab-delta (up|down)"/);assert.doesNotMatch(read('save-mode.css'),/ab-playing/);
  const shown=c.abReport({...job,points_gap:[.12,.03,.21]});
  assert.match(shown,/ab-verdict up" role="status"><span>估计积分：B 更好/);assert.match(shown,/场均实得积分/);assert.doesNotMatch(shown,/>积分</);
 }
