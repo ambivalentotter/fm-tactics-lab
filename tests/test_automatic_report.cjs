@@ -133,6 +133,23 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(text,/\+0\.20\n95% range -0\.12 to \+0\.52\nRetest\n8 matches/);
  assert.doesNotMatch(text,/±|detail/);
 
+ // Judged by estimated points: they are the change shown, with the xG difference beside them.
+ {
+  const judged=JSON.parse(JSON.stringify(direct));judged.tactical_screen.measure='points';judged.tactical_screen.target=.11;
+  Object.assign(judged.tactical_report.options[2].retest,{goals:.2,points:.3,xg:.25});
+  const shown=english(call('automaticReport(job)',{job:judged}));
+  assert.match(shown,/Target gap in estimated points 0\.11/);assert.match(shown,/Change in estimated points/);
+  assert.match(shown,/Goal difference \+0\.20 · Points won \+0\.30\nxG difference \+0\.25\n/);assert.doesNotMatch(shown,/Change in xG/);
+  const older=english(call('automaticReport(job)',{job:direct}));
+  assert.match(older,/Target xG difference 0\.30/);assert.match(older,/Change in xG difference/);assert.doesNotMatch(older,/estimated points/);
+  const sample={pairs:16,seeds:8,win_rate:.5,baseline_win_rate:.4,win_delta:.1,win_error:.2,points:1.5,points_delta:.3,xg_delta:.25,estimated_delta:.12,estimated_p:.2,estimated_q:.4};
+  const manual=measure=>({id:'m',status:'complete',completed:32,total:32,tactical_screen:{kind:'team',measure,exploration_seeds:[1],validation_seeds:[2]},tactical_report:[{...option('Tempo','Higher'),exploration:sample,validation:sample}]});
+  html=call('tacticalReport(job)',{job:manual('points')});text=english(html);
+  assert.match(text,/Change in estimated points/);assert.match(text,/\n1\.50\n\+0\.12\n\+0\.25\n20\.0%\n/);assert.equal(html.split('colspan="6"').length-1,2);
+  html=call('tacticalReport(job)',{job:manual()});
+  assert.equal(html.split('colspan="5"').length-1,2);assert.doesNotMatch(english(html),/estimated points/);
+ }
+
  // Estimate before a run.
  text=english(call('automaticEstimate(plan)',{plan:{...settings.plan,candidates:4,separate:5000,rounds:3,spread:1.3}}));
  assert.match(text,/4 options · usually about 900 matches\n/);

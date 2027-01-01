@@ -447,7 +447,7 @@ class ExperimentTests(unittest.TestCase):
                                 ('position', {'positions': ['AMC']})):
                 for plan in ('automatic', 'manual'):
                     data = dict(scenario=SCENARIO, kind=kind, side=0, home_away=True, opponents='current', phases=[0],
-                                slots=[9], groups=[], plan=plan, target=.3, confidence=.9, direction='improve',
+                                slots=[9], groups=[], plan=plan, target=.16, confidence=.9, direction='improve',
                                 interactions='flag', exploration_count=8, validation_count=32, validate_all=False)
                     data.update(extra)
                     _, details, estimate = app.tactical_screen_plan(data, copy.deepcopy(SCENARIO))
