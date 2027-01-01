@@ -313,10 +313,11 @@ function seedRequest(countOverride) {
  return request;
 }
 function clearActionError(){
- $('#action-error').hidden=true;delete $('#action-error').dataset.unkept;
+ $('#action-error').hidden=true;unkeptShown=false;
 }
+let unkeptShown=false; // the message shown is about an experiment that is not kept
 function showActionError(title,detail){
- delete $('#action-error').dataset.unkept;
+ unkeptShown=false;
  $('#action-error-title').textContent=title;
  $('#action-error-detail').textContent=detail;
  $('#action-error').hidden=false;
@@ -424,9 +425,8 @@ function experimentUnkept(j){
  if(j.status==='cancelled')return toast(`实验“${name}”已取消。没有完成的比赛，因此没有保留。`);
  const detail=[name,...[j.error||j.stage||'','没有完成的比赛，因此没有保留此实验。'].filter(Boolean).map(line=>FM27I18n.translate(line))].join('\n');
  // Several may fail one after another: none of the messages is lost.
- const before=$('#action-error');
- showActionError('实验失败',before.hidden||!before.dataset.unkept?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
- before.dataset.unkept='1';
+ showActionError('实验失败',$('#action-error').hidden||!unkeptShown?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
+ unkeptShown=true;
 }
 let pollNumber=0;
 async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.unkept)return experimentUnkept(j);if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
