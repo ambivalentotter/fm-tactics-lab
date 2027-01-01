@@ -350,12 +350,12 @@ class OptionTests(unittest.TestCase):
             self.assertGreater(len(known), 0)
         finally:
             mode.REMEMBERED = limit
-        # Another experiment, even with equal settings, has a function and a memory of its own; at most four are kept.
+        # Another experiment, even with equal settings, has a function and a memory of its own; at most 16 are kept.
         other = copy.deepcopy(details)
         self.assertIsNot(mode.rules(app, other), valid)
-        for _ in range(6):
+        for _ in range(18):
             mode.rules(app, copy.deepcopy(details))
-        self.assertLessEqual(len(mode._RULES), 4)
+        self.assertLessEqual(len(mode._RULES), 16)
 
 
 class DutyTests(unittest.TestCase):

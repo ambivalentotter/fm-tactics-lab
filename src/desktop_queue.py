@@ -270,7 +270,9 @@ class ExperimentQueue:
         entry, playing = ready[0], self.playing.values()
         if playing:
             workers = max(job.get('workers', 1) for job in [entry.job, *playing])
-            if (len(playing) >= min(self.at_once, workers) or alone(entry.job) or any(map(alone, playing))):
+            # Just paused and resumed, its last turn may still be ending.
+            if (len(playing) >= min(self.at_once, workers) or entry.job['id'] in self.playing
+                    or alone(entry.job) or any(map(alone, playing))):
                 return None
         return entry
 

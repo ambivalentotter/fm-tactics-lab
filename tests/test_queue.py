@@ -53,8 +53,10 @@ class QueueCase(HistoryCase):
                     test.played.setdefault(name, []).append((task['variant'], task['seed']))
                     test.inputs.setdefault(name, set()).add(hashlib.sha256(task['config'].read_bytes()).hexdigest())
                     task['path'].write_text(f"log {task['seed']}", encoding='utf8')
-                    teams = [{'xg': 1, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2
-                    result({**match(task['seed'], 0), 'variant': task['variant'], 'log': task['path'].name,
+                    xg = int(hashlib.sha256(f"{task['variant']} {task['seed']}".encode()).hexdigest()[:4], 16)/20000
+                    teams = [{'xg': xg, 'possession': .5, 'shots': 9, 'completed_passes': 5, 'passes': 10}] * 2
+                    teams[1] = {**teams[1], 'xg': 1.6}
+                    result({**match(task['seed'], 0), 'verified': True, 'variant': task['variant'], 'log': task['path'].name,
                             'log_sha256': hashlib.sha256(task['path'].read_bytes()).hexdigest(), 'statistics': {'teams': teams}})
                     self.asked -= 1
                     progress([])
@@ -197,6 +199,21 @@ class PauseTests(QueueCase):
         self.ended(a, b, c)
         self.assertEqual(sorted(self.played[a]), [('B', seed) for seed in (1, 2, 3, 4)])
 
+    def test_one_resumed_while_its_last_turn_ends_does_not_play_twice(self):
+        self.at_once(3)
+        a = self.add()
+        self.until(lambda: self.order == [a])
+        self.post('/api/pause', {'id': a})
+        self.ended(a, status='paused')
+        app.POOL.playing[a] = app.JOBS[a]
+        self.post('/api/resume', {'id': a, 'workers': 4}, 202)
+        self.assertEqual(self.states()['waiting'], [a])
+        del app.POOL.playing[a]
+        app.POOL.advance()
+        self.allow(a)
+        self.ended(a)
+        self.assertEqual(len(self.played[a]), 4)
+
     def test_a_paused_one_leaves_the_list_when_it_is_cancelled(self):
         a = self.add()
         self.until(lambda: self.order == [a])
@@ -291,6 +308,33 @@ class SeveralTests(QueueCase):
         for key in together:
             folder = app.JOBS[key]['_dir']
             self.assertEqual(len(list(folder.glob('*_seed_*.jsonl'))), app.JOBS[key]['completed'])
+
+
+class PlannedTests(QueueCase):
+    """Experiments planned in rounds: each round follows from the results of the ones before."""
+    def start_plan(self, **changes):
+        return self.post('/api/run-tactical-screen', dict(scenario=scenario(), side=0, home_away=True, opponents='current', phases=[0], workers=4,
+                                                          seed_mode='fixed', first_seed=7, **changes), 202)['id']
+
+    def test_the_same_rounds_and_results_as_alone(self):
+        plan = dict(plan='automatic', kind='role', slots=[9], groups=[], target=.6, confidence=.8, direction='improve', interactions='flag')
+
+        def outcome(key):
+            self.until(lambda: app.JOBS[key]['status'] not in ('queued', 'running'), 300)
+            self.ended(key)
+            job = app.JOBS[key]
+            return sorted(self.played[key]), json.dumps(job['tactical_report'], sort_keys=True), job['total']
+        self.free = True
+        alone = outcome(self.start_plan(**plan))
+        self.assertGreater(len(alone[0]), 100)
+        self.at_once(2)
+        other, beside = self.add(count=60), self.start_plan(**plan)
+        # One more that waits and is read back from its folder.
+        with patch.object(desktop_queue.ExperimentQueue, 'KEPT_INPUTS', 0):
+            waited = self.start_plan(**plan)
+            self.assertIn(waited, self.states()['waiting'])
+        self.assertEqual([outcome(beside), outcome(waited)], [alone, alone])
+        self.ended(other)
 
 
 class RefusalTests(QueueCase):

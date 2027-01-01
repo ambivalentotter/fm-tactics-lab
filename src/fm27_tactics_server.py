@@ -1789,7 +1789,7 @@ def saved_inputs(job,waited=True):
 
 
 def resume_job(job,workers):
-    if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+    if job.get('status')in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
     scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
     job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
