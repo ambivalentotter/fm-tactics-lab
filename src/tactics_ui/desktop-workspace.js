@@ -41,9 +41,6 @@ $('#match-file').onchange=async e=>{
     lineup:saveRoster.manualSelection?saveRoster.picks:null,
     bench:(saveRoster.manualSelection||saveRoster.savedBench?.length)?saveRoster.bench:null,scenario:state});
    state=bound.scenario;
-   if(importedName&&(!state.teams[target].tactic_name||state.teams[target].tactic_name==='当前战术板 · 存档真实阵容')){
-    state.teams[target].tactic_name=importedName;
-   }
    if(typeof reference!=='undefined')reference=clone(state);
    saveLoaded={...bound.source,tactic_index:'board',tactic_name:state.teams[target].tactic_name||importedName};
    saveRoster.tacticChoice='board';

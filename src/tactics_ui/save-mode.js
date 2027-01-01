@@ -489,6 +489,17 @@ function opponentSearchText(o){
  const named=[['马德里竞技','马竞 atletico madrid atlético'],['皇家马德里','皇马 real madrid'],['托特纳姆','热刺 spurs tottenham'],['阿森纳','arsenal 枪手'],['切尔西','chelsea 蓝军'],['利物浦','liverpool 红军'],['拜仁','bayern munich'],['巴塞罗那','巴萨 barcelona'],['国际米兰','国米 inter milan'],['AC米兰','ac milan'],['尤文图斯','尤文 juventus'],['纽卡斯尔','纽卡 newcastle'],['诺丁汉森林','森林 nottingham forest']].filter(([name])=>o.name.includes(name)).map(([,text])=>text);
  return clean([o.name,o.member,aliases[o.club_uid]||'',o.search_terms||'',...named].join(' '));
 }
+// The most opponents of one experiment, as the server allows (MAX_SAVE_OPPONENTS).
+const SAVE_OPPONENT_LIMIT=120;
+// Chooses among the visible teams, instead of what was chosen before; returns how many there were.
+function pickOpponentsAtRandom(list,wanted){
+ // Teams without a tactic have a row, but no box to choose.
+ const boxes=[...list.querySelectorAll('[data-opponent-row]')].filter(row=>!row.hidden).map(row=>row.querySelector('[data-opponent]')).filter(Boolean);
+ for(let i=boxes.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[boxes[i],boxes[j]]=[boxes[j],boxes[i]];}
+ const picked=new Set(boxes.slice(0,wanted));
+ for(const box of list.querySelectorAll('[data-opponent]'))box.checked=picked.has(box);
+ return boxes.length;
+}
 function enhanceOpponentPicker(dialog,report,initialScope){
  const opponents=report.opponents;
  const rules=dialog.querySelector('p'),details=document.createElement('details');details.className='opponent-rules';details.innerHTML='<summary>数据来源与名单规则</summary>';rules.before(details);details.append(rules);
@@ -497,7 +508,7 @@ function enhanceOpponentPicker(dialog,report,initialScope){
  list.querySelectorAll('[data-opponent-row]').forEach(row=>{const key=row.querySelector('[data-opponent]').dataset.opponent;row.dataset.clubUid=opponents.find(o=>o.key===key).club_uid;});
  for(const team of requested.filter(t=>!t.available)){const row=document.createElement('label');row.dataset.opponentRow=team.name;row.dataset.clubUid=team.club_uid;row.innerHTML=`<input type="checkbox" disabled aria-label="${esc(team.name)}方案待恢复"><span><b>${esc(team.name)}</b><small>方案待恢复 · ${esc(team.reason)}</small></span>`;list.append(row);}
  const search=dialog.querySelector('[data-search]');search.type='search';search.placeholder='搜索球队';search.setAttribute('aria-label','搜索球队');
- const controls=document.createElement('div');controls.className='save-team-controls';controls.innerHTML=`<label>对手范围<select data-scope aria-label="对手范围"><option value="league" selected>${report.save_mode==='online_draft'?'同一选秀':'同联赛'}（${report.same_league_available||0}/${report.same_league_clubs||0}可用）</option><option value="all">全部可用球队（${opponents.length}）</option>${(report.leagues||[]).map(l=>`<option value="${esc(l.key)}">${esc(l.name)}</option>`).join('')}</select></label><button type="button" class="button small" data-select-visible>选中当前可用球队</button><button type="button" class="button small" data-clear-selected>清空已选</button><label>随机抽取<input type="number" data-random-count min="1" max="120" value="20" style="width:56px" aria-label="随机抽取队数"></label><button type="button" class="button small" data-random-pick>随机抽队</button>`;search.before(controls);
+ const controls=document.createElement('div');controls.className='save-team-controls';controls.innerHTML=`<label>对手范围<select data-scope aria-label="对手范围"><option value="league" selected>${report.save_mode==='online_draft'?'同一选秀':'同联赛'}（${report.same_league_available||0}/${report.same_league_clubs||0}可用）</option><option value="all">全部可用球队（${opponents.length}）</option>${(report.leagues||[]).map(l=>`<option value="${esc(l.key)}">${esc(l.name)}</option>`).join('')}</select></label><button type="button" class="button small" data-select-visible>选中当前可用球队</button><button type="button" class="button small" data-clear-selected>清空已选</button><label>队数<input type="number" data-random-count min="1" max="${SAVE_OPPONENT_LIMIT}" value="20"></label><button type="button" class="button small" data-random-pick title="会替换当前选择">随机选队</button>`;search.before(controls);
  const scope=controls.querySelector('[data-scope]'),policy=document.createElement('p');policy.className='tiny muted';policy.textContent='可以选择同联赛或其他已加载联赛的球队。电脑球队使用已核实的主教练偏好预设，球员属性来自当前存档。';controls.before(policy);
  const count=document.createElement('p');count.className='tiny opponent-match-count';search.after(count);
  const empty=document.createElement('p');empty.className='opponent-no-match';empty.hidden=true;empty.textContent='没有匹配的可用存档方案。搜索仅限通过完整战术与球员校验的球队。';dialog.querySelector('.career-opponent-list').after(empty);
@@ -505,8 +516,13 @@ function enhanceOpponentPicker(dialog,report,initialScope){
  const update=()=>{let ready=0,pending=0;const q=normalize(search.value);dialog.querySelectorAll('[data-opponent-row]').forEach(row=>{const uid=+row.dataset.clubUid,o=opponents.find(o=>o.key===row.querySelector('[data-opponent]')?.dataset.opponent)||requested.find(o=>o.club_uid===uid);const inScope=scope.value==='all'?o.available!==false:scope.value==='league'?o.same_league:o.league_key===scope.value;row.hidden=!inScope||(!!q&&!opponentSearchText(o).includes(q));row.style.display=row.hidden?'none':'';if(!row.hidden){if(o.available===false)pending++;else ready++;}});count.textContent=`显示 ${ready} 队可用${pending?' · '+pending+' 队暂不可用':''} · 已选 ${dialog.querySelectorAll('[data-opponent]:checked').length} 队`;empty.hidden=ready+pending>0;};
  if(initialScope&&[...scope.options].some(option=>option.value===initialScope))scope.value=initialScope;
  scope.onchange=update;controls.querySelector('[data-select-visible]').onclick=()=>{list.querySelectorAll('[data-opponent-row]').forEach(row=>{const checkbox=row.querySelector('[data-opponent]');if(!row.hidden&&checkbox)checkbox.checked=true;});update();};
- controls.querySelector('[data-clear-selected]').onclick=()=>{dialog.querySelectorAll('[data-opponent]').forEach(cb=>{cb.checked=false;});update();};
- controls.querySelector('[data-random-pick]').onclick=()=>{const n=Math.max(1,Math.min(120,Math.floor(Number(controls.querySelector('[data-random-count]').value)||20)));const pool=[...list.querySelectorAll('[data-opponent-row]')].filter(row=>!row.hidden&&row.querySelector('[data-opponent]')).map(row=>row.querySelector('[data-opponent]'));for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}const picked=new Set(pool.slice(0,n));dialog.querySelectorAll('[data-opponent]').forEach(cb=>{cb.checked=picked.has(cb);});update();};
+ controls.querySelector('[data-clear-selected]').onclick=()=>{for(const box of list.querySelectorAll('[data-opponent]'))box.checked=false;update();};
+ controls.querySelector('[data-random-pick]').onclick=()=>{
+  const wanted=Math.min(SAVE_OPPONENT_LIMIT,Math.max(1,Math.floor(Number(controls.querySelector('[data-random-count]').value))||1));
+  const available=pickOpponentsAtRandom(list,wanted);
+  update();
+  if(available<wanted)count.textContent+=` · 只有 ${available} 队可选`;
+ };
  search.oninput=update;dialog.querySelectorAll('[data-opponent]').forEach(c=>c.addEventListener('change',update));update();
 }
 const saveApiPrevious=api;
@@ -609,9 +625,11 @@ function historicalConditions(job){
 }
 function careerOpponentTable(j){
  const totalScope=careerResultScope(j,true);
- const hasLeague=Object.values(j.schedule||{}).some(v=>v.league_name);
- const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([g,m])=>m).map(([g,m])=>{const spec=Object.values(j.schedule).find(v=>v.opponent_key===key);const name=spec?.opponent;const leagueCell=hasLeague?`<td>${esc(spec?.league_name||'—')}</td>`:'';return `<tr><td>${esc(name)} · ${g==='A'?'对照':'本次'}</td>${leagueCell}<td>${m.n}</td><td>${m.wins}/${m.draws}/${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`;}));
- return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${hasLeague?'<th>联赛</th>':''}<th>场数</th><th>胜/平/负</th><th>胜率</th><th>控球</th><th>预期进球／预期失球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+ const specs=new Map(Object.values(j.schedule||{}).map(spec=>[spec.opponent_key,spec]));
+ // A league has the same word in every row; the column is for opponents from several.
+ const leagues=new Set([...specs.values()].map(spec=>spec.league_name).filter(Boolean)).size>1;
+ const rows=Object.entries(j.opponent_metrics||{}).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)} · ${g==='A'?'对照':'本次'}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${m.wins}／${m.draws}／${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
+ return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>预期进球／预期失球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
 resultsView=function(){

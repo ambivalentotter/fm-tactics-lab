@@ -1859,10 +1859,6 @@ window.FM27English = {
  "存档真实阵容": "Save real squad",
  "说明": "Note",
  "场比赛": "matches",
- "清空已选": "Clear selected",
- "随机抽取": "Random sample",
- "随机抽取队数": "Random team count",
- "随机抽队": "Pick random",
  "联赛": "League"
 };
 // Slot names by slot id. A slot and a role can share a Chinese name (中锋 is both the centre striker
