@@ -198,6 +198,7 @@ With fewer matches the formula has not been checked, and luck is larger than mos
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
+- The 5% holds for the final verdict, when all matches are played. What an A/B comparison says so far is off more often: with two equal tactics it showed a false lead at some point between matches 10 and 99 per tactic in 30% of simulated runs.
 - The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
 - The middle is the best estimate, but every value in the range is possible.
 - With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.

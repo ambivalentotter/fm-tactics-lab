@@ -207,26 +207,27 @@ function splitFilter(qualities,chosen){
 // An estimated points gap with its range; that of a run with home matches only is named so.
 const abEstimate=([gap,...bounds],matches)=>
  `<span>${matches.length&&matches.every(match=>match.venue==='H')?'每个主场':'每场'}约 ${abSigned(gap)}（95% 区间 ${abBounds(bounds)}）</span>`;
-// Matches are still to come. One verdict, when they are done: looking again and again while they are played would mislead.
+// Matches are still to come: what those played so far say is shown as the state so far, the verdict comes with the last.
 const abPlaying=({status})=>['queued','running','paused'].includes(status);
 // The estimated points gap decides where the server could work it out (desktop_points.py); otherwise the net xG does.
 function abVerdict(job,{range,n,xgd},matches){
  const estimate=job.points_gap,playing=abPlaying(job);
  if(estimate){
-  const [gap,...bounds]=estimate,tone=playing?'':abTone(bounds);
-  const verdict=playing?'目前估计积分，B − A：':tone==='up'?'估计积分：B 更好':tone?'估计积分：B 更差':'估计积分没有明确差别：';
+  const [gap,...bounds]=estimate,tone=abTone(bounds);
+  const verdict=playing?tone==='up'?'目前估计积分：B 领先':tone?'目前估计积分：B 落后':'目前估计积分没有明确差别：'
+   :tone==='up'?'估计积分：B 更好':tone?'估计积分：B 更差':'估计积分没有明确差别：';
   return [tone,`<span>${verdict}</span> ${abEstimate(estimate,matches)}`];
  }
  // The server never stored an estimate for what was finished before version 19; null is too few matches or no shots.
  const note=estimate===undefined&&!playing?'按净 xG 判断：此实验早于版本 19':estimate===null&&n<100?'估计积分需要每套至少 100 场':'';
- const verdict=playing&&range?`<span>目前净 xG，B − A：</span> ${abEstimate([xgd,...range],matches)}`:`<span>${abNetVerdict(range)}</span>`;
- return [playing?'':abTone(range),`${verdict}${note?` <small>${note}</small>`:''}`];
+ const gap=playing&&range?' '+abEstimate([xgd,...range],matches):'';
+ return [abTone(range),`<span>${abNetVerdict(range,playing)}</span>${gap}${note?` <small>${note}</small>`:''}`];
 }
-function abNetVerdict(range){
+function abNetVerdict(range,playing){
  if(!range)return '比赛太少，还不能给出 95% 区间';
- if(range[0]>0)return '净 xG：B 更好';
- if(range[1]<0)return '净 xG：B 更差';
- return '净 xG 没有明确差别';
+ if(range[0]>0)return playing?'目前净 xG：B 领先':'净 xG：B 更好';
+ if(range[1]<0)return playing?'目前净 xG：B 落后':'净 xG：B 更差';
+ return playing?'目前净 xG 没有明确差别：':'净 xG 没有明确差别';
 }
 function abSorted(rows){
  if(!abSort)return rows;
@@ -287,7 +288,7 @@ function abReport(job){
  const [tone,verdict]=abVerdict(job,abDifference(all),all),chosen=splitQuery(abFilter(job)),part=chosen&&job.points_gaps?.[chosen];
  // What the verdict rests on, and why these matches have no estimate of their own.
  const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<100?' <span>按此筛选每套不足 100 场：没有估计积分。</span>':'');
- return `<section class="card ab-report${abPlaying(job)?' ab-playing':''}"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${tone}" role="status">${verdict}</strong></div>
+ return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${tone}" role="status"${abPlaying(job)?' title="还会变化：全部比赛完成后才有最终结论。"':''}>${verdict}</strong></div>
   ${filter?`<div class="combined-tools ab-filter">${filter}${part?`<span class="tiny"><span>所选比赛的估计积分，B − A：</span> ${abEstimate(part,matches)}</span>`:''}${partNote&&`<span class="tiny muted">${partNote}</span>`}</div>`:''}
   <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead(job.setups?'所用方案':'战术')}<tbody>
   ${row('a',comparedName(job,'A'))}${row('b',comparedName(job,'B'))}<tr class="ab-difference"><th scope="row">B − A</th><td>${d.n==null?'—':`${d.n} 对`}</td><td>${abSigned(d.points)}</td><td>${abBounds(d.pointsRange)}</td><td class="ab-delta ${abTone(d.range)}">${abSigned(d.xgd)}</td><td>${abBounds(d.range)}</td><td>${abSigned(d.xg)}</td><td>${abSigned(d.xga)}</td><td>${abSigned(d.gd)}</td><td>${abWhole(d.wins)} / ${abWhole(d.draws)} / ${abWhole(d.losses)}</td></tr></tbody></table></div>${job.setups?setupReport(job):''}
