@@ -1212,6 +1212,7 @@ window.FM27EnglishMessages = {
  "已压缩 {} 个文件，节省 {} MB": "{} files compressed, {} MB saved",
  "没有压缩任何文件": "No files were compressed",
  "保存的比赛输入已损坏，此实验不能继续；已保存的结果仍可查看": "The saved match input is damaged, so this experiment cannot be continued. The saved results can still be viewed",
+ "已有连续赛季模拟正在运行，请等待完成": "A season simulation is already running. Wait until it has finished",
  "没有需要压缩的日志": "There are no logs to compress",
  "无法读取比赛日志。{}": "The match log could not be read. {}",
  "{}场已完成比赛的日志已损坏，无法核对：{}。已保存的结果保持不变，仍可查看；此实验不能继续。": "The logs of {} finished matches are damaged and cannot be checked: {}. The saved results are unchanged and can still be viewed, but this experiment cannot be continued."

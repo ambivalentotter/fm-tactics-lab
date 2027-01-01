@@ -3,6 +3,7 @@
 An experiment never learns how many others play: its seeds, match inputs, plan and decisions
 are its own, and only the number of its engines changes.
 """
+import contextlib
 import json
 import threading
 import time
@@ -171,6 +172,7 @@ class ExperimentQueue:
         self.waiting = []
         self.paused = []    # ids, the one paused last at the end
         self.held = False   # a stopped queue: nothing starts by itself
+        self.reserved = False   # something that is no experiment is about to take the engine
         self.at_once = 1
         self.share.several = False
         self.written = None
@@ -260,7 +262,7 @@ class ExperimentQueue:
         ready = [entry for entry in self.waiting if not entry.job.get('preparing') and (entry.direct or not self.held)]
         if not ready:
             return None
-        if self.app.SAVE_LIBRARY.real_active or self.app.SEASON_MANAGER.is_busy():
+        if self.reserved or self.app.SAVE_LIBRARY.real_active or self.app.SEASON_MANAGER.is_busy():
             # Generating tactics takes every worker, and the season simulator plays alone. Nothing tells when they end, so look again.
             if not (self.timer and self.timer.is_alive()):
                 self.timer = threading.Timer(1, self.advance)
@@ -380,6 +382,19 @@ class ExperimentQueue:
             raise ValueError(f"请等待或取消实验“{jobs[0].get('name') or jobs[0]['id']}”，然后再{action}")
         if jobs:
             raise ValueError(f'请等待或取消进行中和等待中的 {len(jobs)} 项实验，然后再{action}')
+
+    @contextlib.contextmanager
+    def reserve(self, action):
+        """For what must run alone: refused while experiments play, and none starts while it is being started."""
+        with self.app.LOCK:
+            self.require_idle(action)
+            self.reserved = True
+        try:
+            yield
+        finally:
+            with self.app.LOCK:
+                self.reserved = False
+            self.advance()
 
     def preparing(self):
         return any(entry.job.get('preparing') for entry in self.waiting)

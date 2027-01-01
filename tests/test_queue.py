@@ -446,6 +446,44 @@ class RefusalTests(QueueCase):
             self.assertEqual(self.states()['waiting'], [b])
         self.until(lambda: self.order == [a, b])   # looked again by itself
 
+    def test_the_season_simulator_and_experiments_never_run_together(self):
+        a = self.add(name='Press')
+        self.until(lambda: self.order == [a])
+        with patch.object(app.SEASON_MANAGER, 'start') as start:
+            self.assertEqual(self.post('/api/season/run', {}, 400)['error'],
+                             f"请等待或取消实验“{app.JOBS[a]['name']}”，然后再开始连续赛季推演")
+            start.assert_not_called()
+        self.allow(a)
+        self.ended(a)
+        added = []
+
+        def begin(_, data):
+            # It reads the save for a moment before it counts as running.
+            added.append(self.add())
+            time.sleep(.1)
+            self.assertEqual(self.states()['waiting'], added)
+            app.SEASON_MANAGER.jobs['made up'] = {'status': 'running'}
+            return {'id': 'made up'}
+        self.addCleanup(app.SEASON_MANAGER.jobs.pop, 'made up', None)
+        with patch.object(app.SEASON_MANAGER, 'start', begin):
+            self.post('/api/season/run', {}, 202)
+        time.sleep(.1)
+        self.assertEqual(self.states()['waiting'], added)
+        with self.assertRaisesRegex(ValueError, '连续赛季'):
+            app.require_league_idle('生成真实AI战术')
+        app.SEASON_MANAGER.jobs['made up']['status'] = 'complete'
+        self.until(lambda: self.order == [a, *added])
+
+    def test_a_season_that_cannot_start_lets_the_queue_go_on(self):
+        added = []
+
+        def begin(_, data):
+            added.append(self.add())
+            raise ValueError('made up')
+        with patch.object(app.SEASON_MANAGER, 'start', begin):
+            self.assertEqual(self.post('/api/season/run', {}, 400)['error'], 'made up')
+        self.until(lambda: self.order == added)
+
 
 class PreparationTests(QueueCase):
     def prepare(self, go, fail=None):

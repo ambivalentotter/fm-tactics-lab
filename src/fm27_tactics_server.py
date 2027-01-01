@@ -585,6 +585,7 @@ def require_league_idle(engines_for=None):
     if SAVE_LIBRARY.real_active:raise ValueError('请等待真实AI战术生成完成')
     if SAVE_LIBRARY.active:raise ValueError('请等待存档及历史输入解析完成')
     if engines_for:
+        if SEASON_MANAGER.is_busy():raise ValueError('已有连续赛季模拟正在运行，请等待完成')
         with LOCK:POOL.require_idle(engines_for)
 
 def experiment_name(value, fallback):
@@ -2283,8 +2284,8 @@ class TacticsApi:
                     return self.send({**ENGINE_COMPATIBILITY,'execution_available':execution_available(),
                                       'event_telemetry_available':ENGINE_DLL_SHA256 in TELEMETRY_DLLS})
             if path=='/api/season/run':
-                with LOCK:POOL.require_idle('开始连续赛季推演')  # it has an engine of its own and plays alone
-                return self.send(SEASON_MANAGER.start(sys.modules[__name__], data), 202)
+                with POOL.reserve('开始连续赛季推演'):  # it has an engine of its own and plays alone
+                    return self.send(SEASON_MANAGER.start(sys.modules[__name__], data), 202)
             if path=='/api/season/cancel':
                 return self.send(SEASON_MANAGER.cancel(data.get('id')))
             if path=='/api/export-setpiece':
