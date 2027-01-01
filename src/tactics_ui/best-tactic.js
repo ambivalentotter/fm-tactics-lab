@@ -5,7 +5,7 @@ const bestKinds=[['role','角色'],['position','位置'],['player','个人指令
 const bestPhases=['有球','无球'];
 const bestDepths=[2500,5000,10000];
 const bestCount=value=>Number(value).toLocaleString('en-US');
-const bestSigned=value=>(value>0?'+':'')+value.toFixed(2);
+const bestSigned=value=>{const text=value.toFixed(2);return Number(text)>0?'+'+text:text.replace('-0.00','0.00');};
 
 // One change is one row; two players who swap places are one change of two options.
 function bestChange(...options){
