@@ -89,6 +89,7 @@ def main():
     sys.path[:0]=[str(rt/"source"),str(rt/"source/vendor")]
     from season_report import write_report
     import fm27_tactics_server as app
+    from desktop_warm_batch import read_rows
     app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
     app.event_telemetry_requested(dict(event_telemetry=args.event_telemetry), True)
     if not any(row.get("event") == "native_season_state_capability" and row.get("supported") is True
@@ -368,7 +369,7 @@ def main():
         serve_bans(roster,bans,red,comp)
         injuries=enter_injuries(ev["registered_match_injuries"],side,uids,unavailable,day,cfg["injury_days"])
         # Native final totals also cover bookings missing from the incident feed.
-        native_rows=[json.loads(l) for l in task["path"].read_bytes().splitlines()]
+        native_rows=read_rows(task["path"])
         marker,=[r for r in native_rows if r["event"]=="native_player_match_totals"]
         first_live=next(r for r in native_rows if r["event"]=="native_live_condition")
         actual={uids[n]:v for s,n,v in first_live["players"] if s==side and n in uids}

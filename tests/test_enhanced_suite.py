@@ -263,23 +263,6 @@ class TestReliabilityAndPerformanceFixes(unittest.TestCase):
             self.assertEqual(set(batch_calls[0][1]), {100, 101, 102, 103})
             self.assertEqual(out['B_2_H'][1]['22'], ['OppP2', '客队2'])
 
-    def test_warm_batch_read_rows_recovers_interleaved_exception(self):
-        import tempfile
-        import desktop_warm_batch as dwb
-
-        with tempfile.TemporaryDirectory() as td:
-            p = Path(td) / 'interleaved.jsonl'
-            p.write_text(
-                '{"event":"a","v":1}\n'
-                '{"event":"native_phase_configuration","players":[{"slot":0}{"event":"exception","code":"0x80000004"}\n'
-                ',{"slot":1}]}\n'
-                '{"event":"b","v":2}\n',
-                encoding='utf8',
-            )
-            rows = dwb.read_rows(p)
-            self.assertEqual([r['event'] for r in rows], ['a', 'exception', 'native_phase_configuration', 'b'])
-            self.assertEqual(len(rows[2]['players']), 2)
-
 
 if __name__ == '__main__':
     unittest.main()

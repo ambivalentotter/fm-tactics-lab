@@ -28,39 +28,53 @@ def sha(path):
     with Path(path).open('rb')as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def read_rows(path,live=False):
+EXCEPTION_ROW='{"event":"exception",'
+
+
+def read_rows(path,live=False,mended=None):
+    """Every row of an engine's log; ValueError when something in the file is not readable.
+
+    The host's crash handler writes its row without waiting for the row being written, so that one can be
+    interrupted: {"event":"state","players":[1{"event":"exception",...}, and the rest on the next line.
+    Both rows are still whole and are read; ``mended`` is a list that gets each interrupted row.
+    ``live`` leaves out a last line that is still being written."""
     lines=path.read_text(encoding='utf8').splitlines(keepends=True)
-    rows=[]
-    i=0
-    n=len(lines)
-    while i<n:
-        line=lines[i]
-        if not line.strip() or (live and i==n-1 and not line.endswith('\n')):
-            i+=1
-            continue
-        try:
-            rows.append(json.loads(line))
-            i+=1
+    rows=[];index=0
+    while index<len(lines):
+        line=lines[index];index+=1
+        if not line.strip() or (live and index==len(lines) and not line.endswith('\n')):continue
+        try:rows.append(json.loads(line))
         except json.JSONDecodeError:
-            # Native VEH handler can rarely write {"event":"exception",...}\n mid-line
-            # without a write mutex, splitting a valid JSON object across two lines.
-            marker='{"event":"exception",'
-            idx=line.find(marker)
-            if idx>0:
-                exc_part=line[idx:].strip()
-                prefix=line[:idx]
-                exc_obj=json.loads(exc_part)
-                rows.append(exc_obj)
-                if i+1<n:
-                    combined=prefix+lines[i+1]
-                    rows.append(json.loads(combined))
-                    i+=2
-                    continue
-                rows.append(json.loads(prefix))
-                i+=1
-                continue
-            raise
+            found=mended_rows(line,lines[index:],live)
+            if found is None:raise
+            exceptions,row,used=found;index+=used;rows+=exceptions
+            if row is not None:
+                rows.append(row)
+                if mended is not None:mended.append(row)
     return rows
+
+
+def mended_rows(line,following,live=False):
+    """(exception rows, the row they interrupted, following lines used) of an unreadable line, or None.
+
+    The row is None when its end has not been written yet, which only a ``live`` file may have."""
+    exceptions=[];used=0;text=line.rstrip('\r\n')
+    while True:
+        at=text.find(EXCEPTION_ROW)
+        if at>=0:
+            try:row,end=json.JSONDecoder().raw_decode(text,at)
+            except ValueError:return None
+            if row.get('event')!='exception':return None
+            exceptions.append(row);text=text[:at]+text[end:]
+            continue
+        try:row=json.loads(text)
+        except ValueError:row=None
+        if exceptions and isinstance(row,dict)and'event'in row:return exceptions,row,used
+        # Each exception row ends one line, so it can move the rest of the row by one line only.
+        if used==len(exceptions):return None
+        if used==len(following):return (exceptions,None,used)if live else None
+        if live and used+1==len(following)and not following[used].endswith('\n'):return exceptions,None,used+1
+        text+=following[used].rstrip('\r\n');used+=1
 
 
 def readable_rows(path):
@@ -324,7 +338,7 @@ class EngineSessions:
         for task in chunk:fields.extend(self.manifest_fields(task))
         manifest.write_text('\n'.join(fields)+'\n',encoding='utf8',newline='\n')
         cancellation=MatchCancellation();process=pipe=None;key=folder.name;completed=0;receipt=None;failure=None
-        cancel_started=None;starting=False;slow_start=False;ended=False;forced=False;checked_space=64
+        cancel_started=None;starting=False;slow_start=False;ended=False;mended=[];forced=False;checked_space=64
         try:
             if self.fed:pipe=ManifestPipe('\n'.join(fields)+'\n')
             env=os.environ.copy()
@@ -364,7 +378,7 @@ class EngineSessions:
                     # The engine need not wait for its next match while this one is read.
                     if pipe and not ended:self.feed(pipe,process,manifest,chunk,completed+1)
                     task=chunk[completed];path=Path(task['path']);unreadable=None
-                    try:rows=read_rows(path)
+                    try:rows=read_rows(path,mended=mended)
                     except ValueError as error:unreadable=error;rows=readable_rows(path)
                     ack=read_marker(Path(str(path)+'.worker_done'))
                     if not(ack['released']and ack['exit_code']==0 and ack['index']==completed+1):raise ValueError('原生逐场释放标记无效')
@@ -417,7 +431,7 @@ class EngineSessions:
                 if waiting:self.rest()
                 else:time.sleep(.02)
             output=process.communicate()[0].decode(errors='replace')
-            final=read_rows(startup,live=True)if startup.exists()else[]
+            final=read_rows(startup,live=True,mended=mended)if startup.exists()else[]
             cleanup=next((r for r in final if r['event']=='steam_session_cleanup'),None)
             if not failure and process.returncode == 82:
                 if any(row.get('event')=='native_debug_text' and
@@ -430,6 +444,7 @@ class EngineSessions:
                     'stdout':output,'wall_seconds':time.perf_counter()-began,'manifest_sha256':sha(manifest),
                     'steam_session_cleanup':cleanup,'session_log':str(startup.relative_to(root))}
             if forced:record['forced_stop']=True
+            if mended:record['repaired_lines']=len(mended)
             again=slow_start and may_retry and not runner.stop.is_set()
             if again:record['start_retried']=True
             save(folder/'lifetime.json',record)

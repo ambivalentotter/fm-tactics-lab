@@ -140,6 +140,12 @@ class FedEngines(unittest.TestCase):
         self.assertEqual(sorted(r['seed']for r in results),list(range(6)));self.assertEqual(runner.replays,{'0.jsonl':1,'5.jsonl':1})
         self.assertTrue((self.runs/'0.resume1.jsonl').exists());self.gone()
 
+    def test_a_match_with_only_a_split_line_is_counted_as_it_is(self):
+        runner=self.runner();results=[];(self.home/'split_1').write_text('')
+        with runner.hold_engines():runner.run(self.tasks(range(3)),results.append)
+        self.assertEqual(sorted(r['seed']for r in results),[0,1,2]);self.assertEqual(runner.replays,{})
+        self.assertEqual(sum(d.get('repaired_lines',0)for d in runner.session_diagnostics),1);self.gone()
+
     def test_slow_starts_are_repeated_and_a_refusing_engine_fails(self):
         (self.home/'slow_starts').write_text('2');runner=self.runner(workers=1);results=[]
         runner.run(self.tasks(range(3)),results.append)

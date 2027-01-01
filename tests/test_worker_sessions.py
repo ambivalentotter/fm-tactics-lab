@@ -129,7 +129,7 @@ class WorkerSessionTests(unittest.TestCase):
  def slow_start_run(self,slow_starts,attempts=6,damaged=()):
   """Two sessions of two matches (seeds 0 and 2, 1 and 3); the first session's engine gives up activating ``slow_starts`` times.
 
-  ``damaged`` maps a seed to how many times its finished file has an engine exception written inside a line."""
+  ``damaged`` maps a seed to how many times its finished file has an engine exception written inside a line whose rest is missing."""
   damaged=dict(damaged)
   runner=self.runner(dict(protocol=2,max_jobs=64,execution_context_reset=True,per_match_resource_release=True))
   runner.workers=2;runner.start_backoff=.01;runner.start_attempts=attempts
@@ -160,7 +160,7 @@ class WorkerSessionTests(unittest.TestCase):
       broken=damaged.get(self.seeds[index],0)>0
       if broken:damaged[self.seeds[index]]-=1
      log.write_text('{"event":"host_icu_data_initialized"}\n{"event":"native_engine_bootstrap_returned"}\n'
-                    +('{"event":"state","players":[1{"event":"exception","code":"0x80000004"}\n,2]}\n' if broken else ''),encoding='utf8')
+                    +('{"event":"state","players":[1{"event":"exception","code":"0x80000004"}\n{"event":"next"}\n' if broken else ''),encoding='utf8')
      ack=Path(str(log)+'.worker_done');pending=Path(str(ack)+'.tmp')
      pending.write_text(json.dumps(dict(released=True,exit_code=0,index=index+1,pid=1)),encoding='utf8')
      pending.replace(ack)
