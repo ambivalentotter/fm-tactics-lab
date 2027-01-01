@@ -19,6 +19,7 @@ from collections import Counter
 
 VERSION = 1
 CACHE = 'combined-cache'
+SHARE = 100  # tactics of one experiment from which on separate processes work them out
 FINGERPRINTS = 'fingerprint.json'
 # Input record kinds that make up a team's tactic. Every other record describes the circumstances.
 PARTS = {'mentality': (3,), 'team': (2, 13, 60), 'positions': (4, 5, 7, 14, 18), 'player': (6,),
@@ -69,6 +70,27 @@ def fingerprint(app, scenario, side, engine):
     return _digest(tactic), parts, _digest(rest, engine, generation), _digest(opponent, generation)
 
 
+try:
+    import desktop_match_files  # Reads a file of an experiment whether it is loose or packed.
+except ImportError:
+    desktop_match_files = None
+
+
+def _exists(directory, name):
+    if desktop_match_files:
+        return desktop_match_files.exists(directory, name)
+    return (directory / name).is_file()
+
+
+def _read(directory, name):
+    try:
+        if desktop_match_files:
+            return desktop_match_files.read(directory, name)
+        return (directory / name).read_bytes()
+    except ValueError as error:  # a damaged pack
+        raise OSError(str(error)) from error
+
+
 class _Experiment:
     """Finds the inputs behind each label of one experiment."""
 
@@ -106,7 +128,7 @@ class _Experiment:
         if self._bases is None:
             found = []
             for name, digest in self.provenance['sampling_bases']:
-                content = (self.directory / name).read_bytes()
+                content = _read(self.directory, name)
                 if hashlib.sha256(content).hexdigest() != digest:
                     raise ValueError(name)
                 found.append(json.loads(content))
@@ -147,21 +169,21 @@ class _Experiment:
         return scenario
 
     def input_file(self, variant, stem):
-        path = self.directory / f'{stem}.bin'
-        if not path.is_file() and self.settings and 'best' in self.settings:
-            path = self.directory / f'{self.app.tactical_analysis.best_mode().file_stem(variant)}.bin'
-        return path
+        name = f'{stem}.bin'
+        if self.settings and 'best' in self.settings and not _exists(self.directory, name):
+            name = f'{self.app.tactical_analysis.best_mode().file_stem(variant)}.bin'
+        return name
 
     def scenario(self, variant, stem):
         """(scenario, sent input, None), or (None, None, why it cannot be established)."""
-        path = self.input_file(variant, stem)
+        name = self.input_file(variant, stem)
         try:
-            payload = path.read_bytes()
+            payload = _read(self.directory, name)
             if stem in self.hashes and hashlib.sha256(payload).hexdigest() != self.hashes[stem]:
                 return None, None, 'inputs'
-            document = path.with_suffix('.json')
-            if document.is_file():
-                scenario = json.loads(document.read_text(encoding='utf8'))
+            document = name[:-len('.bin')] + '.json'
+            if _exists(self.directory, document):
+                scenario = json.loads(_read(self.directory, document))
             elif self.planned:
                 scenario = self.rebuilt(variant, payload)
             else:
@@ -239,8 +261,29 @@ def record_safe(app, job, items):
         pass  # Then the fingerprints are worked out from the saved inputs when the experiment is read.
 
 
-def prepare(app, job, runs, step=lambda done: None):
-    """What pooling needs of one experiment's finished matches."""
+def _solve(experiment, variant, stem):
+    """What is saved of one tactic's input, or why it cannot be established (a text)."""
+    app = experiment.app
+    try:
+        side = experiment.side_and_context(variant)[0]
+        saved = experiment.stored.get(stem)
+        # A saved fingerprint counts as long as the input it was made from is unchanged.
+        if (saved and saved['side'] == side and hashlib.sha256(
+                _read(experiment.directory, experiment.input_file(variant, stem))).hexdigest() == saved['bin']):
+            return saved
+        scenario, payload, reason = experiment.scenario(variant, stem)
+        return reason or _entry(app, experiment, scenario, side, payload)
+    except OSError:
+        return 'inputs'
+    except (ValueError, KeyError, IndexError, TypeError, struct.error):
+        return 'version'
+
+
+def prepare(app, job, runs, step=lambda done: None, solved=None):
+    """What pooling needs of one experiment's finished matches.
+
+    ``solved`` holds _solve() results by file stem, where they were worked out beforehand.
+    """
     tactics, contexts, matches, excluded = [], [], [], Counter()
     data = {'tactics': tactics, 'contexts': contexts, 'matches': matches, 'excluded': excluded}
     if job.get('experiment_type') == 'setpiece_episode':
@@ -263,20 +306,15 @@ def prepare(app, job, runs, step=lambda done: None):
 
     def resolve(variant, pool):
         stem = _stem(experiment, variant, pool.get('index') if pool else None)
+        saved = (solved or {}).get(stem)
+        if saved is None:
+            saved = _solve(experiment, variant, stem)
+        if isinstance(saved, str):
+            return saved
         try:
             side, spec, context = experiment.side_and_context(variant)
             whole = experiment.whole(variant)
-            saved = experiment.stored.get(stem)
-            # A saved fingerprint counts as long as the input it was made from is unchanged.
-            if not (saved and saved['side'] == side
-                    and hashlib.sha256(experiment.input_file(variant, stem).read_bytes()).hexdigest() == saved['bin']):
-                scenario, payload, reason = experiment.scenario(variant, stem)
-                if reason:
-                    return reason
-                saved = _entry(app, experiment, scenario, side, payload)
-        except OSError:
-            return 'inputs'
-        except (ValueError, KeyError, IndexError, TypeError, struct.error):
+        except (ValueError, KeyError, IndexError, TypeError):
             return 'version'
         snapshot = (job.get('tactic_snapshots') or {}).get(spec.get('group', variant)) or {}
         name = saved['name'] or _text(snapshot.get('name')) or _text(job.get('name'))
@@ -352,11 +390,76 @@ def _cached(app, job):
     return data
 
 
+def _playing(app):
+    with app.LOCK:
+        return any(job.get('status') == 'running' for job in app.JOBS.values())
+
+
+def _solved(app, job, runs, key):
+    """The fingerprints of a large experiment's tactics, worked out in separate processes.
+
+    Every finished share is added to a file, from which a later start goes on.
+    """
+    if job.get('experiment_type') == 'setpiece_episode':
+        return None
+    try:
+        provenance = json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8'))
+        experiment = _Experiment(app, job, provenance)
+        todo = {}
+        for run in runs:
+            pool = run.get('tactic_pool_entry')
+            stem = _stem(experiment, run['variant'], pool.get('index') if pool else None)
+            todo[stem] = run['variant']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if len(todo) < SHARE:
+        return None
+    folder = app.RUNS.parent / CACHE
+    part = folder / f'{job["id"]}.part'
+    solved = {}
+    try:
+        lines = part.read_text(encoding='utf8').split('\n')
+        if json.loads(lines[0]) == key:
+            for line in lines[1:]:
+                solved.update(json.loads(line))
+    except (OSError, ValueError, IndexError):
+        pass  # No such file, or its last line was cut off; what was read before it stands.
+    try:
+        folder.mkdir(exist_ok=True)
+        part.write_text('\n'.join([json.dumps(key), *([json.dumps(list(solved.items()))] if solved else [])]),
+                        encoding='utf8')
+    except OSError:
+        pass
+
+    def emit(share):
+        solved.update(share)
+        _progress.update(match=len(solved), matches=len(todo), unit='tactics')
+        try:
+            with open(part, 'a', encoding='utf8') as stream:
+                stream.write('\n' + json.dumps(share))
+        except OSError:
+            pass
+
+    emit([])
+    import desktop_combined_workers
+    slim = {name: job.get(name) for name in ('id', 'tactical_screen', 'attribute_screen')}
+    slim['_dir'] = str(job['_dir'])
+    # Whatever the processes leave undone, prepare() works out itself.
+    desktop_combined_workers.solve(slim, provenance, [(variant, stem) for stem, variant in todo.items()
+                                                      if stem not in solved], emit, lambda: _playing(app))
+    return solved
+
+
 def _build(app, job):
     key = _key(app, job)
     try:
         runs = _match_rows(app, job)
-        data = prepare(app, job, runs, lambda done: _progress.update(match=done, matches=len(runs)))
+        try:
+            solved = _solved(app, job, runs, key)
+        except Exception:
+            solved = None
+        data = prepare(app, job, runs, lambda done: _progress.update(match=done, matches=len(runs), unit='matches')
+                       if solved is None else None, solved)
         keep = True
     except Exception:
         # Reported on the page; tried again in the next session.
@@ -370,6 +473,8 @@ def _build(app, job):
             folder = app.RUNS.parent / CACHE
             folder.mkdir(exist_ok=True)
             write_text_atomic(folder / f'{job["id"]}.json', [json.dumps(data, ensure_ascii=False, separators=(',', ':'))])
+            _save_names(folder, job['id'], data)
+            (folder / f'{job["id"]}.part').unlink(missing_ok=True)
         except OSError:
             pass
     # Last, so that an experiment that reads as prepared is also saved.
@@ -384,7 +489,7 @@ def _work(app):
                 _worker = None
                 return
             job = _queue[0]
-            _progress.update(name=job.get('name') or job['id'], match=0, matches=job.get('completed') or 0)
+            _progress.update(name=job.get('name') or job['id'], match=0, matches=job.get('completed') or 0, unit='matches')
         _build(app, job)
         with _guard:
             _queue.pop(0)
@@ -408,6 +513,19 @@ def _start(app, jobs):
 
 # The results page's filters ------------------------------------------------------
 
+def _names(data):
+    """The tactics played as a whole and the opponents of one prepared experiment."""
+    return {'tactics': {data['tactics'][place]['id']: data['tactics'][place]['name']
+                        for place in {row[0] for row in data['matches'] if row[-1]}},
+            'opponents': sorted({context['opponent'] for context in data['contexts']} - {''})}
+
+
+def _save_names(folder, key, data):
+    """A small file beside the cache, so that the filters need not read the cache itself."""
+    from desktop_storage import write_text_atomic
+    write_text_atomic(folder / f'{key}.names', [json.dumps(_names(data), ensure_ascii=False)])
+
+
 def index(app):
     """The tactics and opponents of every experiment, from what is already small: {id: {...}}.
 
@@ -421,11 +539,15 @@ def index(app):
     for key, directory, snapshots, schedule, pool in jobs:
         tactics, opponents = {}, set()
         data = _memory.get(key)
-        if data:
-            whole = {row[0] for row in data['matches'] if row[-1]}
-            for place in whole:
-                tactics[data['tactics'][place]['id']] = data['tactics'][place]['name']
-            opponents.update(context['opponent'] for context in data['contexts'])
+        known = _names(data) if data else None
+        if not known:
+            try:
+                known = json.loads((app.RUNS.parent / CACHE / f'{key}.names').read_text(encoding='utf8'))
+            except (OSError, ValueError):
+                pass
+        if known:
+            tactics.update(known['tactics'])
+            opponents.update(known['opponents'])
         elif directory:
             for entry in _stored(app, directory).values():
                 if entry.get('whole'):
@@ -454,12 +576,15 @@ def request(app, data):
         jobs = [app.JOBS[key] for key in dict.fromkeys(ids)
                 if key in app.JOBS and app.JOBS[key]['status'] not in ('queued', 'running')]
     found = {job['id']: _cached(app, job) for job in jobs}
-    missing = [job for job in jobs if found[job['id']] is None]
-    if missing:
-        return {'preparing': _start(app, missing)}
-    return combine([(job['id'], found[job['id']]) for job in jobs], variants=data.get('variants') is True,
-                   reference=data.get('reference'), opened=opened, only=data.get('tactics') or (),
-                   opponents=data.get('opponents') or ())
+    missing = sorted((job for job in jobs if found[job['id']] is None), key=lambda job: job.get('completed') or 0)
+    ready = [(job['id'], found[job['id']]) for job in jobs if found[job['id']] is not None]
+    preparing = {'preparing': _start(app, missing)} if missing else {}
+    # While waiting, the page says how many experiments its table holds; pooled again only when there are more.
+    if missing and (not ready or data.get('have') == len(ready)):
+        return preparing
+    return {**preparing, **combine(ready, variants=data.get('variants') is True, reference=data.get('reference'),
+                                   opened=opened, only=data.get('tactics') or (),
+                                   opponents=data.get('opponents') or ())}
 
 
 # Pooling -----------------------------------------------------------------------

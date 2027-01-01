@@ -22,7 +22,7 @@ function combinedPicker(){
   <div class="combined-tools"><input type="search" id="combined-search" aria-label="查找实验" placeholder="按名称搜索" value="${esc(combined.search)}">
    <button type="button" class="button small" data-combined-pick="all">全选</button><button type="button" class="button small" data-combined-pick="none">全不选</button></div>
   <div class="combined-list">${jobs.map(job=>`<label ${combinedMatches(job)?'':'hidden'}><input type="checkbox" data-combined-job="${esc(job.id)}" ${combined.chosen.has(job.id)?'checked':''}>
-   <span translate="no">${esc(combinedName(job))}</span><small>${esc(combinedDate(job))}</small><small>${job.completed} 场</small></label>`).join('')||'<p class="tiny muted">还没有可合并的实验</p>'}</div>
+   <span translate="no">${esc(combinedName(job))}</span><small>${esc(combinedDate(job))}</small><small>${job.completed} 场</small></label>`).join('')||`<p class="tiny muted">${resultFiltering()?'没有符合筛选条件的实验':'还没有可合并的实验'}</p>`}</div>
   <label class="combined-variants"><input type="checkbox" id="combined-variants" ${combined.variants?'checked':''}> 也列出只作为搜索或初筛的修改版出现过的战术</label>
   <p class="tiny muted">看过结果之后再挑选实验，同样会偏向好看的结果。</p>
   <button type="button" class="button" id="combined-run" ${chosen.length?'':'disabled'}>合并所选实验</button></div></section>`;
@@ -34,7 +34,7 @@ function combinedLines(lines){
  const item=(label,line)=>({label,matches:line.n,figures:line,difference:line.difference});
  return [{title:'球队实力',items:lines.quality.map(line=>item(combinedQuality(line.label),line))},
   {title:'对手',items:lines.opponent.map(line=>item(`<span translate="no">${esc(line.label||FM27I18n.translate('当前对手'))}</span>`,line))},
-  {title:'实验',items:lines.experiment.map(line=>({label:`<span translate="no">${esc(combinedExperiment(line.label))}</span>`,matches:line.n,figures:null,difference:null}))}];
+  {title:'实验',items:lines.experiment.map(line=>({label:`<span translate="no">${esc(combinedExperiment(line.label))}</span>`,matches:line.n,figures:null,difference:null,countsOnly:true}))}];
 }
 // The server's rows as the shared table takes them.
 function combinedModel(data){
@@ -45,19 +45,22 @@ function combinedModel(data){
   if(row.differs.length)notes.push(`与同名第一套不同：${row.differs.map(part=>FM27I18n.translate(combinedParts[part])).join(', ')}`);
   if(row.also.length)notes.push(`另用名称：<span translate="no">${row.also.map(esc).join(', ')}</span>`);
   if(!row.whole)notes.push('只作为修改版出现过');
-  return {...row,mark:row.id===data.reference?'基准':'',notes,unfolds:true,lines:row.lines?combinedLines(row.lines):null};
+  // Nothing shared with the reference: say so with a 0.
+  const difference=row.difference??(data.reference&&row.id!==data.reference?{shared:0}:null);
+  return {...row,difference,mark:row.id===data.reference?'基准':'',notes,unfolds:true,lines:row.lines?combinedLines(row.lines):null};
  });
  return model;
 }
 function combinedResult(){
  if(combined.error)return `<div class="results-error" role="alert">${esc(combined.error)}</div>`;
  const progress=combined.progress;
- if(progress)return `<div class="notice" role="status">正在读取实验 ${progress.done} / ${progress.total} <span translate="no">${esc(FM27I18n.label(progress.name)||progress.name)}</span>${progress.matches?` <span>${progress.match} / ${progress.matches} 场</span>`:''}</div>`;
+ const waiting=progress?`<div class="notice" role="status">正在读取实验 ${Math.min(progress.done+1,progress.total)} / ${progress.total} <span translate="no">${esc(FM27I18n.label(progress.name)||progress.name)}</span>${
+  progress.matches?` <span>${progress.unit==='tactics'?`${progress.match} / ${progress.matches} 套战术`:`${progress.match} / ${progress.matches} 场`}</span>`:''}</div>`:'';
  const data=combined.data;
- if(!data)return '';
+ if(!data)return waiting;
  const left=Object.entries(data.excluded).map(([reason,count])=>`<li><span>${combinedLeft[reason]??esc(reason)}</span> <span>${count} 场</span></li>`).join('');
  const choices=data.rows.map(row=>`<option value="${esc(row.id)}" ${combined.reference===row.id?'selected':''}>${esc(row.name||FM27I18n.translate('手动战术'))}${row.variant?' #'+row.variant:''}</option>`).join('');
- return `<section class="card ab-report combined-result" data-fold-key="combined-result"><div class="card-head"><h3>合并结果</h3><span class="tag">${data.experiments} 个实验</span><button type="button" class="button small" id="combined-export" ${data.rows.length?'':'disabled'}>导出表格 CSV</button></div>
+ return waiting+`<section class="card ab-report combined-result" data-fold-key="combined-result"><div class="card-head"><h3>合并结果</h3><span class="tag">${data.experiments} 个实验</span><button type="button" class="button small" id="combined-export" ${data.rows.length?'':'disabled'}>导出表格 CSV</button></div>
   <div class="combined-tools"><label>基准战术 <select id="combined-reference"><option value="">不比较</option>${choices}</select></label></div>
   <p class="tiny muted ab-note">${data.reference?'差值只用两套战术都打过的情境（对手、双方阵容、场地等），每种权重相同。'
    :'每行包含该战术打过的全部比赛；要比较两套战术，请选基准战术。'}</p>
@@ -80,17 +83,23 @@ function combinedDraw(focus){
  if(focus)$(focus)?.focus({preventScroll:true});
 }
 // Asks for the pooled rows; while the server is still reading experiments, asks again.
-async function combinedLoad(focus){
+async function combinedLoad(focus,have){
  const turn=++combined.turn;
  combined.error='';
  try{
-  const data=await api('/api/combined',{...combined.asked,reference:combined.reference||null,open:[...combined.table.open],
-   tactics:resultFilters.tactics,opponents:resultFilters.opponents});
+  const data=await api('/api/combined',{...combined.asked,reference:combined.reference||null,open:[...combined.table.open],have,
+   tactics:resultFilters.tactics,opponents:resultFilters.opponents.map(item=>item.name)});
   if(turn!==combined.turn)return;
   if(data.preparing){
    combined.progress=data.preparing;
-   setTimeout(()=>{if(turn===combined.turn)combinedLoad(focus);},700);
-  }else{combined.progress=null;combined.data=data;}
+   // Experiments already read are shown while the others are read.
+   if(data.rows)combined.data=data;
+   setTimeout(()=>{if(turn===combined.turn)combinedLoad(focus,combined.data?.experiments);},700);
+  }else{
+   // The filters learn the names of what has just been read.
+   if(combined.progress)resultFilters.key=null;
+   combined.progress=null;combined.data=data;
+  }
  }catch(error){
   if(turn!==combined.turn)return;
   combined.progress=null;combined.error=error.message;

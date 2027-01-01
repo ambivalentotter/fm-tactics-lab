@@ -4,7 +4,7 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const jobs=[{id:'a',name:'First',created:0,completed:10,status:'complete'},{id:'b',name:'Second',created:0,completed:5,status:'paused'},
  {id:'c',name:'Busy',created:0,completed:5,status:'running'},{id:'d',name:'Corners',created:0,completed:5,status:'complete',experiment_type:'setpiece_episode'}];
-const c=vm.createContext({history:jobs,view:'results',resultExperimentShown:()=>true,resultFilters:{tactics:[],opponents:[]},esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
+const c=vm.createContext({history:jobs,view:'results',resultExperimentShown:()=>true,resultFilters:{tactics:[],opponents:[]},resultFiltering:()=>false,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
  labMatchupNames:{even:'势均力敌'},resultsView:()=>'<div>one</div>',bind:()=>{},$:()=>null,$$:()=>[]});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
@@ -34,5 +34,5 @@ assert.match(html,/净 xG 差/);assert.match(html,/都打过的情境/);assert.m
 assert.match(html,/势均力敌/);assert.match(html,/United/);assert.match(html,/Second/);assert.match(html,/gone/);
 assert.doesNotMatch(html,/NaN|undefined|null/);
 c.state.data=null;c.state.progress={done:1,total:3,name:'Second'};
-assert.match(c.resultsView(),/正在读取实验 1 \/ 3/);
+assert.match(c.resultsView(),/正在读取实验 2 \/ 3/);
 console.log('Combined results tab verified');

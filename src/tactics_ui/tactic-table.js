@@ -47,6 +47,11 @@ function tacticTableSorted(model){
 }
 function tacticTableCells(model,item){
  const {figures,difference}=item,delta=tacticRange(difference,'value');
+ // A line that only counts matches leaves the other cells empty.
+ const empty=item.countsOnly;
+ if(empty)return (model.compared?'<td class="ab-first"></td><td></td><td></td>':'')
+  +model.counts.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${item[key]??''}</td>`).join('')
+  +'<td class="ab-first"></td><td></td><td></td><td></td><td class="ab-first"></td><td></td><td></td>';
  return (model.compared?`<td class="ab-first ab-delta ${abTone(delta)}">${abSigned(difference?.value)}</td><td>${abBounds(delta)}</td><td>${difference?.shared??'—'}</td>`:'')
   +model.counts.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${item[key]??''}</td>`).join('')
   +`<td class="ab-first">${abNumber(figures?.xg)}</td><td>${abNumber(figures?.xga)}</td><td>${abSigned(figures?.net)}</td><td>${abBounds(tacticRange(figures,'net'))}</td>`

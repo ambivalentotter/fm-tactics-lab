@@ -1223,5 +1223,7 @@ window.FM27EnglishMessages = {
  "另有 {} 套只作为修改版出现过的战术未列出": "{} more tactics, only played as changed versions, are not listed",
  "输入以搜索": "Type to search",
  "已隐藏 {} 个实验": "{} experiments hidden",
- "清除筛选": "Clear filters"
+ "清除筛选": "Clear filters",
+ "{} / {} 套战术": "{} of {} tactics",
+ "没有符合筛选条件的实验": "No experiments match the filters"
 };

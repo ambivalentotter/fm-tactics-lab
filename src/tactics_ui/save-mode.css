@@ -205,6 +205,13 @@
 .combined-list span{flex:1;min-width:0;overflow-wrap:anywhere}
 .combined-list input,.combined-variants input{width:auto;margin:0}
 .combined-variants{display:flex;gap:8px;align-items:center}
+/* Many columns: headings wrap, and the name takes only what it needs. */
+.tactic-table th,.tactic-table td{padding-inline:5px;font-size:12px}
+.tactic-table thead th{white-space:normal;vertical-align:bottom;line-height:1.3}
+.tactic-table thead .sort-button{white-space:normal}
+.tactic-table tbody th{white-space:normal;min-width:150px;overflow-wrap:anywhere}
+.tactic-table .ab-toggle{text-align:start}
+.tactic-table tr>th:first-child{position:sticky;inset-inline-start:0;z-index:1;background:var(--panel)}
 .tactic-note{display:block;padding-inline-start:14px;font-weight:400}
 .ab-table .tactic-heading th{font-weight:600}
 .result-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block-end:10px}

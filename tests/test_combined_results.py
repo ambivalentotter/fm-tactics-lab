@@ -398,6 +398,76 @@ class Filters(Case):
         self.assertEqual(found[jobs[0]['id']], {'tactics': [['', 'Press']], 'opponents': ['Old']})
 
 
+class Apart(Case):
+    """Large experiments are worked out in separate processes, with the same result."""
+
+    def build(self):
+        changes = trial_changes(scenario())
+        sent = {f'V{number}': changed for number, (_, changed) in enumerate(changes)}
+        return self.experiment(sent, [match(label, number, 1.0) for number, label in enumerate(sent)])
+
+    def test_the_processes_give_what_the_server_gives_and_a_stopped_read_goes_on(self):
+        job = self.build()
+        alone = combined.prepare(app, job, job['runs'])
+        key = ['a key']
+        with patch.object(app, 'RUNS', self.runs), patch.object(combined, 'SHARE', 2):
+            solved = combined._solved(app, job, job['runs'], key)
+            self.assertEqual(len(solved), 5)
+            with patch.object(combined, '_solve', side_effect=AssertionError('worked out in the server')):
+                self.assertEqual(combined.prepare(app, job, job['runs'], solved=solved), alone)
+            # Half of the file, with its last line cut off, is what closing the app can leave behind.
+            part = self.runs.parent / combined.CACHE / f'{job["id"]}.part'
+            done = list(solved.items())[:2]
+            part.write_text('\n'.join([json.dumps(key), json.dumps(done), '[["V4", {"si']), encoding='utf8')
+            asked = []
+
+            def record(slim, provenance, todo, emit, playing):
+                asked.extend(stem for _, stem in todo)
+                return todo
+            with patch('desktop_combined_workers.solve', side_effect=record):
+                again = combined._solved(app, job, job['runs'], key)
+            self.assertEqual(sorted(asked), sorted(set(solved) - {stem for stem, _ in done}))
+            # What no process worked out, the server does itself.
+            self.assertEqual(combined.prepare(app, job, job['runs'], solved=again), alone)
+            asked.clear()
+            with patch('desktop_combined_workers.solve', side_effect=record):
+                combined._solved(app, job, job['runs'], ['another version'])
+            self.assertEqual(len(asked), 5)
+
+    def test_one_process_while_matches_are_played(self):
+        import desktop_combined_workers as workers
+        started, emitted = [], []
+
+        class Fake:
+            def __init__(self):
+                self.stdin, self.stdout, self.sent = self, self, None
+
+            def write(self, text):
+                self.sent = json.loads(text)
+
+            def readline(self):
+                time.sleep(.02)
+                return json.dumps([[stem, 'inputs'] for _, stem in self.sent])
+
+            def flush(self):
+                pass
+            close = kill = flush
+
+            def wait(self, timeout):
+                pass
+
+        def start(job, provenance):
+            started.append(Fake())
+            return started[-1]
+        todo = [(f'v{n}', f's{n}') for n in range(workers.CHUNK * 8)]
+        with patch.object(workers, '_start', start), patch.object(workers, '_processes', return_value=4):
+            self.assertEqual(workers.solve({}, {}, todo, emitted.extend, lambda: True), [])
+            self.assertEqual((len(started), len(emitted)), (1, len(todo)))
+            started.clear()
+            workers.solve({}, {}, todo, emitted.extend, lambda: False)
+            self.assertEqual(len(started), 4)
+
+
 class Reading(Case):
     def test_cache_is_read_again_after_a_resume(self):
         job = self.experiment({'B': scenario()}, [match('B', 1, 1.0)])
@@ -416,6 +486,9 @@ class Reading(Case):
             combined._memory.clear()
             with patch.object(combined, 'prepare', side_effect=AssertionError('read twice')):
                 self.assertEqual(ask()['used'], 1)
+            # After a restart the filters still know what was read.
+            combined._memory.clear()
+            self.assertEqual(combined.index(app)['jobs'][job['id']]['tactics'][0][1], 'Mine')
             job['runs'] = job['runs'] + [match('B', 2, 1.0)]
             job.update(completed=2, finished=2)
             self.assertEqual(ask()['used'], 2)
