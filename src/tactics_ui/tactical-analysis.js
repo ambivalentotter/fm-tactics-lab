@@ -548,10 +548,10 @@ function tacticalReport(job){
  const percent=value=>value==null?'—':format(value*100,1)+'%';
  const estimated=labEstimated(job.tactical_screen),columns=tacticalColumns(job.tactical_screen);
  const delta=(value,scale=1)=>value==null?'—':(value>0?'+':'')+format(value*scale,scale===100?1:2);
+ const first=estimated?'estimated_delta':'win_rate',best=row=>row.validation[first]??row.exploration[first]??-Infinity;
  const rows=labRows((job.tactical_report||[]).slice().sort((a,b)=>
   a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
-  (b.validation.pairs>0)-(a.validation.pairs>0)||
-  (b.validation.win_rate??b.exploration.win_rate??-1)-(a.validation.win_rate??a.exploration.win_rate??-1)),job,row=>{
+  (b.validation.pairs>0)-(a.validation.pairs>0)||best(b)-best(a)||0),job,row=>{
   const retested=row.validation.pairs>0,sample=retested?row.validation:row.exploration;
   return {retested,stage:retested?'复测':'探索',figures:sample.figures,changes:{points:estimated?sample.estimated_delta:sample.points_delta,xg:sample.xg_delta}};
  });
