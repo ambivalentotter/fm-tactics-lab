@@ -437,7 +437,8 @@ class ExperimentQueue:
                 keys = ('id', 'name', 'status', 'completed', 'total', 'open_total', 'projected', 'matches_per_minute', 'eta_seconds', 'stage',
                         'preparing', 'pausable', 'workers', 'error')
                 row = {key: job[key] for key in keys if key in job}
-                row['drop'] = {'on': bool(job.get('tactical_screen', {}).get('drop')), 'refusal': self.app.compare_mode.drop_refusal(job)}
+                if drop := self.app.compare_mode.drop_state(job):
+                    row['drop'] = drop
                 if job.get('tactical_screen', {}).get('automatic'):
                     row['tactical_screen'] = {'automatic': True}
                 rows.append({**row, 'state': state, **more})

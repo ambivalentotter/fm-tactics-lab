@@ -167,9 +167,9 @@ test('the workers field reads right with one worker too',()=>{
  assert.match(read('queue.js'),/<label id="queue-workers-label"[^>]*>进行中的并行数<input id="queue-workers"[^>]*><\/label>/);assert.match(read('i18n-messages.js'),/"进行中的并行数": "Running workers"/);
 });
 test('a greyed-out button of the queue does not light up under the mouse',()=>assert.match(read('queue.css'),/\.queue \.button:disabled \{ pointer-events: none; \}/));
-test('early leaving: one box for the experiment shown, applied with the workers, grey with its reason',async()=>{
- const p=page({jobs:[{id:'b',name:'B'}]}),part=p.$('#queue-workers-part'),box=p.$('#queue-drop'),label=p.$('#queue-drop-part'),apply=p.$('#queue-workers-apply'),field=p.$('#queue-workers');
- const sent=()=>p.calls.filter(call=>['/api/queue/drop','/api/queue/workers'].includes(call[0])).map(call=>[call[0].split('/').pop(),call[1]]),drop=(on,refusal=null)=>({drop:{on,refusal}});
+test('early leaving: one box for the comparison shown, applied with the workers, grey with its reason',async()=>{
+ const p=page({jobs:[{id:'b',name:'B'}]}),part=p.$('#queue-workers-part'),box=p.$('#queue-drop'),label=p.$('#queue-drop-part'),apply=p.$('#queue-workers-apply'),field=p.$('#queue-workers'),last=p.$('#queue-drop-last');
+ const sent=()=>p.calls.filter(call=>['/api/queue/drop','/api/queue/workers'].includes(call[0])).map(call=>[call[0].split('/').pop(),call[1]]),drop=(on,refusal=null,more=false)=>({drop:{on,refusal,more}});
  label.dataset.tip='why';Object.assign(field,{checkValidity:()=>true});
  const tick=async on=>{box.checked=on;box.onchange({target:box});await settle();};
  p.server.set(playing('a',drop(false)),waiting('b',drop(false,'too few')));p.server.workers={number:4,now:4,changing:false,resizable:true};await p.run('readQueue()');
@@ -181,13 +181,18 @@ test('early leaving: one box for the experiment shown, applied with the workers,
  assert.deepEqual(sent().slice(1),[['workers',{workers:2}],['drop',{id:'a',on:false}]]);
  // Ticked and ticked back: nothing to apply.
  await tick(true);await tick(false);assert.equal(apply.disabled,true);
- // The experiment on the results page is the one meant; its reason is on the box alone.
+ // The comparison on the results page is the one meant; its reason is on the box alone.
  p.run("selectedJob={id:'b'}");await p.run('readQueue()');assert.deepEqual([box.disabled,box.title,label.title,p.$('#queue-drop-name').textContent],[true,'too few','','Name b']);
- // Nothing plays: no workers, but a paused experiment can still be switched. One alone needs no name.
+ // Nothing plays: no workers, but a paused comparison can still be switched. One alone needs no name.
  p.server.set(paused('a',drop(false)));p.server.workers={number:0,now:0,changing:false,resizable:false};await p.run('readQueue()');
  assert.deepEqual([part.hidden,p.$('#queue-workers-label').hidden,label.hidden,p.$('#queue-drop-name').textContent,apply.disabled],[false,true,false,'',true]);
  await tick(true);assert.equal(apply.disabled,false);apply.onclick();await settle();assert.deepEqual(sent().at(-1),['drop',{id:'a',on:true}]);
- p.server.rows=[];await p.run('readQueue()');assert.equal(part.hidden,true);
+ // That no matches can be added is said only where early leaving was not chosen from the start.
+ assert.equal(last.hidden,false);p.server.set(playing('a',drop(true,null,true)));await p.run('readQueue()');assert.equal(last.hidden,true);
+ // Other experiments have no such box; beside one, the comparison is the one meant.
+ p.server.set(playing('a'),waiting('b',drop(false)));p.run("selectedJob={id:'a'}");await p.run('readQueue()');assert.deepEqual([label.hidden,p.$('#queue-drop-name').textContent],[false,'Name b']);
+ p.server.set(playing('a'));p.server.workers={number:4,now:4,changing:false,resizable:true};await p.run('readQueue()');assert.deepEqual([part.hidden,label.hidden],[false,true]);
+ p.server.rows=[];p.server.workers={number:0,now:0,changing:false,resizable:false};await p.run('readQueue()');assert.equal(part.hidden,true);
 });
 test('after opening, the queue shows before the rest is loaded and follows nothing until then',async()=>{
  const p=page();p.server.held=true;p.server.set(waiting('a'),paused('b'));
