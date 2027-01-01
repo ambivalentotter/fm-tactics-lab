@@ -38,7 +38,7 @@ class AppVersionTests(unittest.TestCase):
 
     def test_the_window_names_both_as_well(self):
         shell = (SOURCE.parent/'tauri/src/main.rs').read_text('utf8')
-        for part in ('include_str!("../../src/app_version.py")', 'value("APP_VERSION")', 'value("FORK_VERSION")', 'window_title(launch.title())'):
+        for part in ('release.join("source/app_version.py")', 'value("APP_VERSION")', 'value("FORK_VERSION")', 'window_title(launch.title(), &versions)'):
             self.assertTrue(part in shell, part)
 
 

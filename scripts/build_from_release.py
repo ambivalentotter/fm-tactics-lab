@@ -4,17 +4,12 @@ The engine hosts, Python runtime, fmsave and catalogue are taken unchanged from 
 started once. They cannot be built here without the older game DLLs. Everything else comes from this tree.
 """
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
-import subprocess
-import zipfile
 
 from run import ROOT, runtime_sources
+from shell import compile_shell, only_build, target_folder, write_exe, write_payload
 
-TARGET = 'x86_64-pc-windows-msvc'
 KEPT = ('source/vendor/', 'source/tactics_ui/catalog.json')
 
 
@@ -27,15 +22,13 @@ def release_parts(release):
             yield name, path
 
 
-def write_payload(release, payload):
-    entries = dict(release_parts(release))
+def payload_files(release):
+    parts = dict(release_parts(release))
     for required in ('python/python.exe', 'engine/fm27_native/FM27Simulator.exe', KEPT[1]):
-        if required not in entries:
+        if required not in parts:
             raise SystemExit(f'Not an installed release, {required} is missing: {release}')
-    entries.update(('source/' + relative.as_posix(), path) for path, relative in runtime_sources())
-    with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name in sorted(entries):
-            archive.write(entries[name], name)
+    sources = {'source/' + relative.as_posix(): path for path, relative in runtime_sources()}
+    return {name: path for name, path in parts.items() if name not in sources}, sources
 
 
 def main():
@@ -45,23 +38,11 @@ def main():
     parser.add_argument('--output', required=True, type=Path, help='The EXE to write')
     parser.add_argument('--offline', action='store_true', help='Use cached Cargo dependencies')
     args = parser.parse_args()
-    build = ROOT / 'build'
-    build.mkdir(exist_ok=True)
-    payload = build / 'payload.zip'
-    write_payload(args.release.resolve(), payload)
-    target = Path(os.environ.get('CARGO_TARGET_DIR', build / 'tauri-target')).resolve()
-    cargo_home = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo')).resolve()
-    # Keeps the folders of the building computer out of the EXE.
-    flags = [f'--remap-path-prefix={cargo_home}=cargo', f'--remap-path-prefix={ROOT}=build']
-    command = ['cargo', 'build', '--release', '--locked', '--target', TARGET, '--target-dir', str(target)]
-    subprocess.run(command + ['--offline'] * args.offline, cwd=ROOT / 'tauri', check=True,
-                   env={**os.environ, 'CARGO_ENCODED_RUSTFLAGS': '\x1f'.join(flags)})
-    exe = args.output.resolve()
-    exe.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(target / TARGET / 'release/fm27-tactics-lab.exe', exe)
-    print(json.dumps({'file': exe.name, 'bytes': exe.stat().st_size,
-                      'payload_sha256': hashlib.sha256(payload.read_bytes()).hexdigest(),
-                      'sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}, indent=2))
+    target, payload = target_folder(), ROOT / 'build/payload.zip'
+    payload.parent.mkdir(exist_ok=True)
+    with only_build(target):
+        write_payload(payload, *payload_files(args.release.resolve()), target)
+        print(json.dumps(write_exe(compile_shell(target, args.offline), payload, args.output.resolve()), indent=2))
 
 
 if __name__ == '__main__':
