@@ -34,7 +34,7 @@ async function page(server={rows:null},browser={},pool=[]){
 async function openWindow(home,away){
  class Dialog extends Element{show(){} scrollIntoView(){} getBoundingClientRect(){return {};}}
  const team=(name,own)=>({name:name+' FC',...own,tactic_name:name}),body=new Dialog('body');
- Element.prototype.scrollIntoView=()=>{};
+ Element.prototype.scrollIntoView=Element.prototype.scrollTo=()=>{};
  const c=vm.createContext({structuredClone,crypto:{randomUUID:()=>'id'+ ++number},FM27I18n:{translate:text=>text,label:text=>text},localStorage:{getItem:()=>null,removeItem(){}},
   state:{teams:[team('Home',home),team('Away',away)],away_tactic_pool:{enabled:false,entries:[]}},saveMode:'free',view:'tactics',labKind:'role',catalog:{mentalities:[]},
   api:async()=>({rows:null}),save(){},toast(){},render(){},toolbar:()=>'',bind(){},esc:String,$:()=>null,$$:()=>[],ruleFindings:new Map(),entryFindings:()=>[],
@@ -49,6 +49,46 @@ async function openWindow(home,away){
   list:()=>Array.from(c.rows(),row=>`${row.name}${row.below?' below':''} ${row.test?'T':''}${row.opponent?'O':''}`)};
 }
 (async()=>{
+// Files: what is done to a row while it is read lasts, and a file that cannot be read stays with the reason.
+{
+ const w=await openWindow(tactic(),tactic()),{c,dialog}=w,answers={},stored=[],waiting=()=>new Promise(resolve=>setTimeout(resolve,20));
+ const file=name=>({name:name+'.fmf',size:1,arrayBuffer:async()=>new ArrayBuffer(1)});
+ c.btoa=btoa;c.api=(path,data)=>path==='/api/tactics/read'?new Promise((resolve,reject)=>{answers[data.name]={read:found=>resolve({entry:{tactic:found}}),fail:text=>reject(Error(text))};})
+  :(stored.push(data.rows.map(row=>row.name)),Promise.resolve({}));
+ vm.runInContext('this.load=importTactics;this.move=placeTactics;this.reason=readingProblem;this.size=box=>tacticsTaking(box).length;',c);
+ const row=name=>dialog.querySelectorAll('[data-tactic-row]').find(element=>element.text.includes(name)),box=(name,which)=>row(name).querySelector(`[data-tactic-box="${which}"]`);
+ const tick=(name,which,checked)=>{const target=box(name,which);target.checked=checked;dialog.onchange({target});},press=(name,which)=>dialog.onclick({target:row(name).querySelector(`[data-tactic-${which}]`)});
+ c.load(['One','Two','Three','Four'].map(file));await waiting();
+ assert.deepEqual(w.list(),['One T','Two T','Three T','Four T']);assert.match(row('One').text,/正在读取…/);
+ c.seen.selected.clear();
+ tick('One','test',false);c.move([c.rows()[1]],true);press('Four','drop');
+ const [one,two,three]=[tactic(),tactic(),tactic()];
+ answers.One.read(one);answers.Two.read(two);answers.Four.read(one);await waiting();
+ assert.deepEqual(w.list(),['One ','Three T','Two below O']);
+ // Steam is not running: the engine's own words begin like this.
+ const steam='比赛引擎未连接到 Steam';const engine=fs.readFileSync(path.join(__dirname,'../src/desktop_engine.py'),'utf8');
+ assert.ok(engine.includes(`'no_steam', '${steam}`));
+ for(const [,words] of engine.matchAll(/return '(?:no_steam|pending|other)', '([^']*)'/g))assert.match(c.reason(words),/^[^。]*。?$/,words);
+ answers.Three.fail(steam+'。请在同一 Windows 用户下启动 Steam，并登录拥有 FM27 的账号。处理后请重试。');await waiting();
+ assert.deepEqual(w.list(),['One ','Three ','Two below O']);
+ assert.match(row('Three').text,/Steam 未运行，请启动后重试/);assert.doesNotMatch(row('Three').text,/正在读取/);assert.match(w.said(),/1 个文件未能读取/);
+ // It takes part as nothing, whatever is ticked, and is not kept.
+ assert.equal(box('Three','test').disabled,true);
+ dialog.onchange({target:Object.assign(dialog.querySelector('[data-tactic-all="test"]'),{checked:true})});c.move([c.rows()[1]],true);c.move([c.rows().find(other=>other.name==='Three')],false);
+ assert.deepEqual([w.list().find(text=>text.startsWith('Three')),c.size('test')],['Three ',2]);
+ await c.storeTactics();assert.ok(!stored.at(-1).includes('Three'));
+ // Again: it takes the part it had before.
+ press('Three','retry');await waiting();assert.match(row('Three').text,/正在读取…/);
+ answers.Three.read(three);await waiting();
+ assert.deepEqual([w.list().find(text=>text.startsWith('Three')),c.size('test')],['Three T',3]);
+ await c.storeTactics();assert.ok(stored.at(-1).includes('Three'));
+ // Selected together, they are tried again together; the cross removes one.
+ c.load(['Five','Six'].map(file));await waiting();answers.Five.fail('文件损坏');answers.Six.fail('文件损坏');await waiting();
+ assert.match(row('Five').text,/文件损坏/);delete answers.Five;delete answers.Six;
+ press('Five','retry');await waiting();assert.ok(answers.Five&&answers.Six);
+ answers.Five.fail('文件损坏');answers.Six.read(tactic());await waiting();
+ press('Five','drop');assert.ok(!w.list().some(text=>text.startsWith('Five')));assert.ok(w.list().includes('Six T'));
+}
 // One button adds both tactics on the board, the home one above the line and the away one below, each only once.
 {
  const mine=tactic(),theirs=tactic(),w=await openWindow(mine,theirs);
