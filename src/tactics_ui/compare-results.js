@@ -28,7 +28,7 @@ const compareValue=(table,tactic)=>compareEstimated(table)?table.tactics[tactic]
 // What the differences are in. Points at one venue only are named so: they are not those of a season.
 function compareMeasure(job,table){
  if(!compareEstimated(table))return '净 xG，与对照之差';
- const venues=new Set(job.tactical_screen.contexts.map(row=>row.reverse?'A':'H')),venue=compareShown(job).table===table&&compareShown(job).filter.venue||(venues.size===1?[...venues][0]:'');
+ const venues=new Set((job.tactical_screen.contexts||[]).map(row=>row.reverse?'A':'H')),venue=compareShown(job).table===table&&compareShown(job).filter.venue||(venues.size===1?[...venues][0]:'');
  return venue==='H'?'主场估计积分，与对照之差':venue==='A'?'客场估计积分，与对照之差':'估计积分，与对照之差';
 }
 const compareShort=table=>!compareEstimated(table)&&table.tactics.some(row=>(compareFigures(table,row.figures)?.matches??0)<100);
