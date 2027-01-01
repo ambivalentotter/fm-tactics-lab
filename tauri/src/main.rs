@@ -301,6 +301,14 @@ async fn editor_change_data_directory(
         .request("/api/desktop-idle".into(), None)
         .await?
         .data;
+    if state["stoppable"].as_bool().unwrap_or(false) {
+        return Err(directory
+            .text(
+                "正在压缩比赛日志，请等待完成或点击“停止”后再更改数据目录。",
+                "Match logs are being compressed. Wait for this to finish or press Stop before changing the data folder.",
+            )
+            .into());
+    }
     if state["packing"].as_bool().unwrap_or(false) {
         return Err(directory
             .text(
