@@ -42,7 +42,7 @@ async function openWindow(home,away){
   playsList:()=>true,runButtonText:()=>'',runNoteText:()=>'',readKeptSetups:async()=>{},showFastMode(){},updateSaveTotal(){},estimateTacticRun(){},labPaneNow:null,
   tacticRunSize:()=>({tests:[],opponents:[],against:[],many:false}),compareCount:String,drawTacticRun(){},drawRunBoard(){},bindTacticRun(){},setupSaid:''});
  c.poolData=()=>c.state.away_tactic_pool;
- vm.runInContext(source+';this.rows=()=>tacticRows;this.seen=tacticListView;this.add=addTactic;this.openList=openTacticList;',c);
+ vm.runInContext(source+';this.rows=()=>tacticRows;this.seen=tacticListView;this.add=addTactic;this.taking=tacticsTaking;this.openList=openTacticList;',c);
  await pause();
  const dialog=c.openList(),button=name=>dialog.querySelector(`[data-tactic-do="${name}"]`);
  return {c,dialog,button,press:name=>dialog.onclick({target:button(name)}),said:()=>dialog.querySelector('[data-tactic-status]').text,
@@ -67,6 +67,19 @@ async function openWindow(home,away){
  // Both teams with one new tactic: it is added once and takes part as both.
  const same=tactic(),twins=await openWindow(same,structuredClone(same));twins.press('from-board');
  assert.deepEqual(twins.list(),['Home TO']);
+}
+// The window has no way to the Lab page: that page has its own way to the list. Every button left does something.
+{
+ const w=await openWindow(tactic(),tactic());
+ assert.equal(w.button('best'),null);
+ const named=w.dialog.querySelectorAll('[data-tactic-do]').map(button=>button.dataset.tacticDo),handled=source.slice(source.indexOf(' const actions={'),source.indexOf(' const rowAt='));
+ for(const name of named)assert.ok(handled.includes(`${name}:`)||handled.includes(`'${name}':`),name);
+ assert.doesNotMatch(source,/labKind=/);
+ const lab=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/best-page.js'),'utf8');
+ assert.match(lab,/get\('list-open'\)\.onclick=\(\)=>openTacticList\(\)/);assert.match(lab,/rows=ticked\(\)\?tacticsTaking\('test'\)/);
+ // What the Lab page takes: the ticked tactics, each once.
+ w.press('from-board');const {row}=w.c.add('Other',tactic());row.test=false;
+ assert.deepEqual(Array.from(w.c.taking('test'),row=>row.name),['Home']);
 }
 // A tactic that the rules refuse is known from the first read, and from the save that follows a change.
 {
