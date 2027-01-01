@@ -1,9 +1,9 @@
 """The page in a browser: what is answered, and to whom."""
 import http.client
 import json
+import socket
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from server_inputs import app
@@ -12,7 +12,7 @@ from server_inputs import app
 class BrowserServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        cls.server = app.Server(('127.0.0.1', 0), app.Handler)
         cls.addClassCleanup(cls.server.server_close)
         quiet = patch.object(app.Handler, 'log_message', lambda *args: None)
         quiet.start()
@@ -43,6 +43,13 @@ class BrowserServerTests(unittest.TestCase):
             # A refused request is not read to its end, so closing it can overtake the answer.
             self.assertTrue(data, 'a request without a body must be answered')
             return 403, {}, b''
+
+    def test_a_page_that_asks_for_everything_at_once_is_not_refused(self):
+        # The server is busy and takes no connection yet.
+        with app.Server(('127.0.0.1', 0), app.Handler) as server:
+            for _ in range(2*len(app.Handler.assets)):
+                connection = socket.create_connection(server.server_address, timeout=30)
+                self.addCleanup(connection.close)
 
     def test_every_part_of_the_page_carries_the_rules(self):
         for path in ['/']+['/'+name for name in sorted(app.Handler.assets)]+['/api/defaults']:

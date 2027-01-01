@@ -115,13 +115,15 @@ A pack is written to a temporary file, flushed, read back and then renamed. A lo
 
 Code that reads a log, marker, `.bin` input or session record has to use `src/desktop_match_files.py`, which takes the loose file first and then the pack.
 
-With several experiments at once each has its own list of matches to pack, and the thread serves them in turn. A finished experiment is packed while others are played, its inputs before its logs; only the experiments that the button asked for wait until nothing is played.
+With several experiments at once each has its own list of matches to pack, and the thread serves them in turn. A finished experiment is packed while others are played, its inputs before its logs; only the experiments that the button asked for wait until nothing is played. The thread rests as long as it works (`Breaks`), so that it never takes more than half of one thread.
 
 ## The queue of experiments
 
-`src/desktop_queue.py` decides what plays. `POOL.submit(execute, job, scenarios, seeds)` adds an experiment; it plays at once if there is room, in a thread of its own, otherwise it waits. An experiment marked `preparing` is prepared first, one at a time and apart from the matches; the function that prepares it ends with `POOL.submit(execute, ...)`. A season never plays beside another experiment. The order and the number at once are kept in `runs/queue.json`.
+`src/desktop_queue.py` decides what plays. `POOL.submit(execute, job, scenarios, seeds)` adds an experiment; it plays at once if there is room, in a thread of its own, otherwise it waits. One that waited is read back from its folder when its turn comes, so its files, the engine and its tactics are checked at that moment. An experiment marked `preparing` is prepared first, one at a time and apart from the matches; the function that prepares it ends with `POOL.submit(execute, ...)`. A season never plays beside another experiment. The order and the number at once are kept in `runs/queue.json`.
 
 Experiments that play at once share the largest of their worker counts. Each engine takes a slot before it starts and gives it back when it has closed, so the total is never exceeded. Code that refuses an action while matches are played should use `POOL.clashing()` or `POOL.require_idle()`, and only if the action really disturbs them. Nothing that decides which matches are played may depend on the slots.
+
+The app never sets the priority or the affinity of a process or thread, its own or the engines'. `tests/test_no_priority.py` checks the source for it. Work in the background uses one thread and rests in between.
 
 ## Validate and export source
 

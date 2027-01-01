@@ -2619,6 +2619,10 @@ def request_size_limit(target):
         '/api/import-fmf', '/api/pool/import-fmf', '/api/save/league-pool', '/api/run-attribute-screen', '/api/run-tactical-screen', '/api/tactical-screen/estimate', '/api/season/run') else 1500000
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # a page asks for all its files at once; Python's 5 refuses some while the computer is busy
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'FM27Lab/1.0'
     assets = {
@@ -2731,7 +2735,7 @@ def main():
     if args.stdio:
         from desktop_stdio import serve
         return serve(TacticsApi, request_size_limit)
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    server=Server(('127.0.0.1',args.port),Handler)
     print(f'FM27 tactics lab: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

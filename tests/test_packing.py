@@ -115,6 +115,39 @@ os._exit(1 if report['problems'] else 0)
 """
 
 
+class BreaksTests(unittest.TestCase):
+    def rests(self, work, hurry=False):
+        """How long it rested after pieces of work of these lengths."""
+        breaks, found, now = packing.Breaks(), [], [0.]
+        breaks.hurry = SimpleNamespace(wait=found.append)
+        with patch.object(packing.time, 'perf_counter', lambda: now[0]):
+            for seconds in work:
+                with breaks:
+                    now[0] += seconds
+        return [round(rest, 6) for rest in found]
+
+    def test_it_rests_as_long_as_it_works(self):
+        self.assertEqual(self.rests([.05, .03]), [.05, .03])
+        self.assertEqual(self.rests([.004] * 6), [.012, .012])  # small pieces share a rest
+        self.assertEqual(self.rests([9]), [.2])
+
+    def test_the_rests_end_when_somebody_waits_for_the_folder(self):
+        worker = packing.Packing(SimpleNamespace())
+        folder, seen = Path('folder'), []
+
+        def step():
+            seen.append(worker.breaks.hurry.wait(HANGING))
+            with worker.turn:
+                worker.active = None
+                worker.turn.notify_all()
+        worker.active = folder
+        thread = threading.Thread(target=step)
+        thread.start()
+        worker.release(folder)
+        thread.join()
+        self.assertEqual((seen, worker.breaks.hurry.is_set()), ([True], False))
+
+
 class PackingTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

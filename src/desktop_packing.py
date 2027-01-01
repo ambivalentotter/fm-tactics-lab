@@ -12,7 +12,6 @@ folder finishes the deletion. Whatever goes wrong, the loose files stay.
 """
 from collections import deque
 import contextlib
-import ctypes
 import hashlib
 import json
 import os
@@ -28,27 +27,23 @@ FINISHED = ('complete', 'cancelled')
 RETRY_SECONDS = 60
 
 
-class LowPriority:
-    """Lowers the calling thread's priority around work that does not hold Python's lock.
+class Breaks:
+    """Rests after each piece of work as long as the piece took, so that packing leaves room for the matches and
+    the page: it never takes more than half of one thread. ``hurry`` ends the rests while somebody waits."""
+    SHORTEST, LONGEST = .01, .2
 
-    A thread that is pushed aside while it holds that lock would stop the match loop, so the rest of the
-    work, which is little, is done at normal priority.
-    """
     def __init__(self):
-        try:
-            self.set = ctypes.PyDLL('kernel32').SetThreadPriority  # does not hand Python's lock over
-        except (AttributeError, OSError):
-            self.set = lambda thread, priority: None
-        self.thread = ctypes.c_void_p(-2)  # the calling thread
+        self.hurry = threading.Event()
+        self.worked = 0.
 
     def __enter__(self):
-        self.set(self.thread, -2)
+        self.began = time.perf_counter()
 
     def __exit__(self, *error):
-        self.set(self.thread, 0)
-
-
-QUIET = LowPriority()
+        self.worked += time.perf_counter() - self.began
+        if self.worked >= self.SHORTEST:
+            self.hurry.wait(min(self.LONGEST, self.worked))
+            self.worked = 0.
 
 
 def loose_groups(directory):
@@ -90,6 +85,7 @@ class Packing:
         self.blocked = set()
         self.report = None
         self.asked = set()     # the folders the report is about
+        self.breaks = Breaks()
 
     # Called by the server.
 
@@ -127,8 +123,10 @@ class Packing:
             self.blocked.add(directory)
             while directory in self.folders:
                 self.folders.remove(directory)
+            self.breaks.hurry.set()
             while self.active == directory:
                 self.turn.wait(.1)
+            self.breaks.hurry.clear()
 
     def finish_later(self, directories):
         """Finished experiments with something left to pack: from an earlier session, or released and not continued."""
@@ -356,11 +354,11 @@ class Packing:
             else:
                 self._problem(directory, f'{name}: changed since it was recorded')
         if fit:
-            pack = match_packs.write(directory, fit, expected, QUIET)
+            pack = match_packs.write(directory, fit, expected, self.breaks)
             self._drop(directory, pack, pack.stat().st_size)
 
     def _drop(self, directory, pack, cost):
-        removed, kept = match_packs.remove_loose(directory, pack, QUIET)
+        removed, kept = match_packs.remove_loose(directory, pack, self.breaks)
         for name, reason in kept:
             self._problem(directory, f'{name}: {reason}')
         sizes = {entry.name: entry.length for entry in match_packs.header(pack).entries}

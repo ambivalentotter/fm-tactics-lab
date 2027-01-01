@@ -86,19 +86,10 @@ def check_finished_runs(job,known,planned,progress):
     return later
 
 
-def idle_priority():
-    """Let the calling thread run only when the computer has time to spare. Windows only."""
-    try:
-        import ctypes
-        ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(),-15)
-    except (AttributeError,OSError):pass
-
-
 class BackgroundCheck:
     """Full validation of the remaining finished matches while the experiment plays on.
 
-    One thread at idle priority that rests three times as long as it works, so play
-    keeps its speed. job['resume_check'] shows its progress; job['validated_runs']
+    One thread that rests three times as long as it works, so play keeps its speed. job['resume_check'] shows its progress; job['validated_runs']
     records how far it got, so the next resume does not repeat it. A failed check
     stops the experiment through ``stop_run``. finish() must be called before the
     experiment is declared complete: it lets the check run at full speed to its end.
@@ -113,7 +104,6 @@ class BackgroundCheck:
         self.thread.start();return self
 
     def run(self):
-        idle_priority()
         for _,run in self.later:
             if self.cancelled or self.job.get('_cancel'):return
             began=time.perf_counter()

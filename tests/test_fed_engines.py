@@ -8,11 +8,13 @@ import match_packs
 FAKE=str(Path(__file__).with_name('fake_engine.py'));POPEN=subprocess.Popen
 ABLE=dict(protocol=2,max_jobs=1000000,execution_context_reset=True,per_match_resource_release=True,event_telemetry_version=1)
 
-def alive(pid):
-    handle=ctypes.windll.kernel32.OpenProcess(0x1000,False,pid)
+def alive(pid,noted):
+    """Whether the process that was noted at this time still runs. Windows gives the number of an ended one to a later one."""
+    kernel=ctypes.windll.kernel32;handle=kernel.OpenProcess(0x1000,False,pid)
     if not handle:return False
-    code=ctypes.c_ulong();ctypes.windll.kernel32.GetExitCodeProcess(handle,ctypes.byref(code));ctypes.windll.kernel32.CloseHandle(handle)
-    return code.value==259
+    code=ctypes.c_ulong();times=[ctypes.c_ulonglong()for _ in range(4)]
+    kernel.GetExitCodeProcess(handle,ctypes.byref(code));kernel.GetProcessTimes(handle,*map(ctypes.byref,times));kernel.CloseHandle(handle)
+    return code.value==259 and times[0].value/1e7-11644473600<=noted+.1
 
 class FedEngines(unittest.TestCase):
     def setUp(self):
@@ -32,19 +34,20 @@ class FedEngines(unittest.TestCase):
     def tasks(self,seeds):
         return [dict(path=self.runs/f'{s}.jsonl',config=self.root/'c.bin',seed=s,scenario={},variant='B',event_details=False,key=str(s))for s in seeds]
     def engines(self):return [tuple(map(int,p.name.split('_')[1:]))for p in self.home.glob('started_*')]
+    def living(self):
+        return [pid for note in self.home.glob('started_*')for pid in map(int,note.name.split('_')[1:])if alive(pid,note.stat().st_mtime)]
     def gone(self,within=10):
         # The stand-in's second process outlives a killed first one until its sleep ends; the real host's does not.
         end=time.time()+within
-        engines=lambda:[p for pair in self.engines()for p in pair if alive(p)]
         threads=lambda:[t.name for t in threading.enumerate()if t.name.startswith('fm27-desktop')]
-        while time.time()<end and(engines()or threads()):time.sleep(.1)
-        self.assertEqual((engines(),threads()),([],[]))
+        while time.time()<end and(self.living()or threads()):time.sleep(.1)
+        self.assertEqual((self.living(),threads()),([],[]))
 
     def test_rounds_share_their_engines_and_none_is_left(self):
         runner=self.runner();results=[]
         with runner.hold_engines():
             for seeds in (range(6),range(6,12),range(12,14)):runner.run(self.tasks(seeds),results.append)
-            self.assertEqual(len([p for pair in self.engines()for p in pair if alive(p)]),4)
+            self.assertEqual(len(self.living()),4)
         self.assertEqual(sorted(r['seed']for r in results),list(range(14)))
         self.assertEqual(len(self.engines()),2);self.gone()
 

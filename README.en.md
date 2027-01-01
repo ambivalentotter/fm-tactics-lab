@@ -4,7 +4,7 @@
 
 **Test your tactics locally with the original FM27 match engine.**
 
-> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venue and opponent mix, a sampling plan for the labs, Find best tactic, and pausing. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
+> This is a fork of [lqf0624/fm-tactics-lab](https://github.com/lqf0624/fm-tactics-lab), based on v1216. It adds complete English, faster batches, team quality, venue and opponent mix, a sampling plan for the labs, Find best tactic, a check of every tactic against the game's rules, a queue for experiments, pausing, and a season simulator. Downloads are under [Releases](https://github.com/ambivalentotter/fm-tactics-lab/releases). Tested with real matches on Windows with Steam 27.2.1 only.
 
 Configure both squads in Free Simulation or import an FM27 career save to play opponents from the same league. Compare scores, xG, shots, possession and passing statistics across complete matches.
 
@@ -114,6 +114,22 @@ Opponents in your current league can also batch-generate **real AI tactics**: fo
 
 ![Batch real AI tactic generation progress](docs/screenshots/save-tactics-progress.png)
 
+## Season simulator, detailed analysis and limits in the labs
+
+From pull request 33 by [ytytujru](https://github.com/ytytujru).
+
+**Season.** With a team loaded from a save, "Season" in the save area plays its whole league season round by round, 1 to 50 seasons at once. Cards, injuries, condition and morale of each match decide the next line-up; each of these can be switched off. The card rules of the Premier League, La Liga, Serie A, the Bundesliga and Ligue 1 are built in; set your own if you like, or only the ban for a straight red card. A second tactic can be used for away matches, against the strongest opponents, or against teams better than yours; on request every season is also played without it, on the same calendar and seeds, and the difference in points is given with its 95% range. A season runs like any experiment, with pause, resume and cancel. Points are the team's own; there is no league table.
+
+**Detailed analysis.** Ordinary, A/B and save match results have a section with results by venue and opponent strength, goals by 15-minute period, and every player's goals, assists, cards and minutes. Choose the columns. It describes the matches played; whether A and B differ is tested in "A/B comparison".
+
+**Limits and weights in the labs.** Options that exceed your limits for cards, goals conceded or draws are marked, and you can rank by your own weights. What counts as proven does not change. Cards are only counted when "Record cards" was on.
+
+**Opponents and results.** Pick save opponents at random or clear the choice; the table by opponent shows the league and wins, draws and losses.
+
+**Without the game's reader.** Open tactic files (.fmf) can be imported when the engine is not available, for example right after a game update. What cannot be read safely is refused with the reason. Files that the game itself saved and exporting need the engine.
+
+**Data folder.** "Open folder" shows your data in Explorer. "Remove leftover files" deletes old errors and temporary files left by interrupted work; experiments, saves, imported and exported files stay.
+
 ## Free Simulation
 
 ### 1. Configure both squads
@@ -155,6 +171,14 @@ At the bottom, set the starting seed, matches per variant and worker count, then
 
 **Quick mode still runs complete detailed matches.** The difference is the scope of event collection and validation.
 
+### Queue and several experiments at once
+
+While matches are being played, every start button (ordinary run, A/B, league test, set pieces, attribute analysis, the labs, retest and resume) says "Add to queue". The settings and tactics are fixed at that moment; later edits change nothing in what waits. The queue is one line above the bottom bar and unfolds to a list: what is playing with its progress, speed and time left, what waits with its place and number of matches, and what is paused. Waiting experiments can be moved with the arrows or by dragging, and removed. Pausing one lets the next start; resuming puts it at the front. One that fails or is cancelled does not hold up the others.
+
+"Run at once" sets how many experiments play side by side (1 by default). The worker count is the total for all of them, shared equally; when one ends, its workers go to the others. It does not make the matches faster in total: each experiment is slower. Results do not depend on it: the same settings and seeds give the same matches. With experiments of different worker counts the largest is the total.
+
+The results page stays on the experiment you opened while others start, play and end. After closing the app the queue is kept in order, and interrupted experiments are marked paused. Nothing starts by itself: "Start queue" goes on. An experiment that was still reading opponents from a save when the app was closed has to be started again.
+
 ### 4. Read the results
 
 Open **实验结果** (Results) for batch summaries, averages and individual matches. Full mode includes player-event details. Export individual results as CSV to keep your own comparisons.
@@ -192,7 +216,7 @@ The results page lists xG for and against, the xG difference with a 95% range, g
 
 ### Role, instruction and position labs
 
-The labs on the tactics board test changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
+The labs on the tactics board test changes of role, position, player instruction and team instruction. With the **Automatic** plan you choose the smallest xG difference that matters to you and the confidence (80, 90, 95 or 99%). The tool screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. **Set match counts manually** keeps fixed counts. The position lab tests one role at each new position first, which takes the fewest matches: the role of the teammate on the other side, or the one strong tactics use most there. It is only a place to start; you can choose another role for each position, or test all roles at once. Methods, formulas and limits are in [Statistics](docs/STATISTICS.en.md).
 
 ### Find best tactic
 
@@ -217,6 +241,7 @@ The export includes shot xG and coordinates, passes, possession changes, and dis
 - **Full setup JSON:** save both sides and reopen the setup for later experiments.
 - **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls, for one routine or all of them.
 - **Match CSV:** save individual results for analysis.
+- **Compressed match logs:** the app compresses each experiment's match logs in the background, 64 matches to a file, in the `packs` folder of the experiment. This is lossless: every log comes back byte for byte, and a loose file is deleted only after it has been compared with the compressed copy read back from disk. Downloading a log, continuing an experiment and checking its matches work as before. Experiments of earlier versions stay as they are until you choose **Compress the match logs of finished experiments** under **Data folder**; running and paused ones are never included. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them. Do not continue a paused experiment in an older version: it would be marked as failed. To restore an experiment's loose files, run `python src/match_packs.py unpack <experiment folder>` from the source code.
 - **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs.
 - **Tray menu:** open the local results directory or exit the desktop tool.
 
