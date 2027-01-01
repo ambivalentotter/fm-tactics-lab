@@ -37,5 +37,16 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   ['球队实力 三种全选','Team quality: All three'],['球队实力 劣势 + 势均力敌','Team quality: Underdog + Even'],['球队实力 势均力敌 + 优势','Team quality: Even + Favourite'],
   ['100 × 3 种实力 = 300 场','100 × 3 qualities = 300 matches'],['100 × 2 套战术 × 3 种实力 = 600 场','100 × 2 tactics × 3 qualities = 600 matches'],
   ['100 × 2 个场地 × 3 种实力 = 600 场','100 × 2 venues × 3 qualities = 600 matches'],[longest,'100 × 2 tactics × 2 venues × 3 qualities = 1200 matches'],['各球队实力的结果','Results by team quality']])assert.equal(t(zh),en);
+ // Under the tactic list: every choice of qualities and venues reads in English, piece by piece as the page translates it.
+ const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''}});
+ vm.runInContext(cut(pool,'const labMatchupNames','const labMatchupLabel').replace('const ','')+cut(runs,'function drawTacticRun','const early=')+'}',lines);
+ for(const ids of [[],['underdog'],['underdog','even'],['underdog','favourite'],['even','favourite'],['underdog','even','favourite']])for(const venues of ['','both']){
+  nodes['#run-venues'].value=venues;lines.runQualities=()=>ids;
+  lines.drawTacticRun({tests:[{}],opponents:[{}],against:[1],matches:100,total:100});
+  const html=lines['[data-tactic-run]'].innerHTML,shown=html.split(/<[^>]*>/).filter(piece=>piece.trim()).map(t).join('');
+  assert.doesNotMatch(shown,/[\u3400-\u9fff]/,shown);
+  const names=ids.map(id=>({underdog:'Underdog',even:'Evenly matched',favourite:'Favourite'})[id]).join(' + ')||'as on the board';
+  assert.ok(shown.toLowerCase().includes(`team quality: ${names} · ${venues?'home and away':'home'}`.toLowerCase()),shown);
+ }
  console.log('Team quality checklist verified');
 })().catch(error=>{console.error(error);process.exit(1);});

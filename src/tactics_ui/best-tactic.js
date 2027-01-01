@@ -44,7 +44,7 @@ function bestReport(job){
  else if(measured){
   const played=proof.matches.own+proof.matches.new,matches=bestCount(played);
   // Why the range is wider than that of a full proof.
-  const full=bestCount(proof.total),early=!done||!proof.early||!proof.won?'':`<p>${proof.early==='clear'?`验证提前结束：已赛 ${matches} / ${full} 场，结果已经明确。因此区间较宽，真实差异可能小于估计。`:`验证提前结束：已赛 ${matches} / ${full} 场，新战术没有领先。因此区间较宽。`}</p>`;
+  const over=bestCount(played+(proof.unusable||0)),full=bestCount(proof.total),early=!done||!proof.early||!proof.won?'':`<p>${proof.early==='clear'?`验证提前结束：已赛 ${over} / ${full} 场，结果已经明确。因此区间较宽，真实差异可能小于估计。`:`验证提前结束：已赛 ${over} / ${full} 场，新战术没有领先。因此区间较宽。`}</p>`;
   // Only a proven gain is a recommendation. Until the proof ends, the estimate is a progress figure.
   // Versions up to 18 judged by xG: their verdict stands, without figures in points.
   verdict=(!proof.won?`<p class="best-verdict ${proof.verdict}">${{better:'早期版本按净 xG 判断：已证实更好。',worse:'早期版本按净 xG 判断：已证实更差。',unclear:'早期版本按净 xG 判断：未能证实。'}[proof.verdict]}</p>`
@@ -78,10 +78,13 @@ function bestReport(job){
   :none?`${options} 项可搜索的改动`:done&&proof?.early?`${options} 项可搜索的改动 · 已赛 ${bestCount(table.matches)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(table.matches-plan.search)} 场`
   :open?`${options} 项可搜索的改动 · 最多 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证最多 ${bestCount(plan.proof)} 场`
   :`${options} 项可搜索的改动 · 共 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(plan.proof)} 场`;
+ // A search by points cannot learn from a match without goals or shots. It is part of the matches above, and named here.
+ const left=table.unusable?`<p class="tiny muted">未计入搜索的比赛：${bestCount(table.unusable)} 场，没有进球、射门或射正数据。</p>`:'',
+  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据。</p>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
  return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
- <p>${size}</p>
+ <p>${size}</p>${left}${unproved}
  ${labConditionsSummary(settings)}${blocks}${history}</div></section>`;
 }
 
