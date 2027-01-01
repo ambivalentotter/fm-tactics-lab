@@ -82,7 +82,7 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
  // Red cards are counted over 38 matches, draws in percent.
  const other=await page({limits:{red:1.5,draws:10}});
  text=english(only(other.report(automatic),'Real'));
- assert.match(text,/Red cards over 38 matches: 1\.9, above the limit of 1\.5, not certain/);
+ assert.match(text,/Red cards per 38 matches: 1\.9, above the limit of 1\.5, not certain/);
  assert.match(text,/Draws \(%\): 25\.0, over the limit of 10\n/);
 
  // Without event details cards are unknown: not 0, not within the limit, not faded.
@@ -91,7 +91,7 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
  const cardsOnly=await page({limits:{yellow:1.7,red:1},preset:'balanced',columns:true});
  html=cardsOnly.report(bare);text=english(html);
  assert.match(text,/Cards were not recorded in this experiment\. If you need them, tick “Record cards” before you start one\./);
- assert.match(english(only(html,'Many')),/Yellow cards per match: No card data\nRed cards over 38 matches: No card data\n/);
+ assert.match(english(only(html,'Many')),/Yellow cards per match: No card data\nRed cards per 38 matches: No card data\n/);
  assert.doesNotMatch(english(rows(html).join('')),/cards[^\n]*(within|limit of)/);
  assert.doesNotMatch(html,/lab-over/);
  // A weight on cards has nothing to weigh, so there is no score, and the reason is given.

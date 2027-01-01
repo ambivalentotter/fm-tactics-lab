@@ -40,15 +40,13 @@ function saveLeaderboardTable(players,metric,j){
  const rows=ranked.map(p=>`<tr><td>${esc(resultPlayerName(p,p.variant,j))} <small>${esc(p.team)}</small></td><td>${p[metric]}</td></tr>`);
  return `<section><h4>${title}</h4>${rows.length?`<div class="table-scroll"><table><thead><tr><th scope="col">球员</th><th scope="col">${label}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="tiny muted">没有符合条件的记录</p>'}</section>`;
 }
+// The tested team's own players are in the detailed analysis (enhanced-analytics.js).
 function saveLeaderboardGroup(j,data,label){
- const tables=scope=>{
-  const players=data.players.filter(p=>p.scope===scope);
-  return '<div class="save-leaderboard-grid">'+saveLeaderboardTable(players,'goals',j)+saveLeaderboardTable(players,'assists',j)+'</div>';
- };
+ const players=data.players.filter(p=>p.scope==='opponent');
  return `<section class="save-leaderboard-group"><h3>${label} · ${data.verified_matches} 场已核对</h3>
   ${data.excluded_matches?`<p class="tiny muted">未通过进球事件核对的场次 · ${data.excluded_matches}</p>`:''}
   ${data.unbound_events?`<p class="tiny muted">无法绑定到存档球员的事件 · ${data.unbound_events}</p>`:''}
-  <h4>己方球员</h4>${tables('own')}<details><summary>对手球员</summary>${tables('opponent')}</details></section>`;
+  <div class="save-leaderboard-grid">${saveLeaderboardTable(players,'goals',j)}${saveLeaderboardTable(players,'assists',j)}</div></section>`;
 }
 function saveEventLeaderboards(j){
  if(j.experiment_type!=='save_opponents'||j.event_details===false||!j.runs?.length||['queued','running'].includes(j.status))return '';
@@ -64,7 +62,7 @@ function saveEventLeaderboards(j){
   ?['A','B'].filter(group=>entry.data[group]).map(group=>saveLeaderboardGroup(j,entry.data[group],group==='A'?'对照 A':'本次 B')).join('')||'<p class="tiny muted">没有符合条件的记录</p>'
   :entry.error?`<p>${esc(entry.error)} <button type="button" class="button small" data-retry-save-leaderboards>重试</button></p>`:'<p role="status">正在汇总进球和助攻…</p>';
  const scope=careerResultScope(j,true);
- return `<section class="card event-distribution save-leaderboards"><div class="card-head"><h3>整批球员进球与助攻${scope?' · '+scope:''}</h3></div><div class="card-body">${content}</div></section>`;
+ return `<section class="card event-distribution save-leaderboards"><div class="card-head"><h3>对手球员进球与助攻${scope?' · '+scope:''}</h3></div><div class="card-body">${content}</div></section>`;
 }
 const eventDetailPrevious=eventsView;eventsView=function(run){return matchEventDetails(run)+eventDetailPrevious(run);};
 function episodeResultsView(j){

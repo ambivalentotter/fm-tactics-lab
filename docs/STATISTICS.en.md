@@ -7,6 +7,7 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 | Part | Source |
 | --- | --- |
 | Whole-match comparison (A/B) | `src/tactics_ui/experiment-results.js` |
+| Detailed analysis | `src/tactics_ui/enhanced-analytics.js`, `src/desktop_enhanced_analytics.py` |
 | Labs, manual match counts | `src/desktop_tactical_analysis.py` |
 | Labs, automatic plan | `src/desktop_sampling_plan.py` |
 | Find best tactic | `src/desktop_best_tactic.py`, `src/desktop_best_search.py`, `src/desktop_best_rating.py` |
@@ -16,6 +17,14 @@ The outcome of a match is the tested side's xG minus the opponent's. An effect i
 - With paired matches (same opponent, venue, team quality and seed) the range is a 95% Student t interval on the B minus A differences. Without pairs it is a Welch interval on the two means.
 - Team qualities count equally, however many matches of each are finished. Matches of different qualities that share an opponent, venue and seed are one block when the error is worked out.
 - In an opponent mix every tactic gets its exact share of the matches, by largest remainder, spread evenly along the seed list.
+
+## Detailed analysis
+
+The rows by opponent strength, venue and league describe the matches played. They are not tests: the card names no difference as real, and whether A and B differ is tested in the whole-match comparison only.
+
+- The ranges of points and net xG are 95% Student t intervals on the mean per match, with the blocks and the equal weights of the whole-match comparison. Points and their range are multiplied by 38. With fewer than two matches, or when all results are equal, there is no range.
+- Opponents are ranked by the average of all attributes of their starting eleven and split into thirds, or into two groups if there are fewer than six.
+- Goal times are displayed minutes. Player rates are per 90 minutes played, from matches whose goals or cards agree with the game's own totals.
 
 ## Labs: manual match counts
 

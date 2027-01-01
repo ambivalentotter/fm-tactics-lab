@@ -1376,6 +1376,19 @@ def held_runs(job):
     """The matches in memory, for tables and look-ups that need no evidence."""
     return job['runs'] if 'runs' in job else job['_page_runs']
 
+ANALYTICS_LOCK=threading.Lock()
+def job_analytics(job):
+    """The detailed analysis, worked out when it is asked for and kept until the experiment changes. Not under LOCK."""
+    with ANALYTICS_LOCK:
+        load_page_runs(job)
+        with LOCK:
+            key=(job['completed'],job['status']);kept=job.get('_analytics')
+            if kept and kept[0]==key:return kept[1]
+            wanted={'schedule':dict(job.get('schedule') or {}),'test_rounds':job.get('test_rounds'),'runs':list(held_runs(job))}
+        value=enhanced_analytics.analyze_job(wanted,job['_dir'])
+        with LOCK:job['_analytics']=(key,value)
+        return value
+
 def persist(job):
     from desktop_storage import write_text_atomic, job_json_parts, publish_summary, write_history_files
     import desktop_match_log
@@ -1914,20 +1927,10 @@ class TacticsApi:
                 ])
         parts=path.strip('/').split('/')
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='analytics':
-            with LOCK:
-                job=JOBS.get(parts[2])
-                if not job:return self.send({'error':'任务不存在'},404)
-                cache_key=(job.get('completed',0),job.get('status'))
-                cached=job.get('_analytics_cache')
-                if cached and cached[0]==cache_key:
-                    return self.send(cached[1])
-                directory=job.get('_dir')
-                snapshot={'id':job['id'],'runs':list(job['runs']),'schedule':dict(job.get('schedule',{}))}
-            computed=enhanced_analytics.analyze_job(snapshot, directory)
-            with LOCK:
-                if JOBS.get(parts[2]) is job:
-                    job['_analytics_cache']=(cache_key,computed)
-            return self.send(computed)
+            with LOCK:job=JOBS.get(parts[2])
+            if not job or not enhanced_analytics.offered(job):return self.send({'error':'任务不存在'},404)
+            try:return self.send(job_analytics(job))
+            except (OSError,ValueError) as error:return self.send({'error':f'无法读取实验记录。{error}'},500)
         if len(parts)==4 and parts[:2]==['api','jobs'] and parts[3]=='player-leaderboards':
             with LOCK:job=JOBS.get(parts[2])
             if job:load_page_runs(job)

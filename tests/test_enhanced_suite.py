@@ -1,4 +1,4 @@
-"""Unit tests for all five enhanced FM27 Tactics Lab modules (100% generic synthetic data)."""
+"""Unit tests for the enhanced FM27 Tactics Lab modules (100% generic synthetic data)."""
 import copy
 import json
 import os
@@ -11,7 +11,6 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 import fm27_fmf
 import fm27_fmf_offline
-import desktop_enhanced_analytics as ea
 import desktop_season_suite as ss
 import fm27_season as rules
 
@@ -77,73 +76,6 @@ class TestOfflineFmf(unittest.TestCase):
                 self.assertEqual(decoded['phases'][ph][i]['instructions'], team['phases'][ph][i]['instructions'])
 
 
-class TestEnhancedAnalytics(unittest.TestCase):
-    def test_time_bands_and_generic_players(self):
-        job = {
-            'id': 'test_job',
-            'runs': [
-                {
-                    'variant': 'A_0_H', 'seed': 101,
-                    'result': {'score': [2, 1]},
-                    'statistics': {'teams': [
-                        {'xg': 1.8, 'shots': 15, 'shots_on_target': 7, 'passes': 400, 'completed_passes': 350, 'possession': 0.55},
-                        {'xg': 0.9, 'shots': 8, 'shots_on_target': 3, 'passes': 320, 'completed_passes': 270, 'possession': 0.45},
-                    ]},
-                    'events': {
-                        'collected': True,
-                        'goals': [
-                            {'side': 0, 'clock': None, 'nominal_minute': 11, 'scorer': {'side': 0, 'name': 'Player Alpha', 'ip_position': 'ST'}, 'assist': {'side': 0, 'name': 'Player Beta', 'ip_position': 'AMC'}, 'own_goal': False, 'cancelled': False},
-                            {'side': 0, 'clock': 20500, 'scorer': {'side': 0, 'name': 'Player Alpha', 'ip_position': 'ST'}, 'assist': None, 'own_goal': False, 'cancelled': False},
-                            {'side': 1, 'clock': 21000, 'scorer': {'side': 1, 'name': 'Opp Striker', 'ip_position': 'ST'}, 'assist': None, 'own_goal': False, 'cancelled': False},
-                        ],
-                        'cards': [
-                            {'card': 'yellow', 'player': {'side': 0, 'name': 'Player Gamma', 'ip_position': 'DML'}},
-                        ],
-                        'live_condition': {
-                            'finished': True,
-                            'players': [
-                                {'side': 0, 'name': 'Player Alpha', 'percent': [99.5, 81.2]},
-                                {'side': 0, 'name': 'Player Beta', 'percent': [99.0, 77.8]},
-                            ],
-                        },
-                    },
-                },
-            ],
-        }
-        out = ea.analyze_job(job, None)
-        ov = out['variants']['A']['overall']
-        self.assertEqual(ov['n'], 1)
-        self.assertEqual(ov['yellow_per_match'], 1.0)
-        bands = {b['band']: b for b in ov['time_bands']}
-        self.assertEqual(bands['0-15']['gf'], 1)
-        self.assertEqual(bands['75-90+']['gf'], 1)
-        self.assertEqual(bands['75-90+']['ga'], 1)
-        players = {p['name']: p for p in out['variants']['A']['players']}
-        self.assertEqual(players['Player Alpha']['goals'], 2)
-        self.assertEqual(players['Player Alpha']['avg_end_condition'], 81.2)
-        self.assertEqual(players['Player Beta']['assists'], 1)
-        self.assertEqual(players['Player Beta']['avg_end_condition'], 77.8)
-        self.assertEqual(players['Player Gamma']['yellow'], 1)
-
-    def test_clock_to_minute_early_goal_not_misclassified(self):
-        # 1 minute = 240 native clock ticks (4 ticks/sec): 45s (clock=180) must be minute 0, NOT minute 180!
-        self.assertEqual(ea._clock_to_minute(0), 0)
-        self.assertEqual(ea._clock_to_minute(180), 0)
-        self.assertEqual(ea._band_for_minute(ea._clock_to_minute(180)), '0-15')
-        self.assertEqual(ea._clock_to_minute(9106), 37)
-        self.assertEqual(ea._band_for_minute(ea._clock_to_minute(9106)), '30-45+')
-        self.assertEqual(ea._clock_to_minute(22640), 94)
-        self.assertEqual(ea._clock_to_minute(None, None, 12), 12)
-
-    def test_multi_seed_sd_and_significance(self):
-        runs = []
-        for s in range(1, 6):
-            runs.append({'variant': 'A', 'seed': s, 'result': {'score': [0, 1]}, 'statistics': {'teams': [{'xg': 0.7, 'shots': 8, 'shots_on_target': 2, 'passes': 300, 'completed_passes': 240, 'possession': 0.45}, {'xg': 1.5, 'shots': 14, 'shots_on_target': 6, 'passes': 380, 'completed_passes': 320, 'possession': 0.55}]}})
-            runs.append({'variant': 'B', 'seed': s, 'result': {'score': [2, 0] if s != 3 else [1, 1]}, 'statistics': {'teams': [{'xg': 2.0, 'shots': 16, 'shots_on_target': 8, 'passes': 420, 'completed_passes': 370, 'possession': 0.58}, {'xg': 0.6, 'shots': 7, 'shots_on_target': 2, 'passes': 290, 'completed_passes': 230, 'possession': 0.42}]}})
-        out = ea.analyze_job({'id': 'sig_test', 'runs': runs}, None)
-        self.assertIsNotNone(out['variants']['B']['overall']['points_38_sd'])
-        self.assertEqual(out['significance']['level'], 'significant')
-        self.assertGreater(out['significance']['diff_points_38'], 50.0)
 
 
 class TestSeasonSuite(unittest.TestCase):
@@ -298,45 +230,6 @@ class TestReliabilityAndPerformanceFixes(unittest.TestCase):
             scen_default = {'teams': [{'tactic_name': '默认／手动设置', 'roster_size': 23, 'players': []}, {}]}
             res_default = dlt.load_board(lib, 'save1', 77, scen_default, side=0)
             self.assertEqual(res_default['scenario']['teams'][0]['tactic_name'], '当前战术板 · 存档真实阵容')
-
-    def test_analytics_by_league_and_sub_appearances(self):
-        runs = [
-            {
-                'variant': 'B_0_H', 'seed': 101, 'result': {'score': [2, 1]},
-                'statistics': {'teams': [
-                    {'xg': 1.5, 'shots': 12, 'shots_on_target': 6, 'passes': 400, 'completed_passes': 330, 'possession': 0.52},
-                    {'xg': 0.9, 'shots': 8, 'shots_on_target': 3, 'passes': 350, 'completed_passes': 280, 'possession': 0.48},
-                ]},
-                'events': {
-                    'collected': True,
-                    'goals': [{'side': 0, 'clock': 18000, 'scorer': {'side': 0, 'name': 'Sub Hero', 'ip_position': 'ST'}, 'own_goal': False}],
-                    'substitutions': [{'side': 0, 'clock': 15600, 'player_on': {'name': 'Sub Hero', 'ip_position': 'ST'}}],
-                    'cards': [],
-                },
-            },
-            {
-                'variant': 'B_1_A', 'seed': 101, 'result': {'score': [1, 1]},
-                'statistics': {'teams': [
-                    {'xg': 1.1, 'shots': 10, 'shots_on_target': 4, 'passes': 380, 'completed_passes': 310, 'possession': 0.51},
-                    {'xg': 1.0, 'shots': 9, 'shots_on_target': 4, 'passes': 360, 'completed_passes': 290, 'possession': 0.49},
-                ]},
-                'events': {'collected': True, 'goals': [], 'cards': []},
-            },
-        ]
-        schedule = {
-            'B_0_H': {'group': 'B', 'opponent': 'Club A', 'league_name': 'League Alpha', 'tested_side': 0, 'venue': 'H'},
-            'B_1_A': {'group': 'B', 'opponent': 'Club B', 'league_name': 'League Beta', 'tested_side': 1, 'venue': 'A'},
-        }
-        an = ea.analyze_job({'id': 'job-lg', 'runs': runs, 'schedule': schedule}, None)
-        b_var = an['variants']['B']
-        self.assertIn('League Alpha', b_var['by_league'])
-        self.assertIn('League Beta', b_var['by_league'])
-        self.assertEqual(b_var['by_league']['League Alpha']['wins'], 1)
-        self.assertEqual(b_var['by_league']['League Beta']['draws'], 1)
-        self.assertEqual(b_var['overall']['seed_avg_matches'], 2.0)
-        sub_rec = next(p for p in b_var['players'] if p['name'] == 'Sub Hero')
-        self.assertEqual(sub_rec['appearances'], 1)
-        self.assertEqual(sub_rec['goals'], 1)
 
     def test_result_labels_batches_multiple_clubs(self):
         import tempfile

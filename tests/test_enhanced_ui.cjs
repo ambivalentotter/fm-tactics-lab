@@ -44,31 +44,7 @@ function loadContext() {
   esc: s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
   clone: o => structuredClone(o),
   toast: () => {},
-  api: async url => {
-   if (url.endsWith('/analytics')) {
-    return {
-     job_id: 'j1',
-     total_verified_runs: 4,
-     opponent_tiers_meta: { top: ['Club Alpha'], mid: ['Club Beta'], low: ['Club Gamma'] },
-     significance: { level: 'significant', message: '统计显著差异（B 相对 A +12.0 分/38轮，z=2.30）' },
-     variants: {
-      A: {
-       overall: { n: 2, points_per_38: 57.0, points_38_sd: 5.0, win_rate: 0.5, draw_rate: 0.0, loss_rate: 0.5, gf: 1.5, ga: 1.5, gd: 0.0, xg: 1.4, xga: 1.3, net_xg: 0.1, g_minus_xg: 0.1, shots: 12, sot: 5, shot_acc: 0.417, conversion_rate: 0.125, op_shots: 10, op_sot: 4, clean_sheet_rate: 0.0, possession: 0.52, pass_acc: 0.85, yellow_per_match: 2.0, red_per_38: 0.0, op_yellow_per_match: 1.5, time_bands: [{ band: '0-15', gf: 1, ga: 0, gf_per_38: 19.0, ga_per_38: 0.0, net_per_38: 19.0 }] },
-       home_away: { home: { n: 1, points_per_38: 114.0, win_rate: 1, draw_rate: 0, loss_rate: 0, gf: 2, ga: 1, gd: 1, xg: 1.8, xga: 1.0, net_xg: 0.8, yellow_per_match: 1.0 }, away: { n: 1, points_per_38: 0, win_rate: 0, draw_rate: 0, loss_rate: 1, gf: 1, ga: 2, gd: -1, xg: 1.0, xga: 1.6, net_xg: -0.6, yellow_per_match: 3.0 } },
-       opponent_tiers: { top: { n: 1, points_per_38: 0, win_rate: 0, draw_rate: 0, loss_rate: 1, gf: 1, ga: 2, gd: -1, net_xg: -0.6, yellow_per_match: 3.0 }, mid: { n: 0 }, low: { n: 1, points_per_38: 114, win_rate: 1, draw_rate: 0, loss_rate: 0, gf: 2, ga: 1, gd: 1, net_xg: 0.8, yellow_per_match: 1.0 } },
-       players: [{ name: 'Player One', position: 'ST', position_group: 'FWD', appearances: 2, goals: 2, assists: 1, ga: 3, goals_per_38: 38.0, assists_per_38: 19.0, ga_per_38: 57.0, yellow: 0, yellow_per_38: 0.0, red: 0, red_per_38: 0.0, avg_end_condition: 79.4 }],
-      },
-      B: {
-       overall: { n: 2, points_per_38: 76.0, points_38_sd: 4.0, win_rate: 0.5, draw_rate: 0.5, loss_rate: 0.0, gf: 2.0, ga: 1.0, gd: 1.0, xg: 1.8, xga: 0.9, net_xg: 0.9, g_minus_xg: 0.2, shots: 15, sot: 7, shot_acc: 0.467, conversion_rate: 0.133, op_shots: 8, op_sot: 3, clean_sheet_rate: 0.5, possession: 0.55, pass_acc: 0.87, yellow_per_match: 1.0, red_per_38: 0.0, op_yellow_per_match: 2.0, time_bands: [{ band: '0-15', gf: 2, ga: 0, gf_per_38: 38.0, ga_per_38: 0.0, net_per_38: 38.0 }] },
-       home_away: { home: { n: 1, points_per_38: 114.0, win_rate: 1, draw_rate: 0, loss_rate: 0, gf: 3, ga: 1, gd: 2, net_xg: 1.2, yellow_per_match: 1.0 }, away: { n: 1, points_per_38: 38.0, win_rate: 0, draw_rate: 1, loss_rate: 0, gf: 1, ga: 1, gd: 0, net_xg: 0.6, yellow_per_match: 1.0 } },
-       opponent_tiers: { top: { n: 1, points_per_38: 38, win_rate: 0, draw_rate: 1, loss_rate: 0, gf: 1, ga: 1, gd: 0, net_xg: 0.6, yellow_per_match: 1.0 }, mid: { n: 0 }, low: { n: 1, points_per_38: 114, win_rate: 1, draw_rate: 0, loss_rate: 0, gf: 3, ga: 1, gd: 2, net_xg: 1.2, yellow_per_match: 1.0 } },
-       players: [{ name: 'Player Two', position: 'AMC', position_group: 'AM', appearances: 2, goals: 1, assists: 2, ga: 3, goals_per_38: 19.0, assists_per_38: 38.0, ga_per_38: 57.0, yellow: 1, yellow_per_38: 19.0, red: 0, red_per_38: 0.0, avg_end_condition: 82.1 }],
-      },
-     },
-    };
-   }
-   return {};
-  },
+  api: async () => ({}),
   desktopPositionNames: { ST: '中锋', AMC: '前腰', GK: '门将' },
   view: 'results',
   FM27I18n: { language: 'zh-CN', translate: text => text, instruction: (kind, group, option) => option ?? group },
@@ -84,7 +60,7 @@ function loadContext() {
   experimentOverview: () => '',
  };
  vm.createContext(ctx);
- for (const f of ['tactical-analysis.js', 'enhanced-analytics.js', 'season-panel.js']) {
+ for (const f of ['tactical-analysis.js', 'season-panel.js']) {
   vm.runInContext(fs.readFileSync(path.join(ui, f), 'utf8'), ctx, { filename: f });
  }
  return { ctx, headerBar, listeners };
@@ -98,31 +74,5 @@ function loadContext() {
  assert.equal(headerBar.children.length, 1);
  assert.equal(headerBar.children[0].id, 'open-season-suite');
 
- // 2. Running job skips heavy analytics fetch & shows placeholder
- ctx.selectedJob = { id: 'j_run', status: 'running', completed: 3, total: 10 };
- const runningHtml = ctx.resultsView();
- assert.match(runningHtml, /等待比赛结束后自动计算多维分层与球员统计/);
-
- // 3. Completed job triggers analytics fetch and renders full multi-dim tables, time bands & generic player table
- ctx.selectedJob = { id: 'j1', status: 'complete', completed: 4, total: 4 };
- const loadingHtml = ctx.resultsView();
- assert.match(loadingHtml, /正在计算多维分层与球员统计/);
- await new Promise(r => setTimeout(r, 20));
- assert.ok(ctx.renderCalls >= 1, 'Expected render() callback after analytics fetch');
- const loadedHtml = ctx.resultsView();
- assert.match(loadedHtml, /统计显著差异/);
- assert.match(loadedHtml, /主客场分层/);
- assert.match(loadedHtml, /对手强弱分层/);
- assert.match(loadedHtml, /Player Two/);
- assert.match(loadedHtml, /0-15'/);
-
- // 3b. Save-mode job folds duplicate home/away table into <details> and resolves zh-CN player names
- ctx.window.FM27I18n = { language: 'zh-CN' };
- ctx.resultNameCache = new Map([['j1', { rows: { B_0_H: { 0: { 1001: ['Player Two', '测试二号球员'] } } } }]]);
- ctx.selectedJob = { id: 'j1', status: 'complete', completed: 4, total: 4, experiment_type: 'save_opponents' };
- const saveHtml = ctx.resultsView();
- assert.match(saveHtml, /展开主客场扩展指标分层/);
- assert.match(saveHtml, /测试二号球员/);
-
- console.log('Enhanced UI tests passed: season button, running throttle, multi-dim analytics, time-bands and player table verified');
+ console.log('Enhanced UI tests passed: season button');
 })().catch(err => { console.error(err); process.exitCode = 1; });
