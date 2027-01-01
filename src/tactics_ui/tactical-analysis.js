@@ -358,6 +358,9 @@ const labFigures=[['conceded','场均失球',1,2,10,.1],['draws','平局（%）'
 // Change from the unchanged tactic, label, and whether more of it is better.
 const labWeights=[['points','积分',1],['xg','净 xG',1],['yellow','黄牌',-1],['conceded','失球',-1],['draws','平局',-1]];
 const labPresets={balanced:{points:1,xg:.35,yellow:.25,conceded:.25,draws:.2},defensive:{points:1,xg:.25,yellow:.2,conceded:.6,draws:0}};
+// Estimated points already contain the xG, so there the presets leave it out.
+const labPreset=(name,settings)=>({...labPresets[name],...(settings&&labEstimated(settings)?{xg:0}:{})});
+const labWeightsFor=settings=>Object.hasOwn(labPresets,labView.preset)?labPreset(labView.preset,settings):labView.weights;
 const labView=(()=>{
  let saved={};
  try{saved=JSON.parse(localStorage.getItem(LAB_LIMITS))||{};}catch{}
@@ -366,18 +369,18 @@ const labView=(()=>{
   preset:Object.hasOwn(labPresets,saved.preset)||saved.preset==='custom'?saved.preset:'none',
   weights:numbers(labWeights.map(row=>row[0]),labPresets[saved.preset]||saved.weights||{points:1,xg:.35},()=>100),columns:saved.columns===true};
 })();
-let labPanel=null; // the panel on the page, kept while the page around it is redrawn
+let labPanel=null,labPanelPoints; // the panel on the page, kept while the page around it is redrawn, and whether it is for estimated points
 function labWeighted(){return labView.preset!=='none'&&Object.values(labView.weights).some(weight=>weight>0);}
 const labLimited=()=>Object.keys(labView.limits).length>0;
 const labSortKey=key=>key==='score'||key.startsWith('shown.');
-function labLimitsPanel(){
- const off=labView.preset==='none'?' hidden':'',field=(kind,name,label,value,highest,step,more='')=>`<label${more}>${label}<input type="number" min="0" max="${highest}" step="${step}" value="${value??''}" data-${kind}="${name}"></label>`;
+function labLimitsPanel(settings){
+ const weights=labWeightsFor(settings),off=labView.preset==='none'?' hidden':'',field=(kind,name,label,value,highest,step,more='')=>`<label${more}>${label}<input type="number" min="0" max="${highest}" step="${step}" value="${value??''}" data-${kind}="${name}"></label>`;
  return `<details class="lab-limits" data-fold-key="lab-limits"><summary>上限与权重 <span class="tag" data-lab-limits-on${labLimited()||labWeighted()?'':' hidden'}>已启用</span></summary>
  <p class="tiny muted">只改变下表的显示和顺序。比赛、复测和结论都不受影响。留空表示没有上限。</p>
  <div class="lab-limits-grid">${labFigures.map(([name,label,,,highest,step])=>field('limit',name,`<span>${label}</span><small>上限</small>`,labView.limits[name],highest,step)).join('')}</div>
  <div class="lab-limits-grid"><label><span>评分</span><small>权重方案</small><select data-weight-preset>${Object.entries({none:'不评分',balanced:'均衡',defensive:'重视防守',custom:'自定义'}).map(([id,label])=>`<option value="${id}"${id===labView.preset?' selected':''}>${label}</option>`).join('')}</select></label>
- ${labWeights.map(([name,label])=>field('weight',name,`<span>${label}</span><small>权重</small>`,labView.weights[name]??0,100,.05,' data-weight-field'+off)).join('')}</div>
- <p class="tiny muted" data-weight-field${off}>分数是与原战术相比的每场变化乘以权重：积分和净 xG 加分，黄牌、失球和平局减分。积分已经包含平局和失球的影响。</p>
+ ${labWeights.map(([name,label])=>field('weight',name,`<span>${label}</span><small>权重</small>`,weights[name]??0,100,.05,' data-weight-field'+off)).join('')}</div>
+ <p class="tiny muted" data-weight-field${off}><span>分数是与原战术相比的每场变化乘以权重：积分和净 xG 加分，黄牌、失球和平局减分。</span> <span>${settings&&labEstimated(settings)?'估计积分已经包含净 xG、平局和失球的影响。':'积分已经包含平局和失球的影响。'}</span></p>
  <label class="lab-limits-columns"><input type="checkbox" data-lab-columns${labView.columns?' checked':''}>显示失球、平局和红黄牌列</label></details>`;
 }
 // Takes over what was changed in the panel. A weight that is changed makes the choice of weights the user's own.
@@ -385,7 +388,7 @@ function labReadLimits(panel,changed){
  const number=input=>{const value=input.value===''?NaN:Number(input.value);return value>=Number(input.min)&&value<=Number(input.max)?value:null;};
  const preset=panel.querySelector('[data-weight-preset]'),weights=[...panel.querySelectorAll('[data-weight]')],before=labWeighted();
  if(changed===preset){
-  const chosen=labPresets[preset.value];
+  const chosen=Object.hasOwn(labPresets,preset.value)&&labPreset(preset.value,selectedJob?.tactical_screen);
   if(chosen)for(const input of weights)input.value=chosen[input.dataset.weight];
   labView.preset=preset.value;
  }else if(changed.dataset.weight!==undefined)labView.preset=preset.value='custom';
@@ -408,17 +411,18 @@ function labLimitState(figure,limit,factor){
 // Rows in the chosen order with their score and limits, those over a limit last. basis(row) names the one stage
 // they rest on: the retest, or without one the matches before it.
 function labRows(rows,job,basis){
+ const weights=labWeightsFor(job.tactical_screen);
  rows=rows.map(row=>{
   const {retested,stage,figures,changes}=basis(row),change=name=>changes[name]??figures?.[name]?.delta;
   const cards=name=>['yellow','red'].includes(name)&&(job.event_details===false||figures?.conceded);
   const missing=name=>cards(name)?'没有红黄牌数据':job.tactical_screen.automatic?'没有复测数据':'还没有比赛';
-  const used=labWeights.filter(([name])=>labView.weights[name]>0),lacking=used.find(([name])=>change(name)==null);
+  const used=labWeights.filter(([name])=>weights[name]>0),lacking=used.find(([name])=>change(name)==null);
   const limits=labFigures.filter(([name])=>labView.limits[name]!==undefined).map(([name,label,factor,digits])=>{
    const figure=figures?.[name],limit=labView.limits[name];
    return figure?{state:labLimitState(figure,limit,factor),label,limit,value:(figure.value*factor).toFixed(digits)}:{state:'unknown',label,missing:missing(name)};
   });
   return {...row,retested,stage,figures,limits,missing,over:limits.some(limit=>limit.state==='over'),
-   score:labWeighted()&&!lacking?used.reduce((sum,[name,,sign])=>sum+sign*labView.weights[name]*change(name),0):null,lacking:lacking&&missing(lacking[0]),
+   score:labWeighted()&&!lacking?used.reduce((sum,[name,,sign])=>sum+sign*weights[name]*change(name),0):null,lacking:lacking&&missing(lacking[0]),
    shown:Object.fromEntries(labFigures.map(([name])=>[name,figures?.[name]?.value]))};
  });
  rows=sortTacticalRows(rows);
@@ -533,7 +537,7 @@ function automaticReport(job){
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>${tacticalLabNames[settings.kind]}</h3>
  <div class="subtitle">${progress}</div></div></div>
  <div class="card-body"><p>${estimated?`目标估计积分差 ${settings.target.toFixed(2)}`:`目标净 xG 差异 ${settings.target.toFixed(2)}`} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
- ${labConditionsSummary(settings)}${labLeftOut(settings)}${labLimitsPanel()}
+ ${labConditionsSummary(settings)}${labLeftOut(settings)}${labLimitsPanel(settings)}
  <div data-lab-table>${labNotice(job)}<div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${columns.slice(1).map(header).join('')}${matchupHeaders(settings)}</tr>`:
  // One group needs no group header; the columns span the matchup rows when there are any.
@@ -567,7 +571,7 @@ function tacticalReport(job){
   <td title="${luckHelp}">${chanceOf==null?'—':chance(chanceOf)}<small>${corrected==null?'':'校正后 '+chance(corrected)}</small></td>`;
  };
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div>
- <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}${labLimitsPanel()}<div data-lab-table>${labNotice(job)}<div class="table-scroll"><table>
+ <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}${labLimitsPanel(job.tactical_screen)}<div data-lab-table>${labNotice(job)}<div class="table-scroll"><table>
  <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}<th colspan="${columns.length}">探索</th><th colspan="${columns.length}">独立复测</th>${matchupGroup(job.tactical_screen)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${['exploration','validation'].map(sample=>columns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,/_p$/.test(field)?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
  <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
@@ -627,7 +631,9 @@ const tacticalBindPrevious=bind;
 bind=function(){
  tacticalBindPrevious();
  const panel=$('.tactical-lab-results .lab-limits'),box=labScroll();
- if(panel&&labPanel)panel.replaceWith(labPanel);else if(panel)labPanel=panel;
+ // A preset weighs differently by points than by the xG difference, so a panel is only kept for experiments of its kind.
+ const points=Boolean(panel)&&labEstimated(selectedJob.tactical_screen);
+ if(panel&&labPanel&&labPanelPoints===points)panel.replaceWith(labPanel);else if(panel){labPanel=panel;labPanelPoints=points;}
  if(panel)labKept.field?.focus({preventScroll:true});
  if(box&&labKept.left)box.scrollLeft=labKept.left;
  labKept={job:selectedJob?.id};

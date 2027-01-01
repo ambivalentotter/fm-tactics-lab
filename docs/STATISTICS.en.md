@@ -149,7 +149,7 @@ They change only how the results table is shown and ordered. Matches, retests, v
 - Goals conceded, draws, yellow and red cards are averages over the matches behind the option's latest retest figure, or over its exploration in the manual labs. A second yellow card counts as one yellow and one red. Cards come only from matches whose card record agrees with the game's own totals; without any there is no figure.
 - The 95% range is a Student t interval. Its standard error comes from the spread within opponent and venue (automatic plan) or between seeds (manual match counts).
 - "Over the limit" means that the whole range is above it, "not certain" that only the average is. These are 5% two-sided ranges for each option and limit, without a correction for their number.
-- The score is the sum of weight × change from the unchanged tactic, from one stage. Retested options come before the others, because the two stages are different matches. It is not a test.
+- The score is the sum of weight × change from the unchanged tactic, from one stage. Retested options come before the others, because the two stages are different matches. The built-in weights leave out the xG difference where the verdict rests on estimated points, which already contain it. The score is not a test.
 
 ## Find best tactic
 
