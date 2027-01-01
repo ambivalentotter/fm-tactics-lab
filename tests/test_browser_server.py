@@ -83,8 +83,11 @@ class BrowserServerTests(unittest.TestCase):
         self.assertNotEqual(self.ask('/api/unknown', {'a': 1}, Origin='http://127.0.0.1:8765')[0], 403)
 
     def test_files_that_are_not_part_of_the_page_are_not_served(self):
-        for path in ('/manifest.json', '/favicon.ico', '/catalog.json', '/../fm27_tactics_server.py'):
+        for path in ('/manifest.json', '/catalog.json', '/../fm27_tactics_server.py'):
             self.assertGreaterEqual(self.ask(path)[0], 400, path)
+        # Browsers ask for an icon by themselves. There is none, which is not an error.
+        status, _, body = self.ask('/favicon.ico')
+        self.assertEqual((status, body), (204, b''))
 
     def test_a_season_with_whole_tactics_is_not_too_large(self):
         self.assertEqual(app.request_size_limit('/api/season/run'), app.request_size_limit('/api/run-tactical-screen'))
