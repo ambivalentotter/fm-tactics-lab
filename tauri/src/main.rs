@@ -17,6 +17,18 @@ use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 const CHINESE_TITLE: &str = "FM27 战术实验室";
 const ENGLISH_TITLE: &str = "FM27 Tactics Lab";
 const EDITOR_ORIGIN: &str = "https://tauri.localhost";
+const VERSIONS: &str = include_str!("../../src/app_version.py");
+
+/// The window's title, as the page has it: the name, the original's version and the fork's number.
+fn window_title(name: &str) -> String {
+    let value = |field: &str| {
+        VERSIONS
+            .lines()
+            .find_map(|line| line.strip_prefix(field)?.trim_start().strip_prefix('='))
+            .map_or("", |value| value.trim().trim_matches('\''))
+    };
+    format!("{name} · {} · fork {}", value("APP_VERSION"), value("FORK_VERSION"))
+}
 
 struct Launch {
     data: PathBuf,
@@ -516,7 +528,7 @@ fn run(launch: &Launch) -> Result<(), Box<dyn std::error::Error>> {
         })?;
         return Ok(());
     }
-    let title = launch.title().to_owned();
+    let title = window_title(launch.title());
     let webview_data = data.join("webview");
     let script = data_directory::workspace_script(&data, EDITOR_ORIGIN)?;
     let directory = DataDirectory {
