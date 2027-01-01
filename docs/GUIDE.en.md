@@ -6,6 +6,7 @@
 - [What to run](#what-to-run)
 - [Running matches](#running-matches)
 - [Results](#results)
+- [Estimated points (xP)](#estimated-points-xp)
 - [Lab](#lab)
 - [Career saves](#career-saves)
 - [Conditions of the matches](#conditions-of-the-matches)
@@ -97,6 +98,136 @@ A tactic is its mentality, team instructions, positions, roles, player instructi
 ### Detailed analysis
 
 Ordinary, two-tactic and save match results have a section with results by venue and opponent strength, goals by 15-minute period, and every player's goals, assists, cards and minutes. Choose the columns. It describes the matches played; whether A and B differ is tested in the comparison table above it.
+
+## Estimated points (xP)
+
+### What the figure is
+
+Estimated points, xP for short, compare two tactics. The figure is the estimated gap in points per match between them when both play under the same conditions. "B minus A: +0.10" means that B brings about 0.10 points per match more than A, or about 4 more over 38 matches.
+
+The figure belongs to the pair and to these conditions. It is not the number of points a team will get in a save, where opponents, fitness, morale and injuries are different. It describes tactics that were played and says nothing about a change that was not.
+
+### Why not points or xG alone
+
+Points decide a season, but the points of one match are mostly luck. They vary from match to match by about 1.25 (standard deviation), while a gap worth finding is often 0.1. Comparing points alone therefore takes very many matches.
+
+The xG difference varies less, but it misses part of what wins points. Many weak shots bring fewer goals than their xG says, and shots on target bring more. A fifth goal is also worth less than a first one.
+
+xP uses points, goals and chances together, all measured in points.
+
+### How it is worked out
+
+**1. Three figures from every match**, seen from the tested tactic's side:
+
+| Figure | Formula |
+| --- | --- |
+| Points won | 3 for a win, 1 for a draw, 0 for a defeat |
+| Goal score | 1.327 × average points of a match in which each side expects 0.8 × its goals |
+| Calm score | 1.454 × average points of a match in which each side expects 0.4 × its chances + 0.1 × its goals |
+
+- Chances = xG − 0.09 × shots + 0.17 × shots on target, at least 0.05.
+- "Average points" is what a match with these expected goals brings if it is played again and again: 3 × the chance of a win + the chance of a draw. The goals of both sides are taken as independent Poisson counts.
+- A win by five counts a little more than a win by one in the goal score. In the calm score the result hardly counts, so it has the least luck.
+- Only part of the goals and chances counts, which makes gaps too small. The factors 1.327 and 1.454 bring them back to the size of gaps in real points.
+
+**2. Averages.** With three or more tactics, every combination of opponent, venue and team quality is averaged on its own and counts the same. Two tactics also play the same seeds; every pair of matches of one team quality counts the same, and so does every team quality. Both tactics must have played the same opponents, venues and qualities. Otherwise an easier opponent, more home matches or better players would look like a better tactic.
+
+**3. Unequal teams.** Between unequal teams the same gap in play brings fewer points. Goal score and calm score are therefore multiplied by 0.75 when the tested team is the underdog and by 0.85 when it is the favourite. Points won stay as they are.
+
+**4. One figure.** The gap between the tactics is taken for each of the three figures, and xP is their weighted average. The weights are those with the least expected error. They depend only on the number of matches, never on the results:
+
+| Matches per tactic | Points won | Goal score | Calm score |
+| ---: | ---: | ---: | ---: |
+| 100 | 0% | 0% | 100% |
+| 200 | 0% | 8% | 92% |
+| 500 | 0% | 31% | 69% |
+| 1,000 | 0% | 49% | 51% |
+| 2,000 | 12% | 53% | 36% |
+| 5,000 | 41% | 40% | 20% |
+
+The calm score has the least luck but can rate a tactic slightly too high or too low. Luck shrinks with more matches, this error does not. So the goal score joins in above 127 matches, and points won above about 1,200. Percentages are rounded.
+
+### An example
+
+All numbers are made up; the results were worked out with the app's own formula.
+
+**One match.** The tested team wins 2–1, with 1.6 xG to 0.9, 14 shots to 9 and 6 on target to 3.
+
+- Points won: 3.
+- Goal score: the sides expect 1.6 and 0.8 goals. Such a match brings 1.941 points on average; × 1.327 = 2.58.
+- Calm score: chances are 1.6 − 0.09 × 14 + 0.17 × 6 = 1.36 and 0.9 − 0.09 × 9 + 0.17 × 3 = 0.60. The sides expect 0.4 × 1.36 + 0.1 × 2 = 0.744 and 0.4 × 0.60 + 0.1 × 1 = 0.34 goals. Such a match brings 1.679 points on average; × 1.454 = 2.44.
+
+**Two tactics**, 200 matches each between even teams, at home and away against the same opponent:
+
+| Average per match | A | B | B − A | Weight |
+| --- | ---: | ---: | ---: | ---: |
+| Points won | 1.345 | 1.540 | +0.195 | 0% |
+| Goal score | 1.756 | 1.934 | +0.178 | 8.4% |
+| Calm score | 1.811 | 1.910 | +0.099 | 91.6% |
+
+xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match, 95% range −0.027 to +0.238. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.031 to +0.189.
+
+### At least 100 matches per tactic
+
+With fewer matches the formula has not been checked, and luck is larger than most gaps between tactics. Below 100 matches per tactic the xG difference decides, and the page says "Estimated points need 100 matches each". With three or more tactics, xP takes over once every one of them has 100 matches. The labs are an exception, see [below](#where-it-is-used).
+
+### Reading the 95% range
+
+- The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
+- The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
+- The middle is the best estimate, but every value in the range is possible.
+- With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.
+
+Usual size of the range for two tactics between even teams:
+
+| Matches per tactic | 100 | 200 | 500 | 1,000 | 2,000 | 5,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 95% range | ±0.21 | ±0.16 | ±0.11 | ±0.08 | ±0.06 | ±0.04 |
+
+The range covers the luck of the matches, what the three figures usually miss about a tactic, and the uncertainty of the factors. It does not cover:
+
+- other opponents, players, team qualities or venues than those played;
+- fitness, morale and injuries in your save;
+- the choice of the best of many: the figure of the tactic that comes first is probably a little too high.
+
+### Filters and home matches
+
+With **Team quality** or **Venue** set, xP is worked out again from the matches that are left. Each tactic needs 100 of those as well.
+
+With home matches only, xP is the gap per home match, and the page says "per home match". That is also the case when **Venue** is left unchanged in the options. In the matches checked, home matches named the same better tactic as home and away together, but the gap was about 10% larger. For a whole season, play home and away.
+
+### Where it is used
+
+| Place | What xP decides |
+| --- | --- |
+| Three or more tactics | the ranking, which tactics are behind and which are dropped early |
+| Two tactics, A/B | the verdict |
+| Find best tactic | the search learns from the calm score; the proof and the final round are judged by xP |
+| Role, position, instruction and attribute tests | the verdict, by the calm score alone |
+| Number of matches | the expected range shown before a run and the target of the automatic plan |
+
+The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
+
+The xG difference stands beside xP in these results. It alone fills the table by opponent, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
+
+### How close it comes
+
+The table shows how far each measure is from the true gap between two tactics, in points per match; smaller is better. The true gap is estimated from all matches of the two tactics, with their luck taken out. In brackets: 95% ranges.
+
+| Matches per tactic | 100 | 200 | 500 | 1,000 |
+| --- | --- | --- | --- | --- |
+| **xP** | 0.105 [0.094, 0.120] | 0.077 [0.065, 0.095] | 0.052 [0.039, 0.068] | 0.038 [0.024, 0.051] |
+| Points won | 0.163 [0.135, 0.177] | 0.119 [0.106, 0.126] | 0.077 [0.071, 0.079] | 0.055 [0.052, 0.056] |
+| Goal difference | 0.141 [0.114, 0.158] | 0.106 [0.089, 0.121] | 0.076 [0.057, 0.104] | 0.062 [0.036, 0.099] |
+| xG difference | 0.144 [0.094, 0.167] | 0.122 [0.070, 0.149] | 0.106 [0.047, 0.141] | 0.100 [0.035, 0.138] |
+
+It rests on 148 tactics of eight kinds with 90,533 matches between even teams, compared in 3,163 pairs. Goals and xG were converted to points with the factor that suited them best in other matches.
+
+- The constants of xP had been set with these matches among others. Set again without them, they gave the same errors within 0.002.
+- The lead over points won is larger than chance explains at 100, 200 and 500 matches, over goals at 100 and 200, and over xG at 500 and 1,000. The other leads are not proven.
+- Few tactics had 500 or 1,000 matches. Those columns are mostly calculated from fewer.
+- The 95% ranges of xP contained the true gap in 96%, 96% and 95% of cases at 100, 200 and 500 matches.
+- For unequal teams this was not tested. The factors 0.75 and 0.85 are less certain, and the range is made wider for that.
 
 ## Lab
 
