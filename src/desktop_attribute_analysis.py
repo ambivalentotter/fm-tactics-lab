@@ -3,6 +3,8 @@
 from copy import deepcopy
 from statistics import mean, stdev
 
+import desktop_sampling_plan as sampling_plan
+
 
 def change_attribute(scenario, side, slot, attribute, target):
     team = scenario['teams'][side]
@@ -160,8 +162,10 @@ def planned_matches(details, variant_count):
 def research_report(runs, details):
     """Average fixed opponents within seed before estimating uncertainty.
 
+    Gains are in estimated points, in experiments made before them in xG difference; the
+    xg_difference_per_... names stand for either, as saved reports carry them.
     Exploration selects a configurable number of attributes per slot above a
-    configurable xG-difference gain. Disjoint validation seeds assess them; a positive
+    configurable gain. Disjoint validation seeds assess them; a positive
     validation mean is enough for a practical recommendation. The four-SE
     range remains descriptive and is no longer a recommendation gate.
     """
@@ -182,13 +186,17 @@ def research_report(runs, details):
             'possession', 'shots', 'shots_on_target', 'passes', 'completed_passes',
             'pass_completion', 'opponent_shots', 'opponent_shots_on_target')
     side = details['side']
+    measure = 'estimated_points' if details.get('measure') == sampling_plan.MEASURE else 'xg_difference'
+    if measure not in keys:
+        keys += measure,
 
-    def values(run, side):
+    def values(run, side, matchup):
         score, teams = run['result']['score'], run['statistics']['teams']
         own, other = teams[side], teams[1-side]
         return {'goals_for': score[side], 'goals_against': score[1-side],
                 'xg': own['xg'], 'xga': other['xg'],
                 'xg_difference': own['xg'] - other['xg'],
+                **({measure: sampling_plan.calm_score(run, side, matchup)} if measure == 'estimated_points' else {}),
                 'possession': own.get('possession', 0), 'shots': own.get('shots', 0),
                 'shots_on_target': own.get('shots_on_target', 0),
                 'passes': own.get('passes', 0), 'completed_passes': own.get('completed_passes', 0),
@@ -207,15 +215,17 @@ def research_report(runs, details):
             changed = indexed.get(case['variant'], {})
             direction = 1 if case['after'] > case['before'] else -1
             tested = case.get('side', side)
-            paired = {seed: {key: direction * (values(changed[seed], tested)[key] - values(base[seed], tested)[key])
-                              for key in keys} for seed in base.keys() & changed.keys()}
+            paired = {}
+            for seed in base.keys() & changed.keys():
+                before, after = (values(runs[seed], tested, case.get('matchup')) for runs in (base, changed))
+                paired[seed] = {key: direction * (after[key] - before[key]) for key in keys}
             per_opponent.append((case, paired))
         common = set.intersection(*(set(pairs) for _, pairs in per_opponent))
         stage_stats = {}
         for stage in ('exploration', 'validation'):
             seeds = sorted(common & set(details[stage + '_seeds']))
-            xg_samples = [mean(pairs[seed]['xg_difference'] for _, pairs in per_opponent) for seed in seeds]
-            point_samples = [mean(pairs[seed]['xg_difference'] /
+            xg_samples = [mean(pairs[seed][measure] for _, pairs in per_opponent) for seed in seeds]
+            point_samples = [mean(pairs[seed][measure] /
                 max(.2, abs(case['after']-case['before'])/5) for case, pairs in per_opponent)
                 for seed in seeds]
             stage_stats[stage] = {'n': len(seeds), 'metrics': {
@@ -224,12 +234,12 @@ def research_report(runs, details):
                 'positive_seed_rate': (sum(value > 0 for value in xg_samples) / len(xg_samples)
                                        if xg_samples else None)}
         validation = stage_stats['validation']
-        metric = validation['metrics']['xg_difference']
+        metric = validation['metrics'][measure]
         opponents = []
         for case, pairs in per_opponent:
             seeds = sorted(set(pairs) & set(details['validation_seeds']))
             opponents.append({'name': case['opponent_name'], 'n': len(seeds),
-                              **stats([pairs[seed]['xg_difference'] for seed in seeds]),
+                              **stats([pairs[seed][measure] for seed in seeds]),
                               'profile_level': case.get('profile_level'),
                               **{key: case[key] for key in ('matchup', 'reverse') if key in case}})
         delta, error = metric['delta'], metric['standard_error']
@@ -245,9 +255,9 @@ def research_report(runs, details):
         discovery_complete = all(row['exploration']['n']==len(details['exploration_seeds']) for row in candidates)
         if not discovery_complete:
             continue
-        candidates.sort(key=lambda row: row['exploration']['metrics']['xg_difference']['delta'], reverse=True)
+        candidates.sort(key=lambda row: row['exploration']['metrics'][measure]['delta'], reverse=True)
         eligible = [row for row in candidates
-                    if row['exploration']['metrics']['xg_difference']['delta'] >= candidate_threshold]
+                    if row['exploration']['metrics'][measure]['delta'] >= candidate_threshold]
         chosen = eligible[:candidate_limit]
         if dual:
             sensitive = sorted(candidates, key=lambda row: row['exploration']['xg_difference_per_point']['delta'], reverse=True)
@@ -257,7 +267,7 @@ def research_report(runs, details):
             row['selected'] = True
         # Keep legacy selection for saved experiments so resuming cannot change their tasks.
         for row in (candidates if dual and full else chosen):
-            exploration_delta = row['exploration']['metrics']['xg_difference']['delta']
+            exploration_delta = row['exploration']['metrics'][measure]['delta']
             validation_complete = row['n'] == len(details['validation_seeds'])
             row['recommended'] = (validation_complete and row['xg_difference_per_three'] is not None
                                   and row['xg_difference_per_three'] > 0)

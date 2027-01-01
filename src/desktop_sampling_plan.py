@@ -30,18 +30,24 @@ Each round and each look only uses matches assigned to it in advance, never
 same decisions.
 """
 import bisect
+import functools
 import hashlib
 import math
 import random
 from functools import lru_cache
 from statistics import NormalDist
 
-VERSION = 7
-TARGETS = (.05, .1, .15, .2, .25, .3, .4, .5, .6)
+import desktop_points as points
+
+VERSION = 8
+READABLE = 7, 8        # version 7 differs only in its measure, the xG difference
+MEASURE = 'points'     # settings['measure'] of a lab judged by estimated points; older experiments have none
+TARGETS = (.03, .05, .08, .11, .14, .16, .22, .27, .32)   # points per match; each needs about as many matches as .05 to .6 xG did
 CONFIDENCES = (.8, .9, .95, .99)
 CONFIDENCE = .95       # experiments saved before the choice existed
 LIVE_MINIMUM = 30      # matches per cell before a running estimate is shown
-SD = 1.3               # xG difference per match on healthy teams; each run measures its own
+SD = .7                # estimated points per match on healthy teams; each run measures its own
+SD_XG = 1.3            # the same for the xG difference
 MAX_DESIGNS = 1000     # distinct combined tactics; larger screens repeat them
 MAX_OPTIONS = 24       # retest at most this many options
 MAX_PAIRS = 4
@@ -1332,20 +1338,43 @@ def claim_entry(settings, claim, sizes, cells):
 
 # Whole experiment ----------------------------------------------------------
 
+@functools.lru_cache(1 << 17)
+def _calm(*figures):
+    return points.measures(*figures)[2]
+
+
+def calm_score(run, side, matchup=None):
+    """One match in estimated points, by the figure with the least luck (see desktop_points).
+
+    Between unequal teams the same gap in play brings fewer points, so it is scaled down there.
+    """
+    score, (own, other) = run['result']['score'], (run['statistics']['teams'][i] for i in (side, 1 - side))
+    return points.QUALITY[matchup or 'even'] * _calm(
+        score[side], score[1 - side], own['xg'], other['xg'], own['shots'], other['shots'],
+        own['shots_on_target'], other['shots_on_target'])
+
+
+def outcome(settings, run, side, matchup=None):
+    """The figure of one match that every decision of the experiment rests on."""
+    if settings.get('measure') == MEASURE:
+        return calm_score(run, side, matchup)
+    teams = run['statistics']['teams']
+    return teams[side]['xg'] - teams[1 - side]['xg']
+
+
 def split_runs(settings, runs):
     """Sort recorded matches into the screen and the retest cells."""
     inverse_step = pow(settings['seed_step'], -1, 1 << 32)
     screen, cells = {}, {}
     first = settings['plan']['screen']
-    context_side = [context['side'] for context in settings['contexts']]
+    places = [(context['side'], context.get('matchup')) for context in settings['contexts']]
     for run in runs:
         if not run.get('verified'):
             continue
         index = ((run['seed'] - settings['seed_start']) * inverse_step) % (1 << 32)
-        label, teams = run['variant'], run['statistics']['teams']
+        label = run['variant']
         cell, context = parse_label(settings, label)
-        side = context_side[context]
-        value = teams[side]['xg'] - teams[1 - side]['xg']
+        value = outcome(settings, run, *places[context])
         if label[0] == 'P':
             screen[index] = value
         else:
@@ -1482,7 +1511,8 @@ def evaluate(settings, screen, cells, progress=None):
         if progress['needs']:
             result['needs'] = progress['needs']
             # The plan assumed typical noise; the matches needed grow with the measured variance.
-            noise = min(2., max(.8, math.sqrt(fit['variance']))) ** 2 / settings['sd'] ** 2 if fit else 1.
+            usual = (SD if settings.get('measure') == MEASURE else SD_XG) / SD_XG
+            noise = min(2. * usual, max(.8 * usual, math.sqrt(fit['variance']))) ** 2 / settings['sd'] ** 2 if fit else 1.
             result['typical'] = round(plan['typical'] * noise)
             result['remaining'] = max(len(progress['needs']), result['typical'] - len(screen))
             return result

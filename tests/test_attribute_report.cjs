@@ -72,5 +72,11 @@ const vm = require('node:vm');
  job.status='running';
  assert(!context.attributeScreenReport(job).includes('继续未完成场次即可生成报告。'));
  job.attribute_report=savedReport;
+ // Judged by estimated points, with the xG difference beside them.
+ const pointed=JSON.parse(JSON.stringify(job));pointed.attribute_screen.measure='points';
+ for(const row of pointed.attribute_report){row.exploration.metrics={estimated_points:{delta:.011}};row.metrics.xg_difference={delta:.033};}
+ const judged=context.attributeScreenReport(pointed);
+ assert(judged.includes('<th>探索估计积分变化</th>')&&judged.includes('<th>验证净 xG 变化</th>')&&!judged.includes('探索 xG 差变化'));
+ assert(judged.includes('<td>+0.011</td><td>+0.025</td><td>+0.033</td>'));
  console.log('Research recommendations and standalone export verified');
 })().catch(error=>{console.error(error);process.exitCode=1});

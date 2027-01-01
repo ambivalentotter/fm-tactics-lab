@@ -364,7 +364,7 @@ def supported(settings):
         return best_mode().supported(settings)
     if 'compare' in settings:
         return settings['compare'] == compare_mode().compare.VERSION
-    return settings.get('automatic') in (None, sampling_plan.VERSION)
+    return settings.get('automatic') in (None, *sampling_plan.READABLE)
 
 
 def add_screen_progress(table, progress):
@@ -491,10 +491,10 @@ def automatic_table(runs, settings, app=None):
 
 
 def add_goals(table, settings, runs, claims):
-    """Goal difference and points beside each retested option, from the matches its xG figure uses.
+    """Goal difference, points won and xG difference beside each retested option, from the matches its estimate uses.
 
-    They are shown for context; the test itself uses xG difference, which needs far fewer
-    matches for the same certainty. A running option uses every match so far, as its running
+    They are shown for context; the test itself uses estimated points (older experiments: xG
+    difference), which need far fewer matches than points won for the same certainty. A running option uses every match so far, as its running
     estimate does. A stopped one keeps the matches of its last check: the user's own tactic
     goes on being played for the other options, and those later matches are not its evidence.
     Goals conceded, draws and cards follow the same matches, for the limits set on the results page.
@@ -506,15 +506,16 @@ def add_goals(table, settings, runs, claims):
             cell, context = sampling_plan.parse_label(settings, run['variant'])
             side, score = settings['contexts'][context]['side'], run['result']['score']
             index = ((run['seed'] - settings['seed_start']) * inverse_step) % (1 << 32) - first
-            scores.setdefault(cell, {})[index] = score[side] - score[1 - side]
+            scores.setdefault(cell, {})[index] = score[side] - score[1 - side], values(run, side)[2]
             figures.setdefault(cell, {})[index] = match_figures(run, side)
 
     def average(cell, count):
         played = scores.get(cell, {})
-        goals = [played[index] for index in (played if count is None else range(count)) if index in played]
-        if not goals or count is None and len(goals) < sampling_plan.LIVE_MINIMUM:
+        found = [played[index] for index in (played if count is None else range(count)) if index in played]
+        if not found or count is None and len(found) < sampling_plan.LIVE_MINIMUM:
             return None
-        return sum(goals) / len(goals), sum(3 if x > 0 else int(x == 0) for x in goals) / len(goals)
+        goals, xg = zip(*found)
+        return [math.fsum(part) / len(found) for part in (goals, (3 if x > 0 else int(x == 0) for x in goals), xg)]
 
     def recorded(cell, count, place):
         """One figure's values by opponent and venue, from the matches that have it."""
@@ -531,7 +532,7 @@ def add_goals(table, settings, runs, claims):
         used = counts.get((index,)) or {}
         tested, base = average((index,), used.get((index,))), average((), used.get(()))
         if tested and base:
-            option['retest'].update(goals=tested[0] - base[0], points=tested[1] - base[1])
+            option['retest'].update({name: a - b for name, a, b in zip(('goals', 'points', 'xg'), tested, base)})
         option['retest']['figures'] = {
             name: compared(recorded((index,), used.get((index,)), place), recorded((), used.get(()), place))
             for place, name in enumerate(FIGURES)}
@@ -634,17 +635,19 @@ def luck_chance(changes):
     return t_test_p(average / math.sqrt(variance / n), n - 1)
 
 
-def adjust_luck(rows, stage):
+def adjust_luck(rows, stage, name='xg'):
     """Benjamini-Hochberg: allow for comparing many options at once."""
-    tested = sorted((row[stage] for row in rows if row[stage].get('xg_p') is not None),
-                    key=lambda sample: sample['xg_p'], reverse=True)
+    tested = sorted((row[stage] for row in rows if row[stage].get(f'{name}_p') is not None),
+                    key=lambda sample: sample[f'{name}_p'], reverse=True)
     lowest = 1.0
     for index, sample in enumerate(tested):
-        lowest = min(lowest, sample['xg_p'] * len(tested) / (len(tested) - index))
-        sample.update(xg_q=lowest, xg_tests=len(tested))
+        lowest = min(lowest, sample[f'{name}_p'] * len(tested) / (len(tested) - index))
+        sample.update({f'{name}_q': lowest, f'{name}_tests': len(tested)})
 
 
 def report(runs, settings):
+    """Every option of a manual lab. Estimated points decide where the experiment was made for them, else xG."""
+    estimated = settings.get('measure') == sampling_plan.MEASURE
     indexed = {(run['variant'], run['seed']): run for run in runs if run.get('verified')}
     rows = []
     for case in settings['cases']:
@@ -653,7 +656,7 @@ def report(runs, settings):
         for stage in ('exploration', 'validation'):
             pairs = []
             seed_changes = []
-            xg_changes = []
+            changes_measured = []
             figures = []
             by_matchup = {name: [] for name in matchups}
             for seed in settings[f'{stage}_seeds']:
@@ -663,16 +666,17 @@ def report(runs, settings):
                     changed = indexed.get((context['variant'], seed))
                     if base is not None and changed is not None:
                         side = context['side']
-                        block.append((values(base, side), values(changed, side)))
+                        block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
+                                      for run in (base, changed)])
                         counted.append((match_figures(base, side), match_figures(changed, side)))
                 # An incomplete opponent or venue block must not change its weight.
                 if len(block) == len(case['entries']):
                     pairs.extend(block)
                     figures.append(counted)
                     seed_changes.append(mean(b[0] - a[0] for a, b in block))
-                    xg_changes.append(math.fsum(b[2] - a[2] for a, b in block) / len(block))
+                    changes_measured.append(math.fsum(b[3] - a[3] for a, b in block) / len(block))
                     for name, changes in by_matchup.items():
-                        changes.append(mean(b[2] - a[2] for (a, b), entry in zip(block, case['entries'])
+                        changes.append(mean(b[3] - a[3] for (a, b), entry in zip(block, case['entries'])
                                             if entry['matchup'] == name))
             result = {'pairs': len(pairs), 'seeds': len(seed_changes)}
             if pairs:
@@ -684,7 +688,10 @@ def report(runs, settings):
                               xg_delta=mean(b[2] - a[2] for a, b in pairs),
                               win_error=(1.96 * stdev(seed_changes) / len(seed_changes)**.5
                                          if len(seed_changes) > 1 and any(seed_changes) else None),
-                              xg_p=luck_chance(xg_changes), figures=paired_figures(figures))
+                              figures=paired_figures(figures))
+                result['estimated_p' if estimated else 'xg_p'] = luck_chance(changes_measured)
+                if estimated:
+                    result['estimated_delta'] = math.fsum(changes_measured) / len(changes_measured)
             row[stage] = result
             if len(matchups) > 1 and len(seed_changes) > 1:
                 row['matchups'] = {name: dict(stage=stage, delta=mean(changes), seeds=len(changes),
@@ -692,15 +699,17 @@ def report(runs, settings):
                                    for name, changes in by_matchup.items()}
         rows.append(row)
     for stage in ('exploration', 'validation'):
-        adjust_luck(rows, stage)
+        adjust_luck(rows, stage, 'estimated' if estimated else 'xg')
     return rows
 
 
 def shortlist(rows):
+    """The two best options of each group: by estimated points, in older experiments by points won."""
     grouped = defaultdict(list)
     for index, row in enumerate(rows):
         sample = row['exploration']
         if sample['pairs']:
             grouped[(row['phase'], row['slot'], row['group'])].append(index)
-    ranking = lambda i: (rows[i]['exploration']['points_delta'], rows[i]['exploration']['xg_delta'])
+    ranking = lambda i: [rows[i]['exploration'][name] for name in (
+        ('estimated_delta',) if 'estimated_delta' in rows[i]['exploration'] else ('points_delta', 'xg_delta'))]
     return {index for group in grouped.values() for index in sorted(group, key=ranking, reverse=True)[:2]}

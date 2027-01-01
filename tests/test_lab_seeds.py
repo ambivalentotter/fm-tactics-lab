@@ -22,7 +22,7 @@ def other_tactic():
 
 def prepared(plan, **changes):
     data = dict(scenario=SCENARIO, kind='role', side=0, home_away=True, opponents='current', phases=[0], slots=[9],
-                groups=[], plan=plan, target=.3, confidence=.9, direction='improve', interactions='flag',
+                groups=[], plan=plan, target=.16, confidence=.9, direction='improve', interactions='flag',
                 exploration_count=8, validation_count=32, validate_all=False, seed_mode='fixed', first_seed=42)
     data.update(changes)
     _, details, _, mode, seeds, _ = app.prepare_tactical_screen(data, copy.deepcopy(data['scenario']))
@@ -56,7 +56,7 @@ class LabSeedTests(unittest.TestCase):
             theirs, _, _ = prepared('automatic', **changes)
             self.assertNotEqual(theirs['seed_start'], details['seed_start'], changes)
             self.assertFalse(mine & first_seeds(theirs), changes)
-        target, _, _ = prepared('automatic', target=.4)
+        target, _, _ = prepared('automatic', target=.22)
         self.assertNotEqual(target['seed_start'], details['seed_start'])
 
     def test_a_manual_experiment_has_seeds_of_its_own(self):

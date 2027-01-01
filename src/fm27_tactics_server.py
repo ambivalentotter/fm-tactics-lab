@@ -1139,7 +1139,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if len(slots)!=len(set(slots)):raise ValueError('首发位置重复')
     discovery_count=integer(data.get('exploration_count',16),4,100,'探索场数')
     if not 2<=len(seeds)-discovery_count<=200:raise ValueError('验证批次需要2–200个独立种子')
-    candidate_threshold=float(data.get('candidate_threshold',.02));strong_threshold=float(data.get('strong_threshold',.05))
+    candidate_threshold=float(data.get('candidate_threshold',.01));strong_threshold=float(data.get('strong_threshold',.03))
     if not math.isfinite(candidate_threshold)or not 0<=candidate_threshold<=1:raise ValueError('候选收益线须为0–1之间的数值')
     if not math.isfinite(strong_threshold)or not candidate_threshold<=strong_threshold<=1:raise ValueError('强候选收益线须不低于候选收益线且不超过1')
     candidate_limit=integer(data.get('candidate_limit',5),1,15,'候选属性数')
@@ -1175,7 +1175,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if not cases:raise ValueError('所选位置的测试属性均已达到20，请降低分析范围或选择其他球员')
     included_slots={case['slot'] for case in cases}
     slots=[slot for slot in slots if slot in included_slots]
-    details={'schema':2,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
+    details={'schema':2,'measure':sampling_plan.MEASURE,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
         'exploration_seeds':seeds[:discovery_count],'validation_seeds':seeds[discovery_count:],
         'attribute_scope':'broad'if broad else'roles',**lab_details(data,opponents),'home_away':home_away,
         'opponent_weighting':'equal','attribute_count':len({(case['slot'],case['attribute'])for case in cases}),
@@ -1323,7 +1323,7 @@ def tactical_screen_plan(data, scenario):
     validation = (finalists + 1) * contexts * confirmation
     if exploration + validation > MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
-    details = dict(kind=kind, side=side, home_away=home_away, validate_all=validate_all,
+    details = dict(kind=kind, side=side, home_away=home_away, measure=sampling_plan.MEASURE, validate_all=validate_all,
                    discovery_count=discovery, validation_count=confirmation, left_out=left_out)
     estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
                     contexts=contexts, left_out=left_out, place_roles=guesses)
@@ -1396,7 +1396,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     """Size a pooled screen and an early-stopping retest for the chosen target."""
     target = data.get('target')
     if type(target) not in (int, float) or target not in sampling_plan.TARGETS:
-        raise ValueError('目标净 xG 差异无效')
+        raise ValueError('目标估计积分差无效')
     confidence = data.get('confidence', sampling_plan.CONFIDENCE)
     if type(confidence) is not float or confidence not in sampling_plan.CONFIDENCES:
         raise ValueError('可信度无效')
@@ -1404,7 +1404,7 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     if direction not in ('improve', 'all') or interactions not in ('flag', 'size'):
         raise ValueError('抽样方案选项无效')
     options, forbidden = tactical_analysis.automatic_options(sys.modules[__name__], scenario, side, changes)
-    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, target=target,
+    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, measure=sampling_plan.MEASURE, target=target,
                    confidence=confidence, direction=direction, interactions=interactions, sd=sampling_plan.SD, options=options,
                    forbidden=forbidden, contexts=[None] * contexts)
     plan = sampling_plan.make_plan(details)
