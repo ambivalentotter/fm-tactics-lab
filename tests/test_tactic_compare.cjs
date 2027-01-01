@@ -8,7 +8,7 @@ const rows=['One','Two','Three'].map(name=>({name,tactic:tactic(name)}));
 const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
  labMatchupNames:{even:'实力相当',underdog:'弱队'},labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:key=>fields[key]??null,$$:()=>[],view:'other',
  localStorage:{getItem:()=>null},history:[],openTacticList(){},poolDefaults:()=>({profile:'p'}),runQualities:()=>c.qualities,qualities:['even','underdog'],saveMode:'free',tacticListDialog:null,clone:value=>structuredClone(value),
- state:{rules:'lab',teams:[{name:'A',players:[1],native_source_plan:'signed',tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
+ state:{rules:'lab',teams:[{name:'A',players:[1],tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
 c.tacticsTaking=box=>c.ticked[box];
 Object.assign(c,{playsList:()=>true,runPlan:()=>({tests:c.ticked.test,opponents:c.ticked.opponent,compares:false}),drawRunBoard(){}});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
@@ -22,9 +22,9 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 const run=async()=>{const [url,body]=await c.tacticRun({scenario:c.clone(c.state),count:100,workers:4,seed_mode:'fixed',first_seed:42,matchups:['even','underdog'],home_away:true});return [url,plain(body)];};
 c.ticked={test:[],opponent:[]};
 let [url,sent]=await run();assert.deepEqual([url,sent.scenario.teams[0].tactic_name,sent.reference,sent.count],['/api/run','board',undefined,100]);
-// One ticked tactic is worn by the home team; its players stay. An unsigned tactic does not keep the board's signature.
+// One ticked tactic is worn by the home team; its players stay.
 c.ticked.test=rows.slice(0,1);[url,sent]=await run();
-assert.deepEqual([url,sent.scenario.teams[0].tactic_name,sent.scenario.teams[0].players,sent.scenario.teams[0].native_source_plan,sent.reference],['/api/run','One',[1],undefined,undefined]);
+assert.deepEqual([url,sent.scenario.teams[0].tactic_name,sent.scenario.teams[0].players,sent.reference],['/api/run','One',[1],undefined]);
 assert.equal(c.state.teams[0].tactic_name,'board');
 // Two: both play the same seeds; the one higher in the list comes first.
 c.ticked.test=rows.slice(0,2);[url,sent]=await run();

@@ -27,7 +27,7 @@ function tacticShape(cells){
  return counts.filter(Boolean).join('-');
 }
 const tacticOfTeam=team=>structuredClone({tactic_name:team.tactic_name||'',mentality:team.mentality,instructions:team.instructions,
- native_extra_team_bits:team.native_extra_team_bits,phases:team.phases,...(team.native_source_plan?{native_source_plan:team.native_source_plan}:{})});
+ native_extra_team_bits:team.native_extra_team_bits,phases:team.phases});
 // The tactic a team on the board has now.
 const boardTactic=side=>({name:state.teams[side].tactic_name||FM27I18n.label(state.teams[side].name),tactic:tacticOfTeam(state.teams[side])});
 const tacticName=text=>[...String(text)].filter(c=>c>=' ').join('').trim().slice(0,80)||FM27I18n.translate('未命名战术');

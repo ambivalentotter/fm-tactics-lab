@@ -218,6 +218,12 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   for(const text of ['Ann','Bea','Attacking Midfielder','Central Midfielder','互换位置'])assert.ok(rows[0].includes(text),text);
   assert.match(html,/<td>2<\/td><\/tr><\/tbody><\/table><\/div><\/details>/);
  }
+ // Experiments up to version 17 also saved the search's estimate: they read the same with it and without.
+ {
+  const step={round:1,matches:2000,options:[0]},old={gain:.3,low:-.04,high:.6},found={options:[0,1]};
+  for(const rest of [{stage:'search',round:3,proof:null},{stage:'done',round:6,proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}}])
+   assert.equal(show('complete',{rounds:6,...rest,best:{...found,...old},history:[{...step,...old}]}).html,show('complete',{rounds:6,...rest,best:found,history:[step]}).html);
+ }
  // The other labs keep their own report.
  assert.equal(context.jobProgress({completed:1200,total:5000,projected:5000,status:'running',tactical_screen:settings}),'1,200 / 5,000');
  // An open total is "at most" while the experiment is not complete, in every place that shows it.
