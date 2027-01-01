@@ -321,7 +321,7 @@ def _finished_round(settings, matches, sizes, number, valid):
     if not valid(tuple(state.best['options'])):
         raise RuntimeError('the search proposed a tactic that is not allowed')
     following = _rows(lambda: state.rows(number + 1, sizes[number]), valid) if number < len(sizes) else []
-    return dict(best=state.best, support=state.support(), noise=state.noise, rows=following,
+    return dict(best=state.best, noise=state.noise, rows=following,
                 rating=state.rating() if settings.get('rating') else None)
 
 
@@ -428,9 +428,9 @@ def evaluate(settings, search, proof, valid=None):
     last = progress['last']
     table = dict(stage='search', needs=progress['needs'], round=progress['round'], rounds=len(layout['rounds']),
                  matches=len(search), total=sum(layout['rounds']) + plan['proof'] + 2 * len(settings['contexts']) * again, best=None, history=copy.deepcopy(progress['history']),
-                 settings=[], noise=None, proof=None, again=None, rating=None)
+                 noise=None, proof=None, again=None, rating=None)
     if last:
-        table.update(best=copy.deepcopy(last['best']), settings=copy.deepcopy(last['support']), noise=last['noise'],
+        table.update(best=copy.deepcopy(last['best']), noise=last['noise'],
                      rating=copy.deepcopy(last['rating']))
     options = tuple(last['best']['options']) if last and not progress['needs'] else None
     # The proof belongs to one tactic. If the search records no longer lead to it, they were changed.

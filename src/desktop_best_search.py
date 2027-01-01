@@ -14,7 +14,6 @@ different search can change how good the tactic is but never whether the claim h
                                 predicted gain over the user's own and a 95% range;
                                 'changes' holds the same options grouped as the user should read them, [[option], [option, option], ...]:
                                 two players who swap places are one change of two options
-      support()                 [{'factor', 'option', 'support'}], one per setting
       noise                     spread of xG difference between like matches
   describe(settings, matches)   figures for the depth display
 
@@ -66,7 +65,6 @@ CAUTION = .5            # standard errors a recommendation must be worth; the pr
 PAIRS_TRIED = 12
 ROLES_TRIED = 6         # role choices tried for a pair in round 1
 OUT_TRIED = 8           # changes given up in turn to make room for a better one
-DRAWS = 100             # tactics drawn to say how sure each setting is; fewer in a large space
 SINGLES = 150           # options that get a part of their own beside the shared effects: those a first fit finds most promising
 MANY = 400              # with more options, fewer tactics are drawn, to save time
 RARE = .03              # share of options whose own part is large (BIG) instead of usual; the matches tell which (0 = off)
@@ -420,7 +418,8 @@ def _assemble(space, wishes, valid):
     for _ in range(2):
         before = row
         for wanted in wishes:
-            held = next((o for o in wanted if o in row), None)
+            place = space.factor[wanted[0]]
+            held = next((o for o in row if space.factor[o] == place), None)
             rest = tuple(o for o in row if o != held)
             for option in wanted:
                 if option == held:
@@ -611,21 +610,6 @@ class learn:
         distinct = DISTINCT if len(self.space.options) <= MANY else DISTINCT // 4
         rows = [self._pick(self._draw(rng)) for _ in range(min(size, distinct))]
         return _with_contexts(rng, rows, self.settings)
-
-    def support(self):
-        """How often each choice of the best tactic wins its setting among plausible effects."""
-        rng = random.Random(f'{self.settings["design_key"]}/support/{self.number}')
-        best = set(self.best['options'])
-        groups = self.space.groups
-        choices = [next((o for o in group if o in best), None) for group in groups]
-        counts = [0] * len(choices)
-        draws = DRAWS if len(self.space.options) <= MANY else DRAWS // 4
-        for _ in range(draws):
-            drawn = {self.space.factor[o]: o for o in self._pick(self._draw(rng))}
-            for place, choice in enumerate(choices):
-                counts[place] += drawn.get(place) == choice
-        return [dict(factor=self.settings['options'][group[0]]['factor'], option=choice, support=count / draws)
-                for group, choice, count in zip(groups, choices, counts)]
 
     def _draw(self, rng):
         lower, mean, sizes, variance = self.parts[rng.choices(range(len(self.parts)), self.weights)[0]]

@@ -161,7 +161,6 @@ class Flow(unittest.TestCase):
         table = best.evaluate(self.s, *data)
         table['best']['options'].clear()
         table['history'][0]['options'].clear()
-        table['settings'][0].clear()
         best.report(self.s, self.tables[-1])['matches'].clear()
         self.assertEqual(best.evaluate(self.s, *data), self.tables[-1])
 

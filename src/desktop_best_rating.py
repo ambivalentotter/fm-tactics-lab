@@ -99,9 +99,6 @@ class learn:
     def rows(self, number, size):
         return _set_ups(self.settings, self.left)
 
-    def support(self):
-        return []
-
     def rating(self):
         """Every tactic rated, best average first; ``option`` None is the user's own, ``out`` the round that dropped it."""
         rows = [dict(option=options[0] if options else None, average=self.mean[options], matches=self.played[options],
