@@ -44,12 +44,21 @@ async function environment(system,browser){
  assert.equal(translate('主队球员 01'),'Home player 01');
  assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
+ assert.equal(en.context.window.FM27I18n.label('Lions · 客场复测 · 10场'),'Lions · Away retest · 10 matches');assert.equal(en.context.window.FM27I18n.label('客场复测'),'客场复测');
+ // Where an opponent's tactic comes from is a sentence of the app, also when the save's data hold it as a field.
+ {
+  const origin='教练偏好预设 · Coach · 边路进攻 · 主偏好 4-2-2-2 / 次偏好 4-2-2-2 · 按同风格最接近阵型匹配；非当天实战还原。',line=text(origin);
+  en.context.saveOpponents={opponents:[{name:'张 三俱乐部',source:origin}]};en.mutate(line);assert.doesNotMatch(line.data,/[\u3400-\u9fff]/);
+  const club=text('张 三俱乐部');en.mutate(club);assert.equal(club.data,'张 三俱乐部');
+  delete en.context.saveOpponents;
+ }
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');
  assert.equal(translate('为每个对手生成主场和客场两套战术。首次运行较慢。'),
   'Creates a home and an away tactic for each opponent. The first run is slower.');
  assert.equal(translate('比赛样本缺少球员资料'),"The match sample is missing the player's data");
+ for(const [text,english] of [['已导入 4 套真实AI战术','Imported 4 real AI tactics'],['已导入 1 套战术','Imported 1 tactic'],['相同的战术只列一次，少列 1 套','Equal tactics are listed once: 1 fewer in the list'],['1 套未能导入','1 could not be imported']])assert.equal(translate(text),english);
  // A saved experiment's failure text reads the same as a new one's.
  for(const end of ['','，未自动重跑整场比赛'])assert.equal(translate('3项原生比赛或数据校验失败；现场与原种子保留'+end),'3 matches failed simulation or data checks. Their files and seeds were kept');
  // One of anything is singular, in a whole message and in text put together from words; 11, 21, 0.1 and a range are not one.

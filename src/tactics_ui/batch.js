@@ -2,7 +2,7 @@
 const formatDuration=s=>s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒`;
 const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':j.preparing?'正在准备同联赛对手':'正在比赛';
 // What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
-const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
+const jobNotice=j=>(j.error?`<div class="results-error">${esc(j.error)}</div>`:'')+(j.metrics?.B||j.tactical_report||j.status==='complete'||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
 const batchResultsView=resultsView,batchBind=bind;
 resultsView=function(){
  const html=batchResultsView(),j=selectedJob;if(!j?.batch_schema)return html;

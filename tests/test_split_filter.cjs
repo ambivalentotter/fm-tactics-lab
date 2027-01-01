@@ -150,7 +150,10 @@ assert.deepEqual([metrics.A.n,metrics.B.n,metrics.A.pass_completion,metrics.A.sh
 const gaps={...pair('rated'),points_gap:[.1,.02,.18],points_gaps:{'':[.1,.02,.18],'quality=even':[.15,-.1,.4],'quality=favourite':null}};
 c.selectedJob=gaps;c.render();assert.doesNotMatch(c.$('.ab-filter').text,/估计积分/);assert.match(c.$('.ab-verdict').text,/每场约 \+0\.10/);
 filter('quality','even');assert.match(c.$('.ab-filter').text,/所选比赛的估计积分，B − A： 每场约 \+0\.15（95% 区间 -0\.10 ～ \+0\.40）/);assert.match(c.$('.ab-verdict').text,/每场约 \+0\.10/);
-filter('quality','favourite');assert.doesNotMatch(c.$('.ab-filter').text,/估计积分/);
+assert.match(c.$('.ab-filter').text,/结论按全部比赛得出，不随筛选改变。$/);
+// Too few matches for an estimate: the reason stands in its place, and the verdict names what it rests on.
+filter('quality','favourite');assert.doesNotMatch(c.$('.ab-filter').text,/所选比赛的估计积分/);assert.match(c.$('.ab-filter').text,/结论按全部比赛得出，不随筛选改变。 按此筛选每套不足 100 场：没有估计积分。$/);assert.match(c.$('.ab-verdict').text,/每场约 \+0\.10/);
+filter('quality','');assert.doesNotMatch(c.$('.ab-filter').text,/结论按全部比赛/);
 // Another experiment starts with everything, and one without a choice has no filter.
 c.selectedJob=pair('later');c.render();assert.equal(summary()[0][1],'48');
 const lone=pair('lone',row=>row.quality==='even'&&row.venue==='H',['even']);lone.schedule=Object.fromEntries(Object.entries(lone.schedule).filter(([,game])=>game.venue==='H'));
