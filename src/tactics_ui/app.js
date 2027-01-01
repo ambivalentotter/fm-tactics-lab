@@ -336,7 +336,7 @@ $('#pause').onclick=async()=>{
  try{if((await api('/api/pause',{id:activeJob})).accepted)await poll();else endingRun(()=>{pausing=null;});}catch(e){endingRun(()=>{pausing=null;});toast(e.message)}
 };
 $('#export').onclick=async()=>{try{download('fm27-tactics.json',(await api('/api/phase-plan',state)).scenario)}catch(e){toast(e.message)}};$('#import').onclick=()=>$('#import-file').click();$('#import-file').onchange=async e=>{
- const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在战术板的主队或客队一行导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');state=(await api('/api/validate',JSON.parse(await file.text()))).scenario;save();render();toast('已打开完整方案，包含主客队配置');
+ const button=$('#import');try{const file=e.target.files[0];if(!file)return;clearActionError();button.disabled=true;if(/\.fmf$/i.test(file.name))throw Error('比赛战术请在战术板的主队或客队一行导入，定位球请到定位球页导入');if(file.size>1500000)throw Error('方案文件过大');state=(await api('/api/validate',JSON.parse(await file.text()))).scenario;save();render();toast('已打开完整方案');
  }catch(err){showActionError('完整方案打开失败',err.message)}finally{e.target.value='';button.disabled=false;button.textContent='打开完整方案 JSON';}
 };
 $('#reset-no').onclick=()=>$('#confirm-reset').close();$('#reset-yes').onclick=()=>{state=clone(defaults);side=phase=slot=player=0;save();$('#confirm-reset').close();render();toast('已恢复原生样本输入')};
