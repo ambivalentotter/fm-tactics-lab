@@ -36,6 +36,11 @@ class AppVersionTests(unittest.TestCase):
         sent = {key.value: ast.unparse(value) for key, value in zip(status.keys, status.values)}
         self.assertEqual((sent['application_version'], sent.get('fork_version')), ('APP_VERSION', 'FORK_VERSION'))
 
+    def test_the_window_names_both_as_well(self):
+        shell = (SOURCE.parent/'tauri/src/main.rs').read_text('utf8')
+        for part in ('include_str!("../../src/app_version.py")', 'value("APP_VERSION")', 'value("FORK_VERSION")', 'window_title(launch.title())'):
+            self.assertTrue(part in shell, part)
+
 
 if __name__ == '__main__':
     unittest.main()

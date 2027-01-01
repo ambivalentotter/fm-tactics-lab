@@ -2328,7 +2328,8 @@ class TacticsApi:
             with LOCK:
                 packing = PACKING.busy()
                 other = bool(SAVE_LIBRARY.active or SAVE_LIBRARY.real_active or POOL.clashing())
-                return self.send({'idle':not(packing or other),'packing':packing and not other})
+                asked = bool((PACKING.status() or {}).get('active'))
+                return self.send({'idle':not(packing or other),'packing':packing and not other,'stoppable':packing and asked and not other})
         if path=='/api/desktop-presence':return self.send(DESKTOP_PRESENCE.status())
         if path=='/api/queue':return self.send(POOL.status())
         if path=='/api/data-directory':
