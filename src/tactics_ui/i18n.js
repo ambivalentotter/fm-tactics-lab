@@ -81,7 +81,7 @@ window.FM27I18n = (() => {
   const retest=/^(.+) · (主场|客场)复测 · (\d+)场$/s.exec(value.trim());
   if(retest)return `${label(retest[1])} · ${retest[2]==='主场'?'Home':'Away'} retest · ${retest[3]} ${retest[3]==='1'?'match':'matches'}`;
   const [,base,number]=/^(.*?)((?: #| )\d+)?$/s.exec(value.trim());
-  if(!number&&base!=='主队'&&base!=='客队') return value;
+  if(!number&&!['主队','客队','未入比赛名单'].includes(base)) return value;
   const text=known(base);
   return text===undefined?value:text.trim()+(number||'');
  }
@@ -175,6 +175,8 @@ window.FM27I18n = (() => {
   .then(()=>new Promise(resolve=>document.readyState==='loading'?document.addEventListener('DOMContentLoaded',resolve,{once:true}):resolve()))
   .then(()=>{
    document.documentElement.lang=language;
+   // Until the language is known the title is the same in both; the version may stand behind it already.
+   if(document.title)document.title=document.title.replace(/^FM27/,language==='en'?'FM27 Tactics Lab':'FM27 战术实验室');
    if(language==='en'){
     // Slots take their English names by id: a phrase cannot tell a slot from a role of the same name.
     if(typeof desktopPositionNames!=='undefined')Object.assign(desktopPositionNames,window.FM27EnglishPositions);
