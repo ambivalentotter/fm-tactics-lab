@@ -281,12 +281,19 @@ def _sure(rounds, look):
     return SURE * (FIRST / rounds if look <= rounds else (1 - FIRST) / 2 ** (look - rounds))
 
 
-def _behind(judged, tactics, sure):
+def _earlier(settings):
+    """Whether this is a plan of version 17 that drops tactics. It is played to its end by the rules it began with:
+    net xG, and the same limit for every tactic. They name the same tactics for the finished rounds as version 17 did."""
+    return settings['drop'] and 'looks' not in settings['plan']
+
+
+def _behind(judged, tactics, sure, limit=None):
     """(leader, tactics clearly behind it, {tactic: one-sided chance its difference to the leader was tested with}).
 
     The clearest difference comes first. It is held to what the largest difference among so many equal tactics
     exceeds with the chance ``sure``; once it passes, the next is held to the same with one tactic less, and the
     first that fails ends it. So no tactic is called behind one that is no better more often than that.
+    With ``limit`` every tactic is held to that alone.
     """
     values, spread, _ = judged
     leader, behind, chances = max(tactics, key=values.get), set(), {}
@@ -296,6 +303,8 @@ def _behind(judged, tactics, sure):
             variance, freedom = spread(leader, tactic)
             ahead = values[leader] - values[tactic]
             found.append((points.t_test_p(ahead / math.sqrt(variance), freedom) / 2 if variance else 1., tactic))
+    if limit is not None:
+        return leader, {tactic for chance, tactic in found if chance < limit}, {tactic: limit for _, tactic in found}
     passed = True
     for place, (chance, tactic) in enumerate(sorted(found)):
         if passed:
@@ -306,6 +315,11 @@ def _behind(judged, tactics, sure):
             behind.add(tactic)
         chances[tactic] = limit
     return leader, behind, chances
+
+
+def _alone(settings, sure):
+    """The limit every tactic is held to by the rules of version 17; None for the later ones."""
+    return min(sure / (len(settings['tactics']) - 1), .025) if _earlier(settings) else None
 
 
 def _strictest(sure, tactics):
@@ -364,15 +378,15 @@ def _rounds(settings, found):
         return [out[tactic][1] if tactic in out else left for tactic in range(count)]
 
     if settings['drop']:
-        # Plans of older versions do not name their looks.
-        looks = plan.get('looks', [plan['each'] // 4, plan['each'] // 2])
+        looks = [plan['each'] // 4, plan['each'] // 2] if _earlier(settings) else plan['looks']
         for number, look in enumerate(looks, 1):
             each = needed(look)
             if not full(each):
                 waiting = True
                 break
             cells, still = Cells(settings, found, layout(settings).targets(each)), [tactic for tactic in range(count) if tactic not in out]
-            _, behind, chances = _behind(cells.judged(still, range(len(settings['contexts']))), still, _sure(plan['rounds'], number))
+            sure, judged = _sure(plan['rounds'], number), cells.judged(still, range(len(settings['contexts'])), not _earlier(settings))
+            _, behind, chances = _behind(judged, still, sure, _alone(settings, sure))
             out.update({tactic: (number, each[tactic]) for tactic in behind})
             limits.update({tactic: chances[tactic] for tactic in behind})
             if len(out) == count - 1:
@@ -416,8 +430,8 @@ def evaluate(settings, runs):
         # A tactic that left early was behind then, and stays so unless it was given more matches.
         again = {tactic for part in settings.get('more', []) for tactic in part['tactics']}
         left = {tactic for tactic in tactics if state['dropped'][tactic] and tactic not in again}
-        sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere)
-        leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure)
+        sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere, not _earlier(settings))
+        leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure, _alone(settings, sure))
         # The ranges of the differences to the leader use the limits of the verdict, so the two agree. A tactic
         # that left early is not tested again; its range keeps the limit it was tested with.
         _estimates(table, judged, leader)
@@ -473,7 +487,7 @@ def groups(settings):
 
 def add(settings, table, tactics, matches):
     """More matches for some tactics of a finished comparison. Returns how many will be played."""
-    if table['stage'] != 'done' or settings['drop'] and 'looks' not in settings['plan']:    # older versions dropped by other rules
+    if table['stage'] != 'done' or _earlier(settings):
         raise ValueError('此实验不能追加比赛')
     if (not isinstance(tactics, list) or not tactics or len(set(tactics)) != len(tactics)
             or any(type(tactic) is not int or not 0 <= tactic < len(settings['tactics']) for tactic in tactics)
