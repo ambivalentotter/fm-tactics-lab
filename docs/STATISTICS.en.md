@@ -140,7 +140,7 @@ Six settings with two options each, two contexts, a target of 0.11 estimated poi
 | 95% | 15,198 | 84,785 |
 | 99% | 23,280 | 152,935 |
 
-"One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping.
+"One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping. The expected total assumes that one option has an effect of the target size. If none has, it is usually similar or lower with improvements only; a single option tested both ways then takes about a third more.
 
 Other sizes at 95% confidence, improvements only:
 
