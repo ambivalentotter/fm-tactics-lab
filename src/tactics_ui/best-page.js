@@ -6,10 +6,13 @@ const bestView={shown:null,mode:'players',picked:new Set(),side:0,career:{id:'',
 let bestTogether=new Set(); // the tactics last shown together; one that joins them takes over their choice
 const bestNear=20; // positions this far apart on the pitch are next to each other
 
-// Free places next to a player's own.
+// A player of one of these midfield lines can also be put wide in it.
+const bestWide=[[['DML','DMC','DMR'],['WBL','WBR']],[['MCL','MC','MCR'],['ML','MR']]];
+
+// Free places next to a player's own, and the wide ones of his line.
 function nearbyPlaces(row,phase,slot){
- const cells=row.tactic.phases[phase],held=new Set(cells.map(cell=>cell.position)),at=id=>catalog.positions.find(place=>place.id===id),own=at(cells[slot].position);
- return catalog.positions.filter(place=>place.id!=='GK'&&!held.has(place.id)&&Math.hypot(place.x-own.x,place.y-own.y)<=bestNear).map(place=>place.id);
+ const cells=row.tactic.phases[phase],held=new Set(cells.map(cell=>cell.position)),at=id=>catalog.positions.find(place=>place.id===id),own=at(cells[slot].position),wide=bestWide.find(([line])=>line.includes(own.id))?.[1]??[];
+ return catalog.positions.filter(place=>place.id!=='GK'&&!held.has(place.id)&&(wide.includes(place.id)||Math.hypot(place.x-own.x,place.y-own.y)<=bestNear)).map(place=>place.id);
 }
 // The players of another tactic who stand where the given ones stand in the shown tactic.
 function sameSlots(shown,row,phase,slots){
