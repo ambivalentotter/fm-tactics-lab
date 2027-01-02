@@ -164,6 +164,13 @@ assert.match(c.qualityReport(one),/场均实得积分/);
 // A mix adds a table by opponent, also for one tactic.
 const mixed={...job,mode:'single',runs:runs.filter(r=>r.variant[0]==='B')};
 assert.match(c.qualityReport(mixed),/各对手战术的结果.*对手战术[^]*Press[^]*Block/);
+// Estimated points stand first in the table by team quality, with their own range and colour, where the server has them.
+{
+ const estimated=c.abReport({...three,points_gap:[.12,.03,.21],points_gaps:{'':[.12,.03,.21],'quality=underdog':[-.2,-.3,-.1],'quality=even':[.05,-.04,.14],'quality=favourite':null}});
+ const cells=[...estimated.matchAll(/<td class="ab-first ab-estimate ab-delta ([a-z]*)">(.*?)<\/td>/g)].map(found=>found.slice(1).join('|').replace(/<[^>]*>/g,' ').trim());
+ assert.deepEqual(cells,['down|-0.20 -0.30 ～ -0.10','|+0.05 -0.04 ～ +0.14','|—','up|+0.12 +0.03 ～ +0.21']);
+ assert.match(estimated,/colspan="5"/);assert.doesNotMatch(report,/ab-estimate|colspan="5"[^>]*>B − A/);
+}
 assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/labMatchup|劣势/);
 // Unfolding: team quality by opponent, on two venues, against a direct calculation on the same matches.
 {

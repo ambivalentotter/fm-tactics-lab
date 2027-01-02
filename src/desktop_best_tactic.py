@@ -486,7 +486,7 @@ def proof_look(settings, options, proof, look, again=False):
         key = row.get('opponent') if row.get('base') is None else row['base'], row.get('matchup')
         against.setdefault(key, set()).add(context)
     for members in against.values():
-        found = points.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
+        found = measure.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
         for context in members:
             blocks[context]['estimate'] = found
     verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'

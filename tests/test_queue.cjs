@@ -94,6 +94,11 @@ test('the experiment on the results page is the one followed, also while it wait
  p.server.end('b');p.server.set(playing('a'),playing('c',{completed:4}));await p.run('poll()');
  assert.equal(p.run('selectedJob.completed'),4);
 });
+test('while a series passes from one search to the next, the page does not turn to another experiment',async()=>{
+ const p=page();p.server.set(playing('other'),playing('search'));
+ p.run("selectedJob=null;activeJob='search'");await p.run('readQueue()');await settle(); // as best-series.js leaves it
+ assert.equal(p.run('activeJob'),'search');await p.run('poll()');assert.equal(p.run('selectedJob.id'),'search');
+});
 test('the bar shows the one that plays; with several it sums them up and leaves Pause and Cancel to the list',async()=>{
  const p=page();p.server.set(playing('a',{completed:10,matches_per_minute:60,eta_seconds:90}),waiting('w'));
  await p.run('readQueue()');await settle();

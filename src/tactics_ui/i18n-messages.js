@@ -2016,6 +2016,7 @@ window.FM27EnglishMessages = {
  "比赛结束后可以查看。": "Available when the matches are finished.",
  "正在分析比赛…": "Analysing matches…",
  "对手球员进球与助攻": "Goals and assists by opponents",
+ "比赛心态（全队共用）": "Mentality (shared by the whole team)",
  "在队列中等待": "Waiting in the queue",
  "该实验不在等待中": "This experiment is not waiting",
  "该实验正在运行或已在队列中": "This experiment is running or already in the queue",
