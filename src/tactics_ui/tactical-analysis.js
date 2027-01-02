@@ -489,7 +489,7 @@ const automaticHelp={
  'retest.delta':'全新比赛中，只改这一项与原战术相比的净 xG 变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。',
  'retest.adjusted':'仍会把该选项判为真实信号的最小误报占比。越低，证据越强。'};
 const checkLuckHelp='若该选项毫无作用，到最近一次检查为止，偶然出现这么强证据的概率。';
-const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。'};
+const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关。初筛偏向被估计高估的选项，新的比赛也不能消除这种偏差：在模拟中，毫无作用的选项复测后，约 94% 的区间包含 0。结论见“结论”一列。'};
 const automaticColumns=settings=>{const change=labEstimated(settings)?'估计积分变化':'净 xG 变化';return [['verdict','结论'],['screen.delta',change],['screen.p','偶然概率（未校正）'],['retest.delta',change],['retest.adjusted','允许的误报占比']];};
 // Matches done against the total. An unfinished automatic experiment's total is the best
 // current guess, which moves as options stop.

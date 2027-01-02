@@ -27,4 +27,14 @@ assert.match(html,/\+0\.07 ～ \+0\.53/);assert.equal(html.match(/class="ab-sub/
 assert.doesNotMatch(html,/NaN|undefined|null/);
 const csv=c.tacticTableCsv(model).split('\r\n');
 assert.equal(csv.length,4);assert.match(csv[0],/"战术".*"估计积分，与对照之差","差值下限","差值上限","共同情境"/);assert.match(csv[2],/^"Block","","30",.*"0.3",.*"2"$/);
+// The reference leads when the largest difference comes first and closes the table the other way round; a row without matches stays last.
+const against=(id,name,value,variance,reference=false)=>({...row(id,name,value==null&&!reference?null:.5,10),difference:value==null?null:{value,variance,freedom:9},reference});
+const compared={key:'two',counts:[['matches','场数']],compared:'净 xG，与对照之差',shared:false,open:new Set(),
+ rows:[against('a','Anchor',-.2,.0001),against('b','Base',null,null,true),against('c','Chase',-.1,.04),against('d','Drift',.3,.01),against('e','Empty',null)]};
+const list=()=>[...c.tacticTableHtml(compared).matchAll(/class="tactic-name"[^>]*>(\w+)/g)].map(x=>x[1]).join();
+for(const [key,direction,want] of [['delta',-1,'Base,Drift,Chase,Anchor,Empty'],['delta',1,'Anchor,Chase,Drift,Base,Empty'],
+ ['delta-range',-1,'Base,Drift,Anchor,Chase,Empty'],['delta-range',1,'Chase,Anchor,Drift,Base,Empty']]){
+ compared.sort={key,direction};assert.equal(list(),want,key+direction);
+}
+assert.match(c.tacticTableHtml(compared),/aria-sort="ascending"><button type="button" class="sort-header" data-table-sort="delta-range"/);
 console.log('Tactic table verified');

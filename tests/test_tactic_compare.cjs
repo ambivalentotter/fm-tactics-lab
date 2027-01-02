@@ -85,9 +85,16 @@ const limits=job();limits.tactical_report.critical=[3,null,3];
 assert.equal(c.compareDifference(limits.tactical_report,0,1).critical,3);assert.ok(!c.compareDifference(limits.tactical_report,0,2).critical);
 // The heading of that range says why it is wider, and only there.
 {
- const note=/<th title="同时比较多套战术，所以比单独比较两套时的区间更宽。">差值 95% 区间/;limits.id='limits';
+ const note=/<th title="同时比较多套战术，所以比单独比较两套时的区间更宽。" aria-sort="none"><button[^>]*data-table-sort="delta-range">差值 95% 区间/;limits.id='limits';
  assert.match(c.tacticalReport(limits),note);assert.doesNotMatch(c.tacticalReport(done),note);
  c.compareView(limits).reference='0';assert.doesNotMatch(c.tacticalReport(limits),note);
+}
+// Sorted by the difference, the chosen reference leads or closes the ranking, wherever it stands itself.
+{
+ const sorted=job(),view=c.compareView(Object.assign(sorted,{id:'sorted'}));view.reference='2';
+ for(const key of ['delta','delta-range'])for(const [direction,want] of [[-1,'Block,Press,Wing'],[1,'Wing,Press,Block']]){
+  view.sort={key,direction};assert.equal(order(c.tacticalReport(sorted)),want,key+direction);
+ }
 }
 // Estimated points rank, name the leader and the unit, whatever the net xG says; the xG difference stays in its column.
 {

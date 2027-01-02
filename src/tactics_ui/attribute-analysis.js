@@ -288,7 +288,7 @@ function attributeResearchReport(job) {
   ${labConditionsSummary(settings)}
   <p>本次设置：${validationMode==='full'?'全部属性完整验证':'两阶段验证'}；${settings.profile_mode==='standard'?`标准属性档位 ${settings.standard_levels.join('、')}`:'当前球员属性'}；每项属性计划提高 ${attributeIncrease} 点（封顶 20）。探索 ${settings.exploration_seeds.length} 对、验证 ${settings.validation_seeds.length} 对；${dual?'每位置每榜候选上限':'每位置最多'} ${settings.candidate_limit ?? 5} 项。</p>
   ${dual?`<p>复测为正：验证收益为正。两次达线：两个阶段的总收益均达到 +${candidateThreshold.toFixed(3)} ${unit}，或每点收益均达到 +${(candidateThreshold/attributeIncrease).toFixed(4)}。</p>
-  <p>稳定推荐：两个阶段均达到 +${strongThreshold.toFixed(3)} ${unit}，至少 ${settings.stable_min_pairs??8} 对，多数种子和对手为正，且收益远大于误差。</p>
+  <p>稳定推荐：两个阶段均达到 +${strongThreshold.toFixed(3)} ${unit}，至少 ${settings.stable_min_pairs??8} 对，多数种子和对手为正，${estimated?'且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。':'且收益远大于误差。'}</p>
   <p>“两次达线”和“复测为正”只把收益与所设收益线比较，不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。</p>`:
   `<p>历史实验沿用原有筛选与分级规则。</p>`}
   <div class="table-scroll"><table><thead><tr><th>首发球员与角色</th><th>实际可获得收益榜</th><th>每点属性敏感度榜</th><th>探索入选候选</th><th>属性验证进度</th></tr></thead><tbody>${overview}</tbody></table></div>
