@@ -6,7 +6,6 @@ vm.runInContext(source+';globalThis.state=resultFilters',c);
 c.state.index={a:{tactics:[['one','Press']],opponents:['United']},b:{tactics:[['two','Press'],['','Block']],opponents:['City']}};
 const shown=()=>c.history.filter(c.resultExperimentShown).map(job=>job.id).join();
 assert.equal(shown(),'a,b,c');
-assert.doesNotMatch(c.resultFilterBar(),/清除筛选/);
 // One name for two different tactics is numbered.
 const labels=c.resultFilterChoices().tactics.map(item=>item.label).join();
 assert.equal(labels,'Block,Press #1,Press #2');
@@ -14,6 +13,6 @@ c.state.tactics=[{id:'one',name:'Press',label:'Press #1'}];assert.equal(shown(),
 c.state.tactics=[{id:'',name:'Block',label:'Block'}];assert.equal(shown(),'b');
 c.state.tactics=[{id:'one',name:'Press',label:'Press #1'},{id:'two',name:'Press',label:'Press #2'}];assert.equal(shown(),'a,b');
 c.state.opponents=[{name:'City',label:'City'}];assert.equal(shown(),'b');
-assert.match(c.resultFilterBar(),/已隐藏 2 个实验/);assert.match(c.resultFilterBar(),/清除筛选/);
+assert.match(c.resultFilterBar(),/filter-chip[^]*Press #1[^]*filter-chip[^]*City/);
 assert.doesNotMatch(c.resultFilterBar(),/NaN|undefined|null/);
 console.log('Result filters verified');

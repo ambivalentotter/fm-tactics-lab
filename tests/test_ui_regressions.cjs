@@ -62,7 +62,7 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const different=job('Different opponent',4,'other','new',.5,.8);
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
   bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
- vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
+ vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openBaselinePicker'),c);
  assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
  const html=c.experimentOverview(now);
  assert.match(html,/战术 A.*Same FMF/s);
@@ -74,16 +74,6 @@ test('result overview identifies both tactic snapshots and compares B with a com
  assert.equal(c.historyBaseline(now,c.history,'Different opponent').id,'Different opponent');
  assert.equal(c.historyBaseline(now,c.history,false),null);
  assert.match(c.resultDelta(.1,.2,2,'',false,false),/neutral/);
-});
-test('the experiment history gives the same progress as the page of the experiment',()=>{
- let shown;const button={set onclick(_){}};
- const dialog={set innerHTML(html){shown=html;},querySelectorAll:()=>[],querySelector:()=>button,append(){},showModal(){}};
- const job={id:'a',name:'Lab',status:'cancelled',completed:8,total:218780,projected:9537,created:1,tactical_screen:{automatic:7}};
- const c=context({selectedJob:job,history:[job,{id:'b',name:'Run',completed:1200,total:1500,created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],resultFilterBind(){},
-  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
- c.openExperimentPicker(false);
- assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
 });
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});

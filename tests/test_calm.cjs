@@ -37,7 +37,7 @@ job.distributions.B_0_A.unverified_goal_matches=1;assert.match(c.distributionBod
 const results=read('experiment-results.js');
 const r=vm.createContext({esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',history:[],FM27I18n:{label:x=>x,translate:x=>x},bind(){},
  comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,sortHeader:()=>"",});
-vm.runInContext(part(results,'const historyBaselines','function openExperimentPicker'),r);
+vm.runInContext(part(results,'const historyBaselines','// The past experiment a result'),r);
 const metrics={n:40,wins:13,draws:7,losses:20,win_rate:.325,win_interval:[.2,.48],goals_for:1,goals_against:1,points:1.1};
 const overview=more=>r.experimentOverview({id:'o',status:'complete',metrics:{B:metrics},tactic_snapshots:{B:{name:'T'}},...more});
 const runs=(variant,...differences)=>differences.map((xg,seed)=>({variant,seed,result:{score:[1,0]},statistics:{teams:[{xg},{xg:0}]}}));

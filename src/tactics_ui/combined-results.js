@@ -271,7 +271,7 @@ function combinedPick(id){
 function combinedListDraw(){
  const list=$('#combined-tactic-list');
  list.innerHTML=combinedListHtml();
- const active=combined.active&&document.getElementById('pick-'+combined.active);
+ const active=combined.active?document.getElementById('pick-'+combined.active):null;
  active?$('#combined-search').setAttribute('aria-activedescendant',active.id):$('#combined-search').removeAttribute('aria-activedescendant');
  active?.scrollIntoView({block:'nearest'});
 }

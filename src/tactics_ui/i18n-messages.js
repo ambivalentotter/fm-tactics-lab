@@ -2069,7 +2069,7 @@ window.FM27EnglishMessages = {
  "更好": "Better",
  "更差": "Worse",
  "未能证实": "Not proven",
- "{} / {} 项有真实作用": "{} of {} options have a real effect",
+ "{} / {} 项有真实作用": "Real effect: {} of {} options",
  "没有证实任何选项": "No option proven",
  "每 100 次进 {} 球": "{} goals per 100",
  "{} / {} 套已改进": "{} of {} tactics improved",
@@ -2110,5 +2110,11 @@ window.FM27EnglishMessages = {
  "测试比赛": "Test matches",
  "自己的实验": "Own experiments",
  "比赛来源": "Source of the matches",
- "正在计算 95% 区间": "Working out the 95% ranges"
+ "正在计算 95% 区间": "Working out the 95% ranges",
+ "实得积分 {}": "{} points won per match",
+ "估计积分 {}": "{} estimated points per match",
+ "估计积分 {} · 净 xG {}": "{} estimated points · xG difference {}",
+ "实得积分 A {}，B {}": "Points won: A {}, B {}",
+ "永久删除「{}」及其本地结果和日志？": "Permanently delete \"{}\" with its local results and logs?",
+ "没有明确差别": "No clear difference"
 };
