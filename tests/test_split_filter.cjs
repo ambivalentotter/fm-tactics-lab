@@ -44,24 +44,25 @@ const choose=(name,value)=>{const control=menu(name);control.focus();control.val
 
 show(job('one'));
 // Under the ranking the table of team qualities, and last the one of the opponents.
-const order=()=>c.$$('.compare-results [data-tactic-table]').map(box=>box.getAttribute('data-tactic-table')).slice(1),five=['场数','实得积分','净 xG','xG','对手 xG'];
+const order=()=>c.$$('.compare-results [data-tactic-table]').map(box=>box.getAttribute('data-tactic-table')).slice(1),four=['实得积分','净 xG','xG','对手 xG'];
 const row=id=>body(split(id)).map(cells=>cells.map(cell=>cell.trim())),split_by_venue=/主客场|主场|客场|场地/;
 assert.deepEqual(order(),['compare-matchups','compare-grid']);assert.deepEqual(c.$$('.compare-results h4').map(title=>title.text),['球队实力','各对手净 xG']);
 assert.doesNotMatch(workspace.text,split_by_venue);
 assert.deepEqual(grid(),[['Diamond','+0.50','+0.20'],['Anchor','+0.10','0.00']]);
-assert.deepEqual(heads('matchups'),[['战术','劣势 CA 119 对 138','势均力敌 CA 129 对 138','优势 CA 139 对 138'],[...five,...five,...five]]);
-assert.deepEqual(row('matchups'),[['Press','80','1.40','-0.30','1.20','1.50','80','1.40','+0.30','1.80','1.50','80','1.40','+0.90','2.40','1.50'],
- ['Wall','80','1.40','-0.10','1.40','1.50','80','1.40','+0.10','1.60','1.50','80','1.40','+0.30','1.80','1.50']]);
-// The best of each column is marked, never the matches; xG against is best when least. Equal values are no best.
+assert.deepEqual(heads('matchups'),[['战术','劣势 CA 119 对 13880 场','势均力敌 CA 129 对 13880 场','优势 CA 139 对 13880 场'],[...four,...four,...four]]);
+assert.deepEqual(row('matchups'),[['Press','1.40','-0.30','1.20','1.50','1.40','+0.30','1.80','1.50','1.40','+0.90','2.40','1.50'],
+ ['Wall','1.40','-0.10','1.40','1.50','1.40','+0.10','1.60','1.50','1.40','+0.30','1.80','1.50']]);
+// The best of each column is marked; xG against is best when least. Equal values are no best.
 const marked=id=>split(id).querySelector('tbody').querySelectorAll('tr').map(cells=>cells.children.flatMap((cell,index)=>/compare-best/.test(cell.getAttribute('class')??'')?[index]:[]));
-assert.deepEqual(marked('matchups'),[[8,9,13,14],[3,4]]);
-const tight=job('tight');tight.tactical_report.groups.matchups[1][0][5]=1.2;show(tight);assert.deepEqual(marked('matchups'),[[8,9,13,14],[3,4,5]]);show(job('one'));
+assert.deepEqual(marked('matchups'),[[6,7,10,11],[2,3]]);
+const tight=job('tight');tight.tactical_report.groups.matchups[1][0][5]=1.2;show(tight);assert.deepEqual(marked('matchups'),[[6,7,10,11],[2,3,4]]);show(job('one'));
 // The table sorts by itself and keeps its order through a refresh; a third click is the order of the ranking again.
 const sort=index=>split('matchups').querySelector('thead').querySelectorAll('button')[index].click(),names=()=>row('matchups').map(cells=>cells[0]);
-sort(3);assert.deepEqual(names(),['Wall','Press']);
-show(job('one',250));assert.deepEqual(names(),['Wall','Press']);sort(3);assert.deepEqual(names(),['Press','Wall']);sort(3);assert.deepEqual(names(),['Press','Wall']);
+sort(2);assert.deepEqual(names(),['Wall','Press']);
+show(job('one',250));assert.deepEqual(names(),['Wall','Press']);sort(2);assert.deepEqual(names(),['Press','Wall']);sort(2);assert.deepEqual(names(),['Press','Wall']);
 // A tactic without matches there has dashes.
-const gap=job('gap');gap.tactical_report.groups.matchups[0][0]=null;show(gap);assert.deepEqual(row('matchups')[0].slice(0,6),['Press','—','—','—','—','—']);
+const fewer=job('fewer');fewer.tactical_report.groups.matchups[0][0][0]=40;show(fewer);assert.match(heads('matchups')[0][1],/40–80 场$/);
+const gap=job('gap');gap.tactical_report.groups.matchups[0][0]=null;show(gap);assert.deepEqual(row('matchups')[0].slice(0,5),['Press','—','—','—','—']);
 // Nothing to split by: no table and no filter.
 show(job('plain',40,'complete',{contexts:[0,1].flatMap(entry=>[0,1].map(reverse=>({entry,matchup:'even',reverse})))}));
 assert.deepEqual(order(),['compare-grid']);assert.equal(menu('quality'),null);assert.match(workspace.text,/各对手净 xG/);

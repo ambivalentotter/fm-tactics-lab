@@ -71,7 +71,8 @@ function compareModel(job,table=compareShown(job).table){
   })};
 }
 // A row for each tactic in the order of the ranking, and the same five figures for every team quality. By quality
-// and figure, as "0.net", a row has the value shown there; it sorts by these.
+// and figure, as "0.net", a row has the value shown there; it sorts by these. With three qualities the numbers of
+// matches stand in the heading of each, so that the table fits a narrow window.
 const compareQualityColumns=[['matches','场数'],['points','实得积分'],['net','净 xG'],['xg','xG'],['xga','对手 xG']];
 function compareQualityModel(job){
  const settings=job.tactical_screen,{table}=compareShown(job);
@@ -86,14 +87,19 @@ function compareQualityTable(job){
  if(!names.length)return '';
  const model=compareQualityModel(job),header=(key,label,first='')=>sortHeader(key,label,first,model.sort,'table-sort');
  const text=(key,value)=>value==null?'—':key==='matches'?value:key==='net'?abSigned(value):abNumber(value);
- const columns=names.flatMap((_,group)=>compareQualityColumns.map(([key,label],index)=>{
+ const narrow=names.length>2,figures=compareQualityColumns.filter(([key])=>!narrow||key!=='matches');
+ const columns=names.flatMap((_,group)=>figures.map(([key,label],index)=>{
   const id=`${group}.${key}`,values=model.rows.map(row=>row[id]).filter(value=>value!=null);
   // The best of a column: the most, of xG against the least. Where all show the same, none is.
   const best=key==='matches'||new Set(values.map(value=>text(key,value))).size<2?null:text(key,key==='xga'?Math.min(...values):Math.max(...values));
   return {id,key,label,best,first:index?'':'ab-first'};
  }));
- return `<h4>球队实力</h4><div class="table-scroll compare-split" data-tactic-table="${model.key}"><table class="ab-table tactic-table"><thead><tr>${header('name','战术','rowspan="2"')}${names.map(name=>
-  `<th colspan="${compareQualityColumns.length}" class="ab-first">${name}</th>`).join('')}</tr><tr>${columns.map(({id,label,first})=>header(id,label,`class="${first}"`)).join('')}</tr></thead>
+ const played=group=>{
+  const counts=model.rows.map(row=>row[`${group}.matches`]).filter(value=>value!=null),[least,most]=[Math.min(...counts),Math.max(...counts)];
+  return !narrow||!counts.length?'':`<small>${least===most?'':compareCount(least)+'–'}${compareCount(most)} 场</small>`;
+ };
+ return `<h4>球队实力</h4><div class="table-scroll compare-split${narrow?' narrow':''}" data-tactic-table="${model.key}"><table class="ab-table tactic-table"><thead><tr>${header('name','战术','rowspan="2"')}${names.map((name,group)=>
+  `<th colspan="${figures.length}" class="ab-first">${name}${played(group)}</th>`).join('')}</tr><tr>${columns.map(({id,label,first})=>header(id,label,`class="${first}"`)).join('')}</tr></thead>
  <tbody>${tacticTableSorted(model).map(row=>`<tr><th scope="row">${tacticTableName(row)}</th>${columns.map(({id,key,best,first})=>{
   const shown=text(key,row[id]);
   return `<td class="${first}${shown===best?' compare-best':''}">${shown}</td>`;

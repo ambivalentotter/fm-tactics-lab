@@ -63,7 +63,7 @@ const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(pat
  const counted=structuredClone(manual);
  [[.6,.02],[.5,.2],[.3,.1],[.9,.3]].forEach(([win_rate,estimated_delta],index)=>{
   const row=counted.tactical_report[index],part=index<2?'validation':'exploration';
-  row[part]={...row.exploration,...row[part],pairs:16,win_rate,estimated_delta,estimated_p:.2,xg_delta:.1,points:1,win_delta:0};
+  row[part]={...row.exploration,...row[part],pairs:16,win_rate,estimated_delta,estimated_p:.2,xg_delta:[.4,.3,.1,.2][index],points:1,win_delta:0};
  });
  assert.deepEqual(names(off.report(counted)),['Real','Many','Out','Few']);
  counted.tactical_screen={...counted.tactical_screen,measure:'points'};

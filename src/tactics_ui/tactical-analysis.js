@@ -465,7 +465,8 @@ const labOrderNote=()=>labLimited()||labWeighted()?'<p class="tiny muted">顺序
 let tacticalSort=labWeighted()?{key:'score',direction:-1}:null;
 // Experiments made since labs are judged by estimated points say so; older ones are judged by the xG difference.
 const labEstimated=settings=>settings.measure==='points';
-const tacticalColumns=settings=>[['win_rate','胜率'],['win_delta','胜率变化'],['points','场均实得积分'],...(labEstimated(settings)?[['estimated_delta','估计积分变化'],['xg_delta','净 xG 变化'],['estimated_p','偶然概率']]:[['xg_delta','净 xG 变化'],['xg_p','偶然概率']])];
+// What a lab is judged by comes first, with its chance from luck.
+const tacticalColumns=settings=>[...(labEstimated(settings)?[['estimated_delta','估计积分变化'],['estimated_p','偶然概率'],['xg_delta','净 xG 变化']]:[['xg_delta','净 xG 变化'],['xg_p','偶然概率']]),['points','场均实得积分'],['win_rate','胜率'],['win_delta','胜率变化']];
 const luckHelp='若该选项毫无作用，偶然出现这么大变化的概率。小字：按同时测试多个选项校正。';
 function nextTacticalSort(key){
  // Numbers start with the highest value; names with A and luck with the least likely. A third click restores the default order.
@@ -561,13 +562,13 @@ function automaticReport(job){
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>${tacticalLabNames[settings.kind]}</h3>
  <div class="subtitle">${progress}</div></div></div>
  <div class="card-body">${labHeadline(settings,state)}<p>${estimated?`目标估计积分差 ${settings.target.toFixed(2)}`:`目标净 xG 差异 ${settings.target.toFixed(2)}`} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
- ${labConditionsSummary(settings)}${labLeftOut(settings)}${labLimitsPanel(settings)}
+ ${labLimitsPanel(settings)}
  <div data-lab-table>${labNotice(job)}<div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${columns.slice(1).map(header).join('')}${matchupHeaders(settings)}</tr>`:
  // One group needs no group header; the columns span the matchup rows when there are any.
  matchupGroup(settings)?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${columns.map(tall).join('')}${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr><tr>${matchupHeaders(settings)}</tr>`:
  `<tr>${tacticalHeader('option','位置与选项')}${labScoreHeader()}${columns.map(header).join('')}${labFigureHeaders()}</tr>`}</thead>
- <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td>${title(row)}${labLimitLines(row)}</td>${labScoreCell(row)}${cells(row.entry)}${matchupCells(row.entry,settings)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}${pairs}</div></div></section>`;
+ <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td>${title(row)}${labLimitLines(row)}</td>${labScoreCell(row)}${cells(row.entry)}${matchupCells(row.entry,settings)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}${pairs}</div>${labConditionsSummary(settings)}${labLeftOut(settings)}</div></section>`;
 }
 
 function tacticalReport(job){
@@ -576,7 +577,7 @@ function tacticalReport(job){
  const percent=value=>value==null?'—':format(value*100,1)+'%';
  const estimated=labEstimated(job.tactical_screen),columns=tacticalColumns(job.tactical_screen);
  const delta=(value,scale=1)=>value==null?'—':(value>0?'+':'')+format(value*scale,scale===100?1:2);
- const first=estimated?'estimated_delta':'win_rate',best=row=>row.validation[first]??row.exploration[first]??-Infinity;
+ const first=estimated?'estimated_delta':'xg_delta',best=row=>row.validation[first]??row.exploration[first]??-Infinity;
  const rows=labRows((job.tactical_report||[]).slice().sort((a,b)=>
   a.phase-b.phase||(a.slot??-1)-(b.slot??-1)||a.group.localeCompare(b.group)||
   (b.validation.pairs>0)-(a.validation.pairs>0)||best(b)-best(a)||0),job,row=>{
@@ -589,20 +590,20 @@ function tacticalReport(job){
   const metric=row[sample];
   const chanceOf=metric[estimated?'estimated_p':'xg_p'],corrected=metric[estimated?'estimated_q':'xg_q'];
   const uncertain=metric.win_error==null||Math.abs(metric.win_delta)<=metric.win_error;
-  return `<td>${metric.pairs?percent(metric.win_rate):'—'}<small>${metric.pairs?metric.pairs+' 对 · '+metric.seeds+'/'+total+' 种子':''}</small></td>
-  <td>${delta(metric.win_delta,100)}${metric.win_delta==null?'':' pp'}<small>${metric.pairs?'原方案 '+percent(metric.baseline_win_rate):''}</small><small>${metric.pairs&&uncertain?'差异未明':''}</small></td>
-  <td>${format(metric.points)}</td>${estimated?`<td>${delta(metric.estimated_delta)}</td>`:''}<td>${delta(metric.xg_delta)}</td>
-  <td title="${luckHelp}">${chanceOf==null?'—':chance(chanceOf)}<small>${corrected==null?'':'校正后 '+chance(corrected)}</small></td>`;
+  const played=`<small>${metric.pairs?metric.pairs+' 对 · '+metric.seeds+'/'+total+' 种子':''}</small>`;
+  const luck=`<td title="${luckHelp}">${chanceOf==null?'—':chance(chanceOf)}<small>${corrected==null?'':'校正后 '+chance(corrected)}</small></td>`,xg=delta(metric.xg_delta);
+  return `${estimated?`<td>${delta(metric.estimated_delta)}${played}</td>${luck}<td>${xg}</td>`:`<td>${xg}${played}</td>${luck}`}<td>${format(metric.points)}</td><td>${metric.pairs?percent(metric.win_rate):'—'}</td>
+  <td>${delta(metric.win_delta,100)}${metric.win_delta==null?'':' pp'}<small>${metric.pairs?'原方案 '+percent(metric.baseline_win_rate):''}</small><small>${metric.pairs&&uncertain?'差异未明':''}</small></td>`;
  };
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div>
- <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}${labLimitsPanel(job.tactical_screen)}<div data-lab-table>${labNotice(job)}<div class="table-scroll"><table>
+ <div class="card-body"><p>${job.completed} / ${job.total} 场</p>${labLimitsPanel(job.tactical_screen)}<div data-lab-table>${labNotice(job)}<div class="table-scroll"><table>
  <thead><tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}<th colspan="${columns.length}">探索</th><th colspan="${columns.length}">独立复测</th>${matchupGroup(job.tactical_screen)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${['exploration','validation'].map(sample=>columns.map(([field,label])=>tacticalHeader(sample+'.'+field,label,/_p$/.test(field)?`title="${luckHelp}"`:'')).join('')).join('')}${matchupHeaders(job.tactical_screen)}</tr></thead>
  <tbody>${rows.map(row=>`<tr${labRowClass(row)}><td><small>${row.phase?'无球':'有球'}${row.position&&job.tactical_screen.kind!=='position'?' · '+esc(desktopPositionNames[row.position]):''}
  ${row.player?` · <span translate="no">${esc(row.player)}</span>`:''}</small><b>${esc(optionTitle(row,job.tactical_screen.kind))}</b>
  ${row.baseline_option?`<small>原方案 · ${esc(baselineTitle(row))}</small>`:''}
  ${row.adjustments.length?`<small>恢复角色预设 · ${row.adjustments.map(esc).join('、')}</small>`:''}${labLimitLines(row)}</td>
- ${labScoreCell(row)}${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}</div></div></section>`;
+ ${labScoreCell(row)}${cells(row,'exploration')}${cells(row,'validation')}${matchupCells(row,job.tactical_screen)}${labFigureCells(row)}</tr>`).join('')}</tbody></table></div>${labOrderNote()}</div>${labConditionsSummary(job.tactical_screen)}${labLeftOut(job.tactical_screen)}</div></section>`;
 }
 
 document.addEventListener('click',event=>{

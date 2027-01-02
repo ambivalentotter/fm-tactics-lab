@@ -155,7 +155,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   const sample={pairs:16,seeds:8,win_rate:.5,baseline_win_rate:.4,win_delta:.1,win_error:.2,points:1.5,points_delta:.3,xg_delta:.25,estimated_delta:.12,estimated_p:.2,estimated_q:.4};
   const manual=measure=>({id:'m',status:'complete',completed:32,total:32,tactical_screen:{kind:'team',measure,exploration_seeds:[1],validation_seeds:[2]},tactical_report:[{...option('Tempo','Higher'),exploration:sample,validation:sample}]});
   html=call('tacticalReport(job)',{job:manual('points')});text=english(html);
-  assert.match(text,/Change in estimated points/);assert.match(text,/\n1\.50\n\+0\.12\n\+0\.25\n20\.0%\n/);assert.equal(html.split('colspan="6"').length-1,2);
+  assert.match(text,/Change in estimated points/);assert.match(text,/\n\+0\.12\n16 pairs · 8\/1 seed\n20\.0%\nAdjusted 40\.0%\n\+0\.25\n1\.50\n50\.0%\n/);assert.equal(html.split('colspan="6"').length-1,2);
   html=call('tacticalReport(job)',{job:manual()});
   assert.equal(html.split('colspan="5"').length-1,2);assert.doesNotMatch(english(html),/estimated points/);
  }
