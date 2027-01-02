@@ -1,6 +1,6 @@
 """Search strategy of the "Find best tactic" mode. Replaceable: desktop_best_tactic
-uses only the names below, and makes its one claim from fresh matches, so a
-different search can change how good the tactic is but never whether the claim holds.
+uses only the names below, and makes its one claim from fresh matches. They remove the
+luck of the search, but not what the calm score misses about the tactics it chose.
 
   VERSION                       raise it with any change that alters decisions
   minimum(settings)             fewest search matches that make sense; ValueError if the space is too large
@@ -51,8 +51,6 @@ import desktop_points
 
 VERSION = 12
 SD = 1.32               # xG difference per match within a block
-UNIT = {'xg': 1., 'points': .624}   # settings['measure']: what one xG is worth in it. Every other figure here is in xG
-SPREAD = {'xg': SD, 'points': math.sqrt(desktop_points.LUCK[2][2]) / UNIT['points']}    # luck of one match, before the matches show it
 MAX_OPTIONS = 2500
 FIRST = .4              # first round, as a share of the search
 ROUND = 250             # least wanted size of a later round: each round waits for its slowest match
@@ -90,6 +88,17 @@ PLACES = {'GK': (50, 92), 'DR': (86, 76), 'DL': (14, 76), 'DC': (50, 78), 'DCR':
           (91, 62), 'WBL': (9, 62), 'DMC': (50, 61), 'DMR': (67, 61), 'DML': (33, 61), 'MR': (89, 45), 'ML': (11, 45), 'MC':
           (50, 45), 'MCR': (67, 45), 'MCL': (33, 45), 'AMR': (88, 28), 'AML': (12, 28), 'AMC': (50, 28), 'AMCR': (67, 28),
           'AMCL': (33, 28), 'ST': (50, 12), 'STR': (67, 12), 'STL': (33, 12)}   # on the pitch, per cent
+
+
+def in_measure(settings):
+    """(what one xG is worth in the measure of the search, luck of one match in xG before the matches show it).
+
+    Everything else in this file is in xG.
+    """
+    if settings.get('measure') != 'points':
+        return 1., SD
+    measure = desktop_points.stored(settings)
+    return measure.figures['xg_worth'], measure.spread / measure.figures['xg_worth']
 
 
 def factor_groups(options):
@@ -513,8 +522,8 @@ class learn:
             told.append(bool(known))
             usual.append(known[0] if known else USUAL.get(kind, 0.))
             spread.append(max(known[1], 1e-3) if known else space.size(name))
-        measure = settings.get('measure', 'xg')
-        self.usual, unit, self.luck = usual, UNIT[measure], SPREAD[measure]
+        unit, luck = in_measure(settings)
+        self.usual, self.luck = usual, luck
         gram, right, total = [[0.] * size for _ in range(size)], [0.] * size, 0.
         groups = {}
         for row, context, value in matches:

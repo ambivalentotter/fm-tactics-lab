@@ -146,7 +146,7 @@ assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['metric-gri
 // Match rows name the tactic that played at home and the one that played away; the tested one is tagged on its side.
 const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),batchSource=fs.readFileSync(path.join(ui,'batch.js'),'utf8'),labs=fs.readFileSync(path.join(ui,'tactical-analysis.js'),'utf8');
 const compare=fs.readFileSync(path.join(ui,'compare-results.js'),'utf8');
-const page=vm.createContext({esc:String,barJob:null,stopping:null,pausing:null,runSpeed:()=>'',isTacticComparison:()=>false,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
+const page=vm.createContext({esc:String,barJob:null,stopping:null,pausing:null,resumeNote:()=>'',runSpeed:()=>'',isTacticComparison:()=>false,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
 vm.runInContext(app.slice(app.indexOf('// A match\'s scenario'),app.indexOf('function toolbar'))+compare.slice(compare.indexOf('function compareMatch('),compare.indexOf('const compareReportPrevious'))+labs.slice(labs.indexOf('function jobProgress'),labs.indexOf('function automaticReport'))
 +app.slice(app.indexOf('const unknownDuty='),app.indexOf('function fallbackRole('))
  +batchSource.slice(0,batchSource.indexOf('bind=function(){'))+';globalThis.show=job=>{selectedJob=job;return resultsView();}',page);

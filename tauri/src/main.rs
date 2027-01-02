@@ -4,6 +4,7 @@ mod backend;
 mod data_directory;
 mod exit_log;
 mod install;
+mod pages;
 
 use backend::{Backend, Response};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -17,12 +18,11 @@ use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 const CHINESE_TITLE: &str = "FM27 战术实验室";
 const ENGLISH_TITLE: &str = "FM27 Tactics Lab";
 const EDITOR_ORIGIN: &str = "https://tauri.localhost";
-const VERSIONS: &str = include_str!("../../src/app_version.py");
 
 /// The window's title, as the page has it: the name, the original's version and the fork's number.
-fn window_title(name: &str) -> String {
+fn window_title(name: &str, versions: &str) -> String {
     let value = |field: &str| {
-        VERSIONS
+        versions
             .lines()
             .find_map(|line| line.strip_prefix(field)?.trim_start().strip_prefix('='))
             .map_or("", |value| value.trim().trim_matches('\''))
@@ -536,7 +536,10 @@ fn run(launch: &Launch) -> Result<(), Box<dyn std::error::Error>> {
         })?;
         return Ok(());
     }
-    let title = window_title(launch.title());
+    let versions = fs::read_to_string(release.join("source/app_version.py"))?;
+    let title = window_title(launch.title(), &versions);
+    let mut context = tauri::generate_context!();
+    context.set_assets(Box::new(pages::Pages::read()?));
     let webview_data = data.join("webview");
     let script = data_directory::workspace_script(&data, EDITOR_ORIGIN)?;
     let directory = DataDirectory {
@@ -585,7 +588,7 @@ fn run(launch: &Launch) -> Result<(), Box<dyn std::error::Error>> {
                 .build()?;
             Ok(())
         })
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     app.run(|app, event| match event {
         RunEvent::ExitRequested { code, .. } => exit_log::note(&match code {
             Some(code) => format!("exit requested by the app, code {code}"),

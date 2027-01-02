@@ -107,6 +107,14 @@ The build script packages the save reader from the active Python environment. Th
 python scripts/build_from_release.py --release "<FM27>\data\FM27TacticsDesktop\releases\<release>" --output "dist\FM27-Tactics-Lab.exe"
 ```
 
+### What a build compiles
+
+`scripts/shell.py` serves both build scripts. The Rust program contains no pages, sources or engine files. They are packed into `build/payload.zip`, which is put into the compiled EXE as a resource named `PAYLOAD`, read back and compared. At the start the EXE unpacks it, and the window reads its pages from it, never from the disk. A build with changed JavaScript, Python or documents therefore compiles nothing.
+
+Set `CARGO_TARGET_DIR` to one lasting folder for all checkouts and versions. The Rust sources are compiled from a copy in it (`shell`), whose files are replaced only when their content changes, so a new checkout does not compile anything again either. The packed engine, Python runtime and save reader are kept there too (`parts-<hash>.zip`), and every file in the payload is compared with its original in each build. Builds that share the folder wait for each other. An empty folder gives the same contents, only later.
+
+The payload carries no dates: the same files give the same `payload_sha256`, and with it the same folder in `releases`. The window allows scripts from files only, so a page must not have inline scripts.
+
 ## How match logs are stored
 
 The engine writes one log for each match. `src/desktop_packing.py` moves them into packs of 64 matches, `packs/*.fm27pack` in the folder of the experiment, in one background thread: while matches are played, only those already counted in `matches.log`; the rest, with inputs, engine session records and completion markers, when the experiment has finished. `src/match_packs.py` defines the format and has no other dependency; `python src/match_packs.py verify|unpack <experiment folder>` checks or restores an experiment.

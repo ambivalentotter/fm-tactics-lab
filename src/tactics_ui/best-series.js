@@ -66,10 +66,12 @@ function matchSpeed(){
 // The overview above each result of the series.
 const seriesViews=new Map();
 function seriesState(row){
- const running=['queued','running'].includes(row.status);
- if(row.status==='queued')return '等待中';
+ const running=['queued','running'].includes(row.status),resumes=resumeNote(row);
+ if(resumes)return resumes;
+ if(row.status==='queued')return row.completed?'等待继续':'等待中';
  if(row.status==='complete')return '已完成';
  if(!running)return {paused:'已暂停',cancelled:'已停止',interrupted:'已中断',error:'有比赛失败'}[row.status];
+ if(row.stage&&row.completed)return esc(row.stage);
  return row.step==='proof'||row.step==='again'?'正在验证':'正在搜索';
 }
 function seriesRow(row,selected){
@@ -89,7 +91,7 @@ function seriesRanking(view){
 function seriesCard(id,selected){
  const view=seriesViews.get(id),head=`<section class="card best-series" data-fold-key="best-series" data-series="${id}"><div class="card-head"><h3>${view?`寻找最佳战术：${view.count} 套战术`:'寻找最佳战术'}</h3></div><div class="card-body">`;
  if(!view)return head+'</div></section>';
- const playing=row=>['queued','running'].includes(row.status),jobs=[...view.searches,...view.last?[view.last]:[]],busy=jobs.some(playing)||view.preparing;
+ const playing=row=>['queued','running'].includes(row.status),jobs=[...view.searches,...view.last?[view.last]:[]],busy=jobs.some(row=>playing(row)||resumeNote(row))||view.preparing;
  const left=jobs.some(row=>!['complete','queued','running'].includes(row.status));
  const last=view.last,ranked=last?.table?.leader!=null,ranking=ranked&&last.id!==selected;
  // The report of the final round itself starts with the ranking, which so always stands below the searches.
@@ -97,7 +99,7 @@ function seriesCard(id,selected){
  const button=busy?'':left?'<button type="button" class="button primary" data-starts="more" data-series-resume>继续全部</button>':!last?'<button type="button" class="button primary" data-starts="more" data-series-resume>进行最后一轮</button>':'';
  return head+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
   `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>估计积分提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
-  ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
+  ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'&&!resumeNote(last)?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
   ${ranking?`<h4>最后一轮</h4>${compareVerdict(seriesFinalJob(view))}${tacticTableHtml(seriesRanking(view))}`:''}</div></section>`;
 }
 const seriesReportPrevious=tacticalReport;
@@ -141,9 +143,11 @@ function seriesBind(){
  $$('[data-series-open]').forEach(button=>button.onclick=()=>openJob(button.dataset.seriesOpen));
  $$('.best-series [data-best-save]').forEach(button=>button.onclick=()=>bestSave(button));
  $$('[data-series-resume]').forEach(button=>button.onclick=async()=>{
-  button.disabled=true;
+  const going=[...found.searches,...found.last?[found.last]:[]].filter(row=>!['complete','queued','running'].includes(row.status)).map(row=>row.id);
+  button.disabled=true;resumeShown(going,true);
   try{await startedExperiment((await api('/api/series/resume',{id,workers:Number($('#workers').value)})).id,false);}
-  catch(error){toast(error.message);button.disabled=false;}
+  catch(error){toast(error.message);}
+  finally{resumeShown(going,false);}
  });
 }
 const seriesBindPrevious=bind;

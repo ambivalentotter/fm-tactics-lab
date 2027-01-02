@@ -1,8 +1,11 @@
 """Build and summarize same-seed role attribute experiments."""
 
 from copy import deepcopy
+import math
+from operator import mul
 from statistics import mean, stdev
 
+import desktop_points as points
 import desktop_sampling_plan as sampling_plan
 
 
@@ -166,7 +169,8 @@ def research_report(runs, details):
     xg_difference_per_... names stand for either, as saved reports carry them.
     Exploration selects a configurable number of attributes per slot above a
     configurable gain. Disjoint validation seeds assess them; a positive
-    validation mean is enough for a practical recommendation. The four-SE
+    validation mean is enough for a practical recommendation. Standard errors
+    hold the luck of the matches and what the estimate itself misses. The four-SE
     range remains descriptive and is no longer a recommendation gate.
     """
     indexed = {}
@@ -187,8 +191,13 @@ def research_report(runs, details):
             'pass_completion', 'opponent_shots', 'opponent_shots_on_target')
     side = details['side']
     measure = 'estimated_points' if details.get('measure') == sampling_plan.MEASURE else 'xg_difference'
-    if measure not in keys:
-        keys += measure,
+    judge, estimated = points.stored(details), measure == 'estimated_points'
+    if estimated:
+        keys += 'figures',
+
+    def figures(run, side, matchup):
+        found = judge.match(run, side, matchup)
+        return found if isinstance(found, tuple) else (found,)
 
     def values(run, side, matchup):
         score, teams = run['result']['score'], run['statistics']['teams']
@@ -196,7 +205,7 @@ def research_report(runs, details):
         return {'goals_for': score[side], 'goals_against': score[1-side],
                 'xg': own['xg'], 'xga': other['xg'],
                 'xg_difference': own['xg'] - other['xg'],
-                **({measure: sampling_plan.calm_score(run, side, matchup)} if measure == 'estimated_points' else {}),
+                **({'figures': figures(run, side, matchup)} if estimated else {}),
                 'possession': own.get('possession', 0), 'shots': own.get('shots', 0),
                 'shots_on_target': own.get('shots_on_target', 0),
                 'passes': own.get('passes', 0), 'completed_passes': own.get('completed_passes', 0),
@@ -218,21 +227,35 @@ def research_report(runs, details):
             paired = {}
             for seed in base.keys() & changed.keys():
                 before, after = (values(runs[seed], tested, case.get('matchup')) for runs in (base, changed))
-                paired[seed] = {key: direction * (after[key] - before[key]) for key in keys}
+                paired[seed] = {key: direction * (after[key] - before[key]) for key in keys if key != 'figures'}
+                if estimated:
+                    paired[seed]['figures'] = [direction * (b - a) for a, b in zip(before['figures'], after['figures'])]
             per_opponent.append((case, paired))
         common = set.intersection(*(set(pairs) for _, pairs in per_opponent))
         stage_stats = {}
         for stage in ('exploration', 'validation'):
             seeds = sorted(common & set(details[stage + '_seeds']))
+            effect = None
+            if estimated and seeds:
+                # The estimate weighs its figures by the number of matches, so each stage has its own.
+                changes = [tuple(math.fsum(pairs[seed]['figures'][at] for _, pairs in per_opponent) / len(per_opponent)
+                                 for at in range(judge.count)) for seed in seeds]
+                effect = judge.of_changes(changes, len(seeds) * len(cases), 'attribute',
+                                          sum((case.get('matchup') or 'even') != 'even' for case in cases) / len(cases))
+                for _, pairs in per_opponent:
+                    for seed in seeds:
+                        pairs[seed][measure] = math.fsum(map(mul, effect.weight, pairs[seed]['figures']))
             xg_samples = [mean(pairs[seed][measure] for _, pairs in per_opponent) for seed in seeds]
             point_samples = [mean(pairs[seed][measure] /
                 max(.2, abs(case['after']-case['before'])/5) for case, pairs in per_opponent)
                 for seed in seeds]
             stage_stats[stage] = {'n': len(seeds), 'metrics': {
                 key: stats([mean(pairs[seed][key] for _, pairs in per_opponent) for seed in seeds])
-                for key in keys}, 'xg_difference_per_point': stats(point_samples),
+                for key in (*(key for key in keys if key != 'figures'), *([measure] if estimated else ()))}, 'xg_difference_per_point': stats(point_samples),
                 'positive_seed_rate': (sum(value > 0 for value in xg_samples) / len(xg_samples)
                                        if xg_samples else None)}
+            if effect and judge.errs and len(seeds) > 1:
+                stage_stats[stage]['metrics'][measure].update(standard_error=effect.range_error, freedom=effect.range_freedom)
         validation = stage_stats['validation']
         metric = validation['metrics'][measure]
         opponents = []
@@ -246,6 +269,7 @@ def research_report(runs, details):
         rows.append({**cases[0], 'n': validation['n'], 'metrics': validation['metrics'],
                      'exploration': stage_stats['exploration'], 'opponents': opponents,
                      'xg_difference_per_three': delta, 'standard_error': error,
+                     'freedom': metric.get('freedom', max(0, validation['n'] - 1)),
                      'xg_difference_per_point': validation['xg_difference_per_point']['delta'],
                      'positive_seed_rate': validation['positive_seed_rate'],
                      'selected': False, 'recommended': False,

@@ -1,23 +1,59 @@
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, Cursor};
+use std::io::{self, Cursor, Read};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows_sys::Win32::System::LibraryLoader::{
+    FindResourceW, LoadResource, LockResource, SizeofResource,
+};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use zip::ZipArchive;
 
-static PAYLOAD: &[u8] = include_bytes!("../../build/payload.zip");
+const RT_RCDATA: *const u16 = 10 as *const u16;
+
+/// The ZIP that scripts/shell.py puts into the EXE as a resource after compiling: sources, pages,
+/// Python and engine hosts. Windows keeps it mapped as long as the process runs.
+fn payload() -> io::Result<&'static [u8]> {
+    unsafe {
+        let name = wide(OsStr::new("PAYLOAD"));
+        let found = FindResourceW(ptr::null_mut(), name.as_ptr(), RT_RCDATA);
+        if found.is_null() {
+            return Err(io::Error::other("This EXE was built without its contents"));
+        }
+        let data = LockResource(LoadResource(ptr::null_mut(), found)) as *const u8;
+        if data.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let size = SizeofResource(ptr::null_mut(), found) as usize;
+        Ok(std::slice::from_raw_parts(data, size))
+    }
+}
+
+/// The files below a folder of the payload, by their path in it.
+pub fn files(folder: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let mut archive = ZipArchive::new(Cursor::new(payload()?))?;
+    let mut files = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        if let Some(name) = entry.name().strip_prefix(folder).map(str::to_owned) {
+            let mut content = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut content)?;
+            files.push((name, content));
+        }
+    }
+    Ok(files)
+}
 
 fn release_path(data: &Path, hash: &str) -> PathBuf {
     data.join("releases").join(format!("tauri-{}", &hash[..20]))
 }
 
 pub fn required_bytes(data: &Path) -> io::Result<u64> {
-    let hash = format!("{:x}", Sha256::digest(PAYLOAD));
+    let hash = format!("{:x}", Sha256::digest(payload()?));
     if release_path(data, &hash).join(".ready").is_file() {
         return Ok(0);
     }
@@ -25,7 +61,7 @@ pub fn required_bytes(data: &Path) -> io::Result<u64> {
 }
 
 fn payload_bytes() -> io::Result<u64> {
-    let mut archive = ZipArchive::new(Cursor::new(PAYLOAD))?;
+    let mut archive = ZipArchive::new(Cursor::new(payload()?))?;
     let mut bytes = 0u64;
     for index in 0..archive.len() {
         bytes = bytes.saturating_add(archive.by_index(index)?.size());
@@ -82,7 +118,7 @@ pub fn free_bytes(directory: &Path) -> io::Result<u64> {
 }
 
 pub fn unpack(data: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let hash = format!("{:x}", Sha256::digest(PAYLOAD));
+    let hash = format!("{:x}", Sha256::digest(payload()?));
     let releases = data.join("releases");
     let release = release_path(data, &hash);
     if release.join(".ready").is_file() {
@@ -102,7 +138,7 @@ pub fn unpack(data: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let staging = tempfile::Builder::new()
         .prefix(".tauri-install-")
         .tempdir_in(&releases)?;
-    let mut archive = ZipArchive::new(Cursor::new(PAYLOAD))?;
+    let mut archive = ZipArchive::new(Cursor::new(payload()?))?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let relative = entry

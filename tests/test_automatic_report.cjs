@@ -12,7 +12,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
  await context.window.FM27I18n.ready;
- vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false,isTacticComparison=()=>false,matchSpeed=()=>null,runSpeed=()=>"",barJob=null,stopping=null,pausing=null;',context);
+ vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false,isTacticComparison=()=>false,matchSpeed=()=>null,runSpeed=()=>"",barJob=null,stopping=null,pausing=null,resumeNote=()=>"";',context);
  vm.runInContext(read('tactical-analysis.js'),context);
  const results=read('experiment-results.js');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),context);

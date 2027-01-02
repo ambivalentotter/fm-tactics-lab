@@ -31,7 +31,7 @@ function compareMeasure(job,table){
  const contexts=job.tactical_screen.contexts||[];
  return contexts.length&&contexts.every(row=>!row.reverse)?'主场估计积分，与对照之差':'估计积分，与对照之差';
 }
-const compareShort=table=>!compareEstimated(table)&&table.tactics.some(row=>(compareFigures(table,row.figures)?.matches??0)<100);
+const compareShort=table=>!compareEstimated(table)&&table.tactics.some(row=>(compareFigures(table,row.figures)?.matches??0)<catalog.points.least);
 // Tactics from the best down; those without figures keep their order at the end.
 const compareOrder=table=>table.tactics.map((_,tactic)=>tactic).sort((a,b)=>(compareValue(table,b)??-Infinity)-(compareValue(table,a)??-Infinity)||a-b);
 function compareDifference(table,tactic,reference){
@@ -125,15 +125,16 @@ function compareVerdict(job){
  if(table.leader==null)return '<p class="notice">每套战术在每种情境都有比赛后，这里会显示排名。</p>';
  const view=compareView(job),chosen=view.reference!==''&&Number(view.reference)!==table.leader;
  const level=compareOrder(table).filter(tactic=>tactic!==table.leader&&!compareBehind(table).includes(tactic));
- const short=compareShort(table)?' <span>估计积分需要每套至少 100 场。</span>':'';
+ const rests=splitQuery(compareShown(job).filter)?' <span>结论按全部比赛得出，不随筛选改变。</span>':'';
+ const short=compareShort(table)?` <span>估计积分需要每套至少 ${catalog.points.least} 场。</span>`:'';
  if(table.stage!=='done')return `<div class="best-verdict ${level.length?'unclear':'better'}"${abPlaying(job)?' title="还会变化：全部比赛完成后才有最终结论。"':''}><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'目前估计积分领先。':'目前净 xG 领先。'}</span></div>
-  <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}${short}</p>`;
+  <p class="tiny muted">${['queued','running'].includes(job.status)?'比赛仍在进行，数字还会变化。':'比赛没有全部完成，数字只供参考。'}${rests}${short}</p>`;
  return `<div class="best-verdict ${level.length?'unclear':'better'}"><b>${compareName(settings,table.leader)}</b> <span>${compareEstimated(table)?'估计积分最高。':'净 xG 最高。'}</span>
  ${level.length?`<span title="任何战术被误判为落后的机会不超过 5%，已计入所有战术和轮次。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(settings,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
- <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${splitQuery(compareShown(job).filter)?' <span>结论按全部比赛得出，不随筛选改变。</span>':''}${short}</p>`;
+ <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${rests}${short}</p>`;
 }
 // Why a part of the matches is not shown in estimated points, when all of them are.
-const comparePartNote=({tactical_report:all},table)=>compareEstimated(all)&&compareShort(table)?'<p class="tiny muted">按此筛选每套不足 100 场：改为显示净 xG 差。</p>':'';
+const comparePartNote=({tactical_report:all},table)=>compareEstimated(all)&&compareShort(table)?`<p class="tiny muted">按此筛选每套不足 ${catalog.points.least} 场：改为显示净 xG 差。</p>`:'';
 function compareReport(job){
  const settings=job.tactical_screen,table=compareReported(job),view=compareView(job);
  const progress=!table?'':table.stage==='done'?'分析完成':table.rounds>1?`第 ${table.round}/${table.rounds} 轮`:'';

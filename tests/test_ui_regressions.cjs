@@ -100,7 +100,7 @@ test('a search of the history without a match says so',()=>{
 });
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});
- vm.runInContext(fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
+ vm.runInContext('const resumeNote=()=>"";'+fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
  for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
  assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
  assert.match(c.notice({status:'error',error:"Expecting ',' delimiter: line 1 column 8586 (char 8585)"}),/title="Expecting[^>]*>有一场比赛的日志无法读取。已完成的场次已保留。</);

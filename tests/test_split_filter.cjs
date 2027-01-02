@@ -14,7 +14,7 @@ Object.defineProperty(Element.prototype,'outerHTML',{set(html){
 const page={activeElement:null,addEventListener:(type,run)=>(listeners[type]??=[]).push(run)};
 Element.prototype.focus=function(){focused.push(this);page.activeElement=this;};
 const select=(options,value,attributes)=>`<select ${attributes}>${options.map(row=>`<option value="${row.id}" ${row.id===value?'selected':''}>${row.label}</option>`).join('')}</select>`;
-const c=vm.createContext({structuredClone,esc,select,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',document:page,FM27I18n:{language:'en',translate:x=>x,label:x=>x},FM27Fold:{apply(){}},
+const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc,select,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',document:page,FM27I18n:{language:'en',translate:x=>x,label:x=>x},FM27Fold:{apply(){}},
  labMatchupNames:{underdog:'劣势',even:'势均力敌',favourite:'优势'},labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:selector=>all(selector)[0]??null,$$:all,view:'results',selectedJob:null,
  comparedName:(job,group)=>'战术 '+group,isComparison:job=>job.mode==='comparison',toast:text=>toasts.push(text),downloadFile(){},
  api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))});

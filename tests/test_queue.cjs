@@ -16,12 +16,12 @@ function page({jobs=[],shown=null,view='results'}={}){
   querySelector:()=>null,querySelectorAll:()=>[]};
  const starts={run:new Button('运行比赛','')};
  const c=vm.createContext({$,workerLimits:{maximum:256,logical_processors:32},warnOfWorkers(value){if(value>32)toasts.push('warning');},toast:text=>toasts.push(text),render(){renders.push(vm.runInContext('selectedJob?.id',c));},showActionError:(...text)=>errors.push(text),bind(){},esc:String,window:{innerHeight:900,addEventListener(){}},
-  setTimeout:()=>1,clearTimeout(){},CSS:{escape:String},FM27I18n:{label:name=>name},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.projected??j.total}`,
+  setTimeout:()=>1,clearTimeout(){},CSS:{escape:String},FM27I18n:{label:name=>name,translate:text=>text},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.projected??j.total}`,
   localStorage:{values:{},getItem(key){return this.values[key]??null;},setItem(key,value){this.values[key]=value;}},MutationObserver:class{observe(){}},
   document:{body:{},activeElement:null,createElement:()=>({setAttribute(){}}),querySelectorAll:()=>Object.values(starts)},
   api:async(url,data)=>{
    calls.push(data?[url,{...data}]:[url]);
-   if(url==='/api/queue')return structuredClone({at_once:server.at_once,held:server.held,workers:server.workers,experiments:server.rows});
+   if(url==='/api/queue')return structuredClone({at_once:server.at_once,held:server.held,workers:server.workers,experiments:server.rows,ended:server.ended});
    if(url==='/api/jobs?brief=1')return structuredClone([...server.jobs]).reverse();
    if(url.startsWith('/api/jobs/')&&!data)return structuredClone({runs:[],...server.jobs.find(job=>job.id===url.slice(10).split('?')[0])});
    if(url==='/api/resume')return {id:data.id};
@@ -162,6 +162,27 @@ test('the workers of what plays: a number of their own, applied by a button or E
  // At least one for each experiment that plays.
  p.server.set(playing('a'),playing('b'));await p.run('readQueue()');field.value='1';field.oninput();apply.onclick();await settle();assert.deepEqual([field.told,sent()],[true,[4,40]]);
  p.server.rows=[];p.server.workers={number:0,now:0,changing:false,resizable:false};await p.run('readQueue()');assert.equal(part.hidden,true);
+});
+test('an experiment that ended without a match leaves the history and says once what went wrong',async()=>{
+ const p=page({jobs:[{id:'b',name:'B',status:'running'},{id:'a',name:'A',status:'complete',completed:5}],shown:{id:'b',name:'B',status:'running'}});
+ p.$('#action-error').hidden=true;p.server.set(playing('b'));await p.run('readQueue()');
+ p.server.set();p.server.jobs=p.server.jobs.filter(job=>job.id!=='b');
+ p.server.ended=[{id:'b',name:'B',status:'error',error:'engine is gone',unkept:true}];
+ await p.run('readQueue()');await settle();
+ assert.deepEqual(p.run('history.map(job=>job.id)'),['a']);assert.equal(p.run('selectedJob?.id'),'a');
+ assert.equal(p.errors.length,1);assert.match(p.errors[0].join('\n'),/engine is gone/);assert.match(p.errors[0].join('\n'),/没有完成的比赛，因此没有保留此实验。/);
+ await p.run('readQueue()');assert.equal(p.errors.length,1);
+ // One that was cancelled needs no alarm.
+ p.server.ended.push({id:'c',name:'C',status:'cancelled',unkept:true});await p.run('readQueue()');await p.run('readQueue()');
+ assert.equal(p.errors.length,1);assert.equal(p.toasts.filter(text=>text==='实验“C”已取消。没有完成的比赛，因此没有保留。').length,1);
+});
+test('the queue says what an experiment being continued is busy with',()=>{
+ const p=page(),figures=row=>p.run(`queueFigures(${JSON.stringify({completed:60,total:400,...row})})`).slice(1).join();
+ assert.equal(figures(paused('a')),'已暂停');assert.equal(figures(paused('a',{resuming:{done:0,total:null}})),'正在继续：正在读取已完成的比赛');
+ assert.equal(figures(playing('a',{resuming:{done:200,total:3860},idle:true,stage:'x'})),'正在核对已完成比赛：200 / 3,860');
+ assert.equal(figures(playing('a',{idle:true,stage:'正在选择下一轮的战术',matches_per_minute:50})),'正在选择下一轮的战术');
+ assert.match(figures(playing('a',{stage:'x',matches_per_minute:50})),/50 场/);
+ assert.equal(figures(waiting('a')),'等待继续');assert.equal(figures(waiting('a',{completed:0})),'');
 });
 test('the workers field reads right with one worker too',()=>{
  assert.match(read('queue.js'),/<label>进行中的并行数<input id="queue-workers"[^>]*><\/label>/);assert.match(read('i18n-messages.js'),/"进行中的并行数": "Running workers"/);

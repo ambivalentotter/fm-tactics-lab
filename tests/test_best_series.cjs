@@ -3,10 +3,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),best=read('best-tactic.js'),source=read('best-series.js');
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'7'},'#workers':{value:'2'}};
-const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},localStorage:{getItem:()=>null},
+const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},localStorage:{getItem:()=>null},
  tacticSignature:JSON.stringify,poll(){},openBestTactic(){},bind(){},tacticalReport:()=>'the report',view:'results',history:[],$:key=>fields[key]??null,$$:()=>[],clone:value=>structuredClone(value),
  poolData:()=>({profile:'p'}),tacticEntry:row=>({name:row.name,weight:1,tactic:row.tactic}),state:{teams:[{name:'A',tactic_name:'board'},{name:'B'}]}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+const app=read('app.js');
+vm.runInContext(app.slice(app.indexOf('// The runs that the user has just asked'),app.indexOf('function resumeShown'))+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
  +best.slice(best.indexOf('const bestKinds'),best.indexOf('function bestChange'))+source+';this.views=seriesViews;',c);
@@ -62,6 +63,10 @@ assert.match(text(card({searches:[row('1',{status:'paused',step:'search',changes
 // Points won that contradict the estimate are named; a gain of an earlier version, in xG, is not shown as points.
 assert.match(text(card({searches:[row('1',{result:{...result,won:{...result.won,against:true}}})]})),/\+0\.34 与实得积分相悖/);
 assert.match(text(card({searches:[row('1',{result:{...result,won:undefined}})]})),/\+0\.10 \+0\.31 — /);
+// Being continued: every row says what is going on, and the button is gone.
+html=card({searches:[row('1',{status:'queued',resuming:{done:200,total:3860}}),row('2',{status:'paused',resuming:{done:0,total:null}}),row('3',{status:'queued',completed:900}),row('4',{status:'running',stage:'正在选择下一轮的战术'})]});
+assert.match(text(html),/T1 正在核对已完成比赛：200 \/ 3,860 .*T2 正在继续：正在读取已完成的比赛 .*T3 等待继续 .*T4 正在选择下一轮的战术 /);assert.doesNotMatch(html,/data-series-resume/);
+vm.runInContext("resumeAsked.add('2')",c);assert.match(text(card({searches:[row('2',{status:'paused'})]})),/T2 正在继续/);vm.runInContext("resumeAsked.clear()",c);
 // Stopped: one button goes on with all that is left.
 assert.match(card({searches:[row('1',{}),row('2',{status:'cancelled'})]}),/没有测得提升的数值/);assert.doesNotMatch(card({searches:[row('2',{status:'queued'})]}),/没有测得提升/);
 assert.match(card({searches:[row('1',{}),row('2',{status:'paused'}),row('3',{status:'paused'})]}),/data-series-resume>继续全部/);
