@@ -14,6 +14,7 @@ import math
 import sqlite3
 import threading
 from collections import Counter
+from contextlib import closing
 
 import desktop_points as points
 
@@ -141,9 +142,11 @@ class Store:
             self._open()
 
     def sound(self):
-        """Whether the whole file can be read."""
+        """Whether the whole file can be read. Reading goes on meanwhile."""
         try:
-            return self.read('PRAGMA quick_check(1)')[0][0] == 'ok'
+            self._open()
+            with self.writing, closing(self._connect()) as own:
+                return own.execute('PRAGMA quick_check(1)').fetchone()[0] == 'ok'
         except sqlite3.DatabaseError as error:
             if damaged(error):
                 return False

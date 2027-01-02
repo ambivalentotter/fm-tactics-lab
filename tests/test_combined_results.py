@@ -727,6 +727,24 @@ class Reading(Case):
                 return answer
             time.sleep(.02)
 
+    def test_an_experiment_that_ends_is_taken_in_without_being_asked(self):
+        kept = combined._store(app)
+        self.add({'B': scenario()}, [match('B', 1, 1.0)])
+        with patch.object(combined, '_following', False):
+            combined.follow(app)  # not before the app has started up
+            self.assertEqual((combined._worker, kept.experiments(0)), (None, {}))
+            combined.begin(app, 0)
+            deadline = time.time() + 30
+            while 'exp1' not in kept.experiments(0) and time.time() < deadline:
+                time.sleep(.02)
+            self.add({'B': scenario()}, [match('B', 2, 1.0)])
+            combined.follow(app)
+            while len(kept.experiments(0)) < 2 and time.time() < deadline:
+                time.sleep(.02)
+            while combined._worker:
+                time.sleep(.01)
+        self.assertEqual(list(kept.experiments(0)), ['exp1', 'exp2'])
+
     def test_an_experiment_is_read_once_and_then_only_what_was_added(self):
         job = self.add({'B': scenario()}, [match('B', 1, 1.0)])
         answer = self.ask()

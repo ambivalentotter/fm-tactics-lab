@@ -103,6 +103,16 @@ class PackedMatches(MatchLogCase):
         self.assertEqual(reply['tactical_report'], {'matches': 3})
         self.assertEqual(len(unpacked(reply)), 3)
 
+    def test_packed_matches_are_read_one_by_one(self):
+        runs = [{'seed': seed, 'text': '战术 é\n' * (seed % 50), 'more': [1, {'x': ']'}]} for seed in range(300)]
+        for separators in ((',', ':'), (', ', ': ')):
+            packed = storage.pack_runs(json.dumps(runs, ensure_ascii=False, separators=separators).encode('utf8'))
+            self.assertEqual(list(storage.each_run(packed)), runs)
+            self.assertEqual(list(storage.each_run(packed, 97)), runs)
+        self.assertEqual(list(storage.each_run(storage.pack_runs(b'[]'))), [])
+        with self.assertRaises(ValueError):
+            list(storage.each_run(storage.pack_runs(b'[{"seed": 1}, {"se')))
+
 
 if __name__ == '__main__':
     unittest.main()
