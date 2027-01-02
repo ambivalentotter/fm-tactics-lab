@@ -85,10 +85,12 @@ footer.runbar { display: block; padding: 9px 16px 11px; }
 .run-note:empty { display: none; }
 #run-options-toggle i { display: inline-block; margin-inline-start: 8px; border-style: solid; border-width: 0 4px 5px; border-color: transparent transparent currentColor; }
 #run-options-toggle[aria-expanded="true"] i { transform: rotate(180deg); }
-/* How long the next run would be, and what it would change, say nothing while one is being played. */
-.runbar:is([data-state="running"], [data-state="queued"]) :is(#run-match-count, .run-note) { display: none; }
-/* An unfinished experiment can be resumed or cancelled first; a finished one needs no detail. */
-.runbar[data-state="paused"] #run-match-count, .runbar[data-state="complete"] #run-detail { display: none; }
+/* Beside an experiment that plays or waits, the next one shows only its matches, close to its button and at a
+   fixed width: the buttons stay where they are while the settings change. */
+.runbar:is([data-state="running"], [data-state="queued"]) .run-note { display: none; }
+.runbar:is([data-state="running"], [data-state="queued"], [data-state="paused"]) #run-match-count:not(:empty) { min-inline-size: 11em; text-align: end; font-variant-numeric: tabular-nums; }
+.runbar:is([data-state="running"], [data-state="queued"], [data-state="paused"]) :is(.run-each, #run-match-count:has(~ #run:disabled)) { display: none; }
+.runbar[data-state="complete"] #run-detail { display: none; }
 .runbar[data-state="complete"] .run-description { flex: none; }
 /* Pause and Cancel take the place of Run while it cannot be used. */
 .runbar:is([data-state="running"], [data-state="queued"]) #run:disabled { display: none; }

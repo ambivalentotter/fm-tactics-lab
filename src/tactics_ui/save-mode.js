@@ -287,7 +287,9 @@ function updateSaveTotal(){
  const total=career?opponents*(count+(careerTwoRounds?careerRetest:0))*tactics:valid&&state?tacticRunSize().total:0;
  // With several opponents the matches of a tactic are rounded up to an equal share for each.
  const each=career||!valid?count:tacticRunSize().matches;
- runMatchCount.textContent=!valid||!total?'':!career&&plan.tests.length&&total!==each?`每套 ${compareCount(each)} 场 · 共 ${compareCount(total)} 场`:`${compareCount(total)} 场`;
+ // Clearly worse tactics can drop out before all matches are played.
+ const most=!career&&plan.tests.length>2&&tacticTest.drop,all=!career&&plan.tests.length&&total!==each;
+ runMatchCount.innerHTML=!valid||!total?'':(all?`<span class="run-each"><span>每套 ${compareCount(each)} 场</span> · </span>`:'')+`<span>${most?'最多 ':all?'共 ':''}${compareCount(total)} 场</span>`;
  runMatchCount.title=!runMatchCount.textContent||!career&&tactics>2||qualities*tactics*(career?1:opponents)===1?'':
   `${count}${tactics>1?' × 2 套战术':''}${opponents>1?' × 2 个场地':''} × ${qualities} 种实力 = ${total} 场`;
 }

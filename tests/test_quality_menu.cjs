@@ -7,7 +7,7 @@ const inputs=['','underdog','even','favourite'].map(value=>({value,checked:!valu
 const nodes={'#run-matchup-list':{querySelectorAll:q=>inputs.filter(input=>!q.includes(':checked')||input.checked),addEventListener(){},matches:()=>false},
  '#run-matchup-text':{},'#run-venues':{value:''},'#count':{value:'100',checkValidity:()=>true}};
 const ticked={test:[],opponent:[]};
-const c=vm.createContext({state:{},compareCount:value=>value.toLocaleString('en-US'),tacticRunKnown:{},tacticRunKey:()=>'',tacticsTaking:box=>ticked[box],compares:false,drawRunBoard(){},runPlan:()=>({tests:ticked.test,opponents:ticked.opponent,compares:c.compares}),$:id=>nodes[id],window:{addEventListener(){}},saveMode:'free',saveChosen:new Set([1,2]),careerTwoRounds:false,runMatchCount:{},
+const c=vm.createContext({state:{},compareCount:value=>value.toLocaleString('en-US'),tacticRunKnown:{},tacticRunKey:()=>'',tacticsTaking:box=>ticked[box],compares:false,drawRunBoard(){},runPlan:()=>({tests:ticked.test,opponents:ticked.opponent,compares:c.compares}),$:id=>nodes[id],window:{addEventListener(){}},saveMode:'free',saveChosen:new Set([1,2]),careerTwoRounds:false,tacticTest:{drop:false},runMatchCount:{set innerHTML(html){this.textContent=html.replace(/<[^>]*>/g,'');}},
  catalog:{lab_matchups:[['underdog',169],['even',138],['favourite',119]].map(([id,opponent_ca])=>({id,tested_ca:138,opponent_ca}))}});
 vm.runInContext(cut(pool,'const labMatchupNames','function labConditions')+cut(source,'const qualityList','const familiarityInputs')+cut(source,'function updateSaveTotal',"$('#count').addEventListener")
  +cut(source,'function runConditionsText','function historicalConditions')+cut(pool,'function poolAllocate','// ')+cut(runs,'function tacticRunSize','async function tacticRun('),c);
@@ -21,6 +21,9 @@ ticked.test=[{},{}];c.updateSaveTotal();assert.equal(c.runMatchCount.title,'100 
 nodes['#run-venues'].value='both';c.updateSaveTotal();const longest=c.runMatchCount.title;assert.equal(longest,'100 × 2 套战术 × 2 个场地 × 3 种实力 = 1200 场');
 assert.deepEqual(plain(c.runConditions()),{matchups:['underdog','even','favourite'],home_away:true});
 c.compares=true;c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'每套 600 场 · 共 1,200 场');c.saveMode='save';c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'400 场');c.saveMode='free';
+// Clearly worse tactics can drop out of a comparison of three: the total is the most it can take.
+ticked.test=[{},{},{}];c.updateSaveTotal();const all=c.runMatchCount.textContent;assert.match(all,/^每套 600 场 · 共 [\d,]+ 场$/);
+c.tacticTest.drop=true;c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,all.replace('共','最多'));c.tacticTest.drop=false;ticked.test=[{},{}];
 tick('');assert.equal(text(),'不变');assert.deepEqual(inputs.map(input=>input.checked),[true,false,false,false]);
 tick('',false);assert.equal(inputs[0].checked,true);
 const rows=c.catalog.lab_matchups;
