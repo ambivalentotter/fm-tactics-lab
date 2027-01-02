@@ -73,6 +73,8 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // Nothing better so far, and a proof that has no figures yet or already has them.
  assert.match(show('running',{stage:'search',round:3,rounds:6,best:{options:[]},history:[],proof:null}).text,/Best tactic so far against yours: —\nNo tactic looks better than yours so far\./);
+ assert.match(show('running',{stage:'search',round:2,rounds:6,best:{...best,gain:-.06,low:-.31,high:.19},history:[],proof:null}).text,
+  /against yours: -0\.06 xG difference per match \(95% range -0\.31 to \+0\.19\)\nSearch estimate, not yet proven\. Early in a search it can be below 0\./);
  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)}).text,/Search estimate, not yet proven/);
  assert.doesNotMatch(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Search estimate|\+0\.41/);
  view=show('running',{stage:'search',round:3,rounds:6,best,history:[{round:1,matches:2000,gain:.3,low:-.04,high:.6,options:[0]}],proof:null});

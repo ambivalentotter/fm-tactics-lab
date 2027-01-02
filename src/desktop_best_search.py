@@ -36,8 +36,10 @@ learned from the matches. The recommended tactic is the one with the best cautio
 CAUTION standard errors (and PRICE for each change when more than roles is searched), so a change without support of its own is left out, and a strong
 tactic may keep all its settings. Two players who swap places in one phase are one change throughout: proposed, judged,
 paid for, removed and listed as one, with an effect of their own that all role choices for the two share. A few options may have a large effect of their own: the matches say which.
-The model's own gain of the best of many candidates is too high, most of all after the first round, when its tactic
-has changes that were never played together. So the estimate is a share of it (HONEST), and its error grows with it (FAR).
+The model's own gain of the best of many candidates is too high, most of all after the first round: its tactic has
+changes that were never played together, and the user's own tactic is not played in the search. So the estimate lies
+between the model's gain and what such picks were worth where nothing supports them (UNTRIED). The less sure the model
+is of the gain, the nearer it is to the second (HALF), and the wider its range (OFF). Early on it can be below 0.
 
 settings['start'] (optional) holds effects learned from earlier matches, {'role|0|Winger': [value, sd], ...}.
 They are a starting point only: the search weighs "true as given", "half true" and "worthless" by how well
@@ -61,9 +63,10 @@ CHANGED = {'cell': .35, 'player': .12, 'team': .35, None: .4}   # chance that ro
 MOVES = 3               # players moved per phase in one tactic
 CHAINS_TRIED = 8        # chains of two or three moves tried for a tactic
 ADDED = 6               # single moves tried beside those it has
-HONEST = .6             # share of the model's gain that fresh matches confirmed
-DOUBT = .2              # and how far they were off, in xG
-FAR = .5                # and as a share of the model's gain
+# The estimate shown, in xG. Fitted to later and fresh matches about the picks of every round of 17 searches from 15 tactics.
+HALF = .12              # standard error at which half of the model's gain counts
+UNTRIED = -.25          # what a pick is worth if the model knows nothing about it
+OFF = .25               # and how far such picks are from that
 CAUTION_WIDE = 1.       # when more than roles is searched: more options, more chances to be fooled
 PRICE = .01             # xG each change must add, unless only roles are searched
 WIDE_LEAST = 2000       # fewest search matches when more than roles is searched (a budget of 2,500)
@@ -604,7 +607,7 @@ class learn:
         chosen = self._cautious(self._pick(self.effects))
         self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])
         gain, error = self._gain([chosen])[0]
-        self.estimate = (unit * HONEST * gain, unit * math.hypot(HONEST * error, DOUBT, FAR * gain)) if chosen else None
+        self.estimate = _shown(gain, error, unit) if chosen else None
 
     def _promising(self, gram, right, usual, spread):
         """Features to keep when many options would get a part of their own; None keeps all."""
@@ -844,6 +847,12 @@ class learn:
                 piece.append((sum(mean[self.blocks + name] * x for name, x in vector.items()), _forward(lower, load)))
             self._pieces[key] = piece
         return self._pieces[key]
+
+
+def _shown(gain, error, unit=1.):
+    """(gain, standard error) to show for a pick, from the model's own."""
+    known = 1 / (1 + (error / HALF) ** 2)
+    return unit * (known * gain + (1 - known) * UNTRIED), unit * OFF * math.sqrt(1 - known)
 
 
 def _large(lower, mean, size, usual, i, rare):

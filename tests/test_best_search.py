@@ -142,6 +142,28 @@ class V12(unittest.TestCase):
         self.assertIn(0, points.best['options'])
         self.assertAlmostEqual(points.noise, .624 * xg.noise, 1)
 
+    def test_the_estimate_shown_follows_how_sure_the_model_is(self):
+        sure, unsure, half = m._shown(.3, .01), m._shown(.9, .6), m._shown(.3, m.HALF)
+        self.assertAlmostEqual(sure[0], .3, 1)                      # many matches: the model's gain, with a small error
+        self.assertLess(sure[1], .03)
+        self.assertLess(unsure[0], 0)                               # next to none: what such picks were worth
+        self.assertGreater(unsure[0] + 1.96 * unsure[1], 0)
+        self.assertAlmostEqual(half[0], (.3 + m.UNTRIED) / 2)
+        errors = [m._shown(.3, error)[1] for error in (.02, .05, .1, .2, .4)]
+        self.assertEqual(errors, sorted(errors))
+        self.assertEqual(m._shown(.3, .1, .624), tuple(.624 * value for value in m._shown(.3, .1)))
+
+    def test_a_search_among_equal_tactics_promises_nothing(self):
+        s = make([THREE, THREE], [(p, i, THREE[i], r) for p in (0, 1) for i in range(1, 11) for r in 'ABCDEF'])
+        states = [run(s, lambda row: 0., 600, seed)[1] for seed in range(1, 9)]
+        found = [state for state in states if state.best['options']]
+        self.assertGreater(len(found), 2)
+        own = [state._gain([tuple(state.best['options'])])[0][0] for state in found]
+        self.assertGreater(sum(own) / len(own), .1)                 # the model alone is taken in by luck
+        self.assertLess(sum(state.estimate[0] for state in found) / len(found), .05)
+        for state in found:
+            self.assertLess(abs(state.estimate[0]), 1.96 * state.estimate[1])
+
     def test_nothing_skipped_and_version(self):
         self.assertEqual(m.VERSION, 12); self.assertFalse(hasattr(m, 'WORTH')); self.assertFalse(hasattr(m.learn, '_open'))
         self.assertEqual(best.VERSION, 12006)

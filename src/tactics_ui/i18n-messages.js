@@ -1332,6 +1332,7 @@ window.FM27EnglishMessages = {
  "第一轮搜索结束后才有估计。": "The estimate comes after the first round of the search.",
  "目前没有看起来更好的战术。": "No tactic looks better than yours so far.",
  "这是搜索的估计，尚未证实。": "Search estimate, not yet proven.",
+ "这是搜索的估计，尚未证实。搜索初期，估计可能低于 0。": "Search estimate, not yet proven. Early in a search it can be below 0.",
  "只测了主场：这是每个主场的差距，不是赛季中每场的差距。": "Home matches only: this is the gap per home match, not per match of a season.",
  "搜索估计，尚未证实": "search estimate, not yet proven",
  "目前最佳战术与原战术相比，每场估计积分 {}（95% 区间 {} ～ {}）": "Best tactic so far against yours: {} estimated points per match (95% range {} to {})",
