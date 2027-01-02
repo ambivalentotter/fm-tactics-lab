@@ -62,6 +62,8 @@ An estimate describes the matches played: these opponents, venues and team quali
 - Figures are plain averages over the matches, so the total depends on how many matches of each kind were played. It shows its make-up.
 - The 95% range uses the spread within groups of matches with the same opponent, circumstances and venue, so differences between circumstances do not count as luck. Matches that share a seed can move together; the larger of the two errors counts. Degrees of freedom are Welch's, at most the number of seeds less one.
 - The range for points is at least as wide as with one more win, draw and defeat. A single match has no range.
+- From 100 matches the estimated points of a tactic are shown: the average points its scores are worth and, from about 1,000 matches, also the points won, weighted for the least error. xG is left out, because between unequal teams it misses the points a tactic really wins. The range covers the luck of the matches and the error of the score itself.
+- The matches of each experiment are read once. The summary is kept in `tactic-record.sqlite` in the data folder; it can be deleted and is then made again. The same match counts once. Files with test matches in the folder `record` of the data folder count as well; the page has a switch for them.
 
 ## Detailed analysis
 
