@@ -75,7 +75,7 @@ function openBestTactic(){
  function drawRows(){
   get('list').innerHTML=rows.map(row=>{
    const problem=seriesProblem(row)||sizes.get(sizeKey(row))?.problem;
-   return `<button type="button" id="best-row-${row.id}" data-best-row="${row.id}" aria-pressed="${row===shown}"><b translate="no">${esc(row.name)}</b><small>${seriesSummary(row)}</small>${problem?`<small class="over">${esc(problem)}</small>`:''}</button>`;}).join('');
+   return `<button type="button" id="best-row-${row.id}" data-best-row="${row.id}" aria-pressed="${row===shown}"><b translate="no">${esc(row.name)}</b><small>${seriesSummary(row,seriesShared.same&&rows.length>1)}</small>${problem?`<small class="over">${esc(problem)}</small>`:''}</button>`;}).join('');
   all('row').forEach(button=>button.onclick=()=>{shown=rows.find(row=>row.id===button.dataset.bestRow);bestView.shown=shown.id;bestView.picked.clear();draw();});
   get('source').innerHTML=career?'':ticked()?`<button type="button" class="button small" data-best-list-open>更改战术…</button>${rows.length>seriesMost?`<p class="tiny over">最多 ${seriesMost} 套测试战术</p>`:''}`
    :`<div class="segmented">${[0,1].map(side=>`<button type="button" data-best-side="${side}" aria-pressed="${side===bestView.side}" class="${side===bestView.side?'active':''}">${side?'客队':'主队'}</button>`).join('')}</div> <button type="button" class="button small" data-best-list-open>选择其他战术…</button>`;

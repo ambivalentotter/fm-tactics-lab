@@ -429,6 +429,9 @@ class LineUps(SeasonCase):
         self.work()
         self.assertEqual((job['status'], job['completed']), ('error', 2))
         self.assertIn('开赛体能', job['error'])
+        # The same match would end it again, so the page offers no way to go on.
+        self.assertEqual(app.resume_refusal(job), job['error'])
+        self.assertEqual(self.resume(400)['error'], job['error'])
 
 
 class BigSquad(SeasonCase):

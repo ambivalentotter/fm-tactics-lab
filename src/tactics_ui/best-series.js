@@ -48,9 +48,9 @@ function seriesProblem(row){
  return !choice.kinds.length?'请选择可以改动的内容':seriesPerPlayer(choice)&&!choice.players.size?'请至少选择一名球员':
   choice.kinds.includes('position')&&!seriesPlaces(row,choice)?'请为至少一名球员选择可以改踢的位置':'';
 }
-// One short line: what may change in this tactic.
-function seriesSummary(row){
- const choice=seriesChoice(row),parts=bestKinds.filter(([kind])=>choice.kinds.includes(kind)).map(([,label])=>label);
+// One short line: what may change in this tactic. Brief: without the kinds, where they are the same for all.
+function seriesSummary(row,brief=false){
+ const choice=seriesChoice(row),parts=brief&&seriesPerPlayer(choice)?[]:bestKinds.filter(([kind])=>choice.kinds.includes(kind)).map(([,label])=>label);
  if(seriesPerPlayer(choice))parts.push(`${choice.players.size} 名球员`);
  if(choice.kinds.includes('position'))parts.push(`${seriesPlaces(row,choice)} 个位置`);
  if(choice.phases.length===1)parts.push(bestPhases[choice.phases[0]]);
@@ -94,13 +94,13 @@ function seriesCard(id,selected){
  const playing=row=>['queued','running'].includes(row.status),jobs=[...view.searches,...view.last?[view.last]:[]],busy=jobs.some(row=>playing(row)||resumeNote(row))||view.preparing;
  const left=jobs.some(row=>!['complete','queued','running'].includes(row.status));
  const last=view.last,ranked=last?.table?.leader!=null,ranking=ranked&&last.id!==selected;
- // The report of the final round itself starts with the ranking.
+ // The report of the final round itself starts with the ranking, which so always stands below the searches.
  const note=view.problem?`<p class="notice"><span>最后一轮未能开始：</span>${esc(view.problem)}</p>`:!last&&!busy&&!left&&!view.final?'<p class="tiny muted">战术之间还没有排名：请进行最后一轮。</p>':'';
  const button=busy?'':left?'<button type="button" class="button primary" data-starts="more" data-series-resume>继续全部</button>':!last?'<button type="button" class="button primary" data-starts="more" data-series-resume>进行最后一轮</button>':'';
- return head+(ranking?compareVerdict(seriesFinalJob(view))+tacticTableHtml(seriesRanking(view)):'')+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
+ return head+(view.preparing?'<p class="tiny muted">正在准备最后一轮</p>':'')+note+(button?`<div class="best-actions">${button}</div>`:'')+
   `<div class="table-scroll"><table class="series-table"><thead><tr><th>战术</th><th>进度</th><th>原版净 xG</th><th>新版净 xG</th><th>估计积分提升 <small>95% 区间</small></th><th>改动</th><th></th></tr></thead><tbody>${view.searches.map(row=>seriesRow(row,selected)).join('')}
   ${last?`<tr ${last.id===selected?'aria-current="true"':''}><th scope="row">最后一轮</th><td>${playing(last)&&last.status==='running'&&!resumeNote(last)?'比赛进行中':seriesState(last)} <small>${compareCount(last.completed)} / ${compareCount(last.total)}</small></td><td colspan="4"></td><td>${last.id===selected?'<small>显示在下方</small>':`<button type="button" class="button small" data-series-open="${last.id}">打开</button>`}</td></tr>`:''}</tbody></table></div>
-  </div></section>`;
+  ${ranking?`<h4>最后一轮</h4>${compareVerdict(seriesFinalJob(view))}${tacticTableHtml(seriesRanking(view))}`:''}</div></section>`;
 }
 const seriesReportPrevious=tacticalReport;
 tacticalReport=function(job){return (job.series?seriesCard(job.series.id,job.id):'')+seriesReportPrevious(job);};

@@ -280,6 +280,9 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   const rows=html.match(/<table class="best-changes">[^]*?<tbody>([^]*?)<\/tbody>/)[1].match(/<tr>[^]*?<\/tr>/g);
   assert.equal(rows.length,2);
   for(const text of ['Ann','Bea','Attacking Midfielder','Central Midfielder','互换位置'])assert.ok(rows[0].includes(text),text);
+  // A changed role names the position once, beside the player; a new position stands before the role.
+  const role={...cell(5,'Ann','MC','MC'),option:'Playmaker',baseline_option:'Box-to-Box'},one=english(context.tacticalReport({id:'j2',status:'complete',tactical_screen:{...settings,options:[role,cell(8,'Bea','AMC','MC')]},tactical_report:{stage:'done',round:6,rounds:6,best:{...best,options:[0,1],changes:undefined},history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}}}));
+  assert.equal(one.match(/Central Midfielder/g).length,2);assert.match(one,/Playmaker\s+Box-to-Box/);assert.match(one,/Your tactic/);
   assert.match(html,/<td>2<\/td><\/tr><\/tbody><\/table><\/div><\/details>/);
  }
  // So are those of a proof, which are not in its matches but were played.

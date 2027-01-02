@@ -74,7 +74,7 @@ const pages={
  attribute:card('关键属性总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
  'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
   +['战术 A','战术 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
- 'save match':name('Save match')+overview+conditions+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head+matches+note
+ 'save match':name('Save match')+overview+conditions+card('各对手的结果','table-scroll','section')+batch+head+matches+note
   +card('整批球员进球与助攻','card-body','section','event-distribution save-leaderboards'),
  season:name('Season')+conditions+batch+card('赛季模拟','card-body','section','season-summary').replace('"card-body">','"card-body"><details data-fold-key="season-settings"><summary>赛季设置</summary></details>')
   +card('各赛季','table-scroll','section','season-seasons')+card('逐轮赛果','table-scroll','section','season-rounds')+head+matches+note,
@@ -161,7 +161,7 @@ assert.deepEqual(Array.from(page.matchTactics(job,'A_0_A',entry),text),['Press',
 assert.deepEqual(Array.from(page.matchTactics(job,'A_0_H'),text),['Old 被测','多套对手战术']);
 const compared={tactical_screen:{compare:1,tactics:[{name:'One'},{name:'Two'}],contexts:[{reverse:0,opponent:'Rovers'},{reverse:1,opponent:'Rovers'}]}};
 assert.deepEqual(Array.from(page.matchTactics(compared,'M1-0'),text),['Two 被测','Rovers']);assert.deepEqual(Array.from(page.matchTactics(compared,'M0-1'),text),['Rovers','One 被测']);
-assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['战术 B 被测','客队']);
+assert.deepEqual(Array.from(page.matchTactics({},'B'),text),['战术 B 被测','对手']);
 // Find best tactic: the tactic played against the opponent of its context, home side first.
 const bestJob={tactical_screen:{best:1,contexts:[{opponent:'Rovers',reverse:0},{opponent:'Rovers',reverse:1}]}};
 assert.deepEqual(Array.from(page.matchTactics(bestJob,'S0-1f'),text),['候选战术 被测','Rovers']);

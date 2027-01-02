@@ -45,6 +45,7 @@ async function environment(system,browser){
  assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(en.context.window.FM27I18n.label('Lions · 客场复测 · 10场'),'Lions · Away retest · 10 matches');assert.equal(en.context.window.FM27I18n.label('客场复测'),'客场复测');
+ assert.equal(en.context.window.FM27I18n.label('未入比赛名单'),'Not in the matchday squad');
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 2 次'),'2 engines restarted');
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 1 次'),'1 engine restarted');
  assert.equal(en.context.window.FM27I18n.translate('重赛 1 场'),'1 match replayed');
@@ -58,6 +59,10 @@ async function environment(system,browser){
   const club=text('张 三俱乐部');en.mutate(club);assert.equal(club.data,'张 三俱乐部');
   delete en.context.saveOpponents;
  }
+ // Text put together from words has no stray spaces, and a part after a comma begins small unless a name does.
+ for(const [text,english] of [['比赛重要性（双方共用）','Match importance (both teams)'],['默认／手动设置','Default / Set manually'],['0／0／10','0 / 0 / 10'],['选择 .fm 存档','Select .fm Save'],['95% 区间 32.0% — 80.7%','95% range 32.0% to 80.7%'],
+  ['每个主场约 +0.19（95% 区间 +0.02 ～ +0.37）','about +0.19 per home match (95% range +0.02 to +0.37)'],['势均力敌：-0.666，4 对','Evenly matched: -0.666, 4 pairs']])assert.equal(translate(text),english);
+ assert.match(translate('选择「按球员」'),/“By player”/);
  assert.equal(translate('立刻反击'),'Counter-Attack');
  assert.equal(translate('重新组织防守'),'Regroup');
  assert.equal(translate('立即反抢'),'Counter-Press');

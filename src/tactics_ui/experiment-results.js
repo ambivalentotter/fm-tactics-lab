@@ -6,26 +6,12 @@ function completedMatchResult(job){
  return job?.status==='complete'&&Number.isFinite(job.metrics?.B?.win_rate)&&job.metrics.B.n>0;
 }
 
-function winRateComment(job){
- if(!completedMatchResult(job))return '';
- const rate=job.metrics.B.win_rate;
- if(rate<0||rate>1)return '';
- if(rate<.3)return '你就是胡雪飞再世吧';
- if(rate<.4)return '董事会决定再给你三场';
- if(rate<.5)return '球迷群里还在为你吵架';
- if(rate<.6)return '这套战术值得另存一份';
- if(rate<.7)return '董事会连夜上调了你的解约金';
- if(rate<.8)return '全论坛都在等你发战术包';
- if(rate<.9)return '对手开始研究怎么逼平你了';
- if(rate<1)return '瓜迪奥拉发来了好友申请';
- return '全胜！球场门口准备立雕像了';
-}
-
 function historyBaseline(job, jobs, choice){
- if(!completedMatchResult(job)||choice===false)return null;
+ // Compared only with the experiment the user picks.
+ if(!completedMatchResult(job)||!choice)return null;
  const candidates=jobs.filter(other=>other.id!==job.id&&completedMatchResult(other)
   &&(other.experiment_type||'match')===(job.experiment_type||'match'));
- if(choice)return candidates.find(other=>other.id===choice)||null;
+ if(choice!=='auto')return candidates.find(other=>other.id===choice)||null;
  if(!job.comparison_context)return null;
  return candidates.filter(other=>other.created<job.created
   &&other.comparison_context?.settings===job.comparison_context.settings)
@@ -380,7 +366,6 @@ function experimentOverview(job){
  const difference=(value,base,digits,suffix='',lowerIsBetter=false)=>previous?
   resultDelta(value,base,digits,suffix,lowerIsBetter,comparable):'';
  const side=job.schedule?'己方胜率':'主队胜率';
- const comment=winRateComment(job);
  const scope=careerResultScope(job);
  const mode=baseline?(sameSample?'相同种子及对手安排':comparable?'不同种子或对手安排':
   '比赛设置不同或旧记录缺少校验信息'):'';
@@ -400,11 +385,10 @@ function experimentOverview(job){
     ${range(abBounds(figures.range))}</div>
    <div class="card metric"><small>场均 xG / 对手 xG</small><strong>${abNumber(figures.xg)} <span class="muted">/ ${abNumber(figures.xga)}</span></strong>
     <div class="sub">进球 / 失球 ${goals(figures.gf,figures.ga)}</div></div>`);
- const overview=`${scope?`<h3 class="result-round-scope">主统计 · ${scope}</h3>`:''}
+ const overview=`${!scope?'':`<h3 class="result-round-scope">${scope==='复测'&&!compare?`只计第二轮：${current.n} / ${job.runs?.length||job.completed} 场`:`主统计 · ${scope}`}</h3>`}
   <div class="metric-grid">
    ${lead}<div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
-    <div class="sub">95% 区间 ${pct(current.win_interval[0])} ～ ${pct(current.win_interval[1])}</div>
-    ${comment?`<div class="win-rate-comment">${comment}</div>`:''}</div>
+    <div class="sub">95% 区间 ${pct(current.win_interval[0])} ～ ${pct(current.win_interval[1])}</div></div>
    <div class="card metric"><small>胜 / 平 / 负</small><strong>${current.wins} <span class="muted">/ ${current.draws} / ${current.losses}</span></strong>
     <div class="sub">${current.n.toLocaleString('en-US')} 场有效完整比赛</div></div>
    ${figures?.xgd==null?`<div class="card metric"><small>场均进球 / 失球</small><strong>${goals(current.goals_for,current.goals_against)}</strong></div>`:''}
@@ -415,6 +399,13 @@ function experimentOverview(job){
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
+// When an experiment was made: the day in words where it is near, and the time to the minute.
+function historyTime(created,now=new Date()){
+ const made=new Date(created*1000),language=window.FM27I18n.language,midnight=date=>new Date(date.getFullYear(),date.getMonth(),date.getDate());
+ const days=Math.round((midnight(now)-midnight(made))/864e5),time=made.toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'});
+ return `${days===0?FM27I18n.translate('今天'):days===1?FM27I18n.translate('昨天'):made.toLocaleDateString(language,made.getFullYear()===now.getFullYear()?{day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'})} ${time}`;
+}
+const historyState={complete:'已完成',cancelled:'已取消',interrupted:'已中断',paused:'已暂停',error:'有比赛失败',queued:'等待中',running:'进行中'};
 function openExperimentPicker(baseline){
  const id=selectedJob.id;
  const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
@@ -424,16 +415,19 @@ function openExperimentPicker(baseline){
  dialog.innerHTML=`<h2>${baseline?'选择历史对照':'历史实验'}</h2>
   <input type="search" aria-label="查找实验" placeholder="按名称搜索" data-filter>
   ${baseline?`<div class="experiment-picker-options">
-   <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
-   <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
+   <button type="button" class="button small ${choice==='auto'?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
+   <button type="button" class="button small ${choice?'':'active'}" data-baseline="off">关闭历史对照</button></div>`:''}
   ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}" data-old-name="${esc(job.old_name||'')}">
-   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${esc(FM27I18n.translate(jobProgress(job)))} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
+   <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.status==='complete'||!historyState[job.status]?'':`<b>${historyState[job.status]}</b> · `}${esc(FM27I18n.translate(jobProgress(job)))} · ${[historyTime(job.created),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}<p class="muted" data-no-match hidden>没有符合的实验</p></div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
  const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
  dialog.querySelector('[data-filter]').oninput=event=>{
   search=event.target.value.trim().toLocaleLowerCase();narrow();
  };
- const narrow=()=>entries.forEach((button,index)=>button.hidden=!(button.textContent+' '+(button.dataset.oldName||'')).toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+ const narrow=()=>{
+  entries.forEach((button,index)=>button.hidden=!(button.textContent+' '+(button.dataset.oldName||'')).toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+  dialog.querySelector('[data-no-match]').hidden=!entries.length||entries.some(button=>!button.hidden);
+ };
  if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
  const applyChoice=value=>{
   if(value===undefined)historyBaselines.delete(id);else historyBaselines.set(id,value);
@@ -441,7 +435,7 @@ function openExperimentPicker(baseline){
   render();
  };
  for(const button of dialog.querySelectorAll('[data-baseline]')){
-  button.onclick=()=>applyChoice(button.dataset.baseline==='auto'?undefined:false);
+  button.onclick=()=>applyChoice(button.dataset.baseline==='auto'?'auto':undefined);
  }
  for(const button of entries)button.onclick=async()=>{
   if(baseline)return applyChoice(button.dataset.experiment);

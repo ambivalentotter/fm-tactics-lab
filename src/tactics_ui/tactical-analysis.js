@@ -144,7 +144,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <div data-lab-conditions></div>
  <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
  <div class="attribute-options">
- <label>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
+ <label data-summary>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
  </div>
  <div data-lab-automatic><div class="attribute-options">
  <label>按此差异规划场数（每场估计积分） ${select(catalog.lab_targets.targets.map(value=>({id:value,label:value.toFixed(2)})),catalog.lab_targets.target,'data-lab-target')}<small class="lab-estimate-line over" data-lab-target-problem hidden></small></label>
@@ -153,14 +153,15 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>两项组合效应 ${select([{id:'flag',label:'顺带标记（不加场次）'},{id:'size',label:'按目标差异寻找（更多场次）'}],'flag','data-lab-interactions')}</label>
  </div><p class="tiny muted" data-lab-promise></p></div>
  <div data-lab-manual hidden><div class="attribute-options">
- <label>探索种子数 <input type="number" data-lab-discovery min="4" max="100" value="8" required><small class="lab-estimate-line over" data-lab-discovery-range hidden>请输入 4–100 的整数</small></label>
- <label>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required><small class="lab-estimate-line over" data-lab-verification-range hidden>请输入 2–200 的整数</small></label>
+ <label data-summary>探索种子数 <input type="number" data-lab-discovery min="4" max="100" value="8" required><small class="lab-estimate-line over" data-lab-discovery-range hidden>请输入 4–100 的整数</small></label>
+ <label data-summary>复测种子数 <input type="number" data-lab-verification min="2" max="200" value="32" required><small class="lab-estimate-line over" data-lab-verification-range hidden>请输入 2–200 的整数</small></label>
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
  <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div></details>
  <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label>
  <label><input type="checkbox" data-lab-events>记录红黄牌（红黄牌上限需要）</label></div>
  <p data-lab-estimate role="status"></p>
+ <p data-lab-by-hand><button type="button" class="button small">手动设定场数</button></p>
  <div class="dialog-actions"><button type="button" class="button" data-lab-reset>重置</button>
  <button type="submit" class="button primary" data-starts disabled>开始</button></div></form>`;
  const get=name=>dialog.querySelector('[data-lab-'+name+']'),form=dialog.querySelector('form');
@@ -185,6 +186,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    event_details:get('events').checked};
  }
  function estimate(){
+  get('by-hand').hidden=get('plan').value==='manual';
   get('promise').textContent=automaticPromise(Number(get('confidence').value));
   clearTimeout(estimateTimer);
   const current=++requestNumber;
@@ -327,6 +329,11 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
    chosenPositions.clear();chosenRoles.clear();if(stale)return;
    saved.positions.forEach(id=>chosenPositions.add(id));saved.roles.forEach(([id,role])=>chosenRoles.set(id,role));}}});
  get('reset').onclick=()=>memory.reset(()=>openTacticalLab(kind));
+ get('by-hand').onclick=event=>{
+  if(!event.target.closest('button'))return;
+  get('plan').value='manual';dialog.querySelector('[data-sampling]').open=true;
+  get('plan').dispatchEvent(new Event('input',{bubbles:true}));get('discovery').focus();
+ };
  dialog.onclose=()=>{clearTimeout(estimateTimer);dialog.remove();};
  dialog.showModal();
  // Twice: the first pass sets the fields that decide what the other menus offer.
@@ -503,6 +510,15 @@ function jobProgress(job){
  const projected=Math.min(job.total,Math.max(job.completed,Math.round(job.projected/step)*step));
  return `${count(job.completed)} / 约 ${count(projected)}`;
 }
+// What was found, in a sentence above the table. Nothing while the retests go on.
+function labHeadline(settings,state){
+ const found=settings.options.map((option,index)=>({option,...state.options[index]?.retest})).filter(row=>row.delta>0).sort((a,b)=>b.delta-a.delta);
+ const real=found.filter(row=>row.state==='real'),best=real[0]||found[0];
+ if(state.stage!=='done'&&!real.length)return '';
+ const named=row=>`<b>${esc(optionTitle(row.option,settings.kind))}</b> <span>${labEstimated(settings)?'估计积分变化':'净 xG 变化'}</span> ${labSigned(row.delta,2)}`;
+ if(real.length)return `<p class="best-verdict better"><span>已证实优于原战术：</span>${named(best)}${real.length>1?` <span>另有 ${real.length-1} 项</span>`:''}</p>`;
+ return `<p class="best-verdict unclear"><span>没有选项被证实优于原战术。</span>${best?` <span>最接近的是</span> ${named(best)}`:''}</p>`;
+}
 function automaticReport(job){
  if(job.earlier_version)return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div><div class="card-body"><p class="notice">由早期版本生成，此版本无法显示。</p></div></section>`;
  const settings=job.tactical_screen,plan=settings.plan,state=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:{stage:'screen',options:[],pairs:[]};
@@ -541,7 +557,7 @@ function automaticReport(job){
   pooled&&state.stage!=='screen'?`<p class="tiny muted">没有发现两项组合效应。</p>`:'';
  return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><div><h3>${tacticalLabNames[settings.kind]}</h3>
  <div class="subtitle">${progress}</div></div></div>
- <div class="card-body"><p>${estimated?`目标估计积分差 ${settings.target.toFixed(2)}`:`目标净 xG 差异 ${settings.target.toFixed(2)}`} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
+ <div class="card-body">${labHeadline(settings,state)}<p>${estimated?`目标估计积分差 ${settings.target.toFixed(2)}`:`目标净 xG 差异 ${settings.target.toFixed(2)}`} · 可信度 ${Math.round((settings.confidence??.95)*100)}% · ${settings.direction==='improve'?'仅提升':'提升与下降'}${state.baseline_matches?` · 原战术 ${count(state.baseline_matches)} 场`:''}${limit}</p>
  ${labConditionsSummary(settings)}${labLeftOut(settings)}${labLimitsPanel(settings)}
  <div data-lab-table>${labNotice(job)}<div class="table-scroll"><table><thead>${pooled?`<tr>${tacticalHeader('option','位置与选项','rowspan="2"')}${labScoreHeader('rowspan="2"')}${tall(columns[0])}<th colspan="2">组合初筛</th><th colspan="2">独立复测</th>${matchupGroup(settings)}${labFigureHeaders('rowspan="2"')}</tr>
  <tr>${columns.slice(1).map(header).join('')}${matchupHeaders(settings)}</tr>`:

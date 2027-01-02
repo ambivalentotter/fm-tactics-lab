@@ -81,7 +81,7 @@ window.FM27I18n = (() => {
   const retest=/^(.+) · (主场|客场)复测 · (\d+)场$/s.exec(value.trim());
   if(retest)return `${label(retest[1])} · ${retest[2]==='主场'?'Home':'Away'} retest · ${retest[3]} ${retest[3]==='1'?'match':'matches'}`;
   const [,base,number]=/^(.*?)((?: #| )\d+)?$/s.exec(value.trim());
-  if(!number&&base!=='主队'&&base!=='客队') return value;
+  if(!number&&!['主队','客队','未入比赛名单'].includes(base)) return value;
   const text=known(base);
   return text===undefined?value:text.trim()+(number||'');
  }
@@ -114,7 +114,7 @@ window.FM27I18n = (() => {
  }
  function translate(source, protectedNames = names) {
   if (language !== 'en') return source;
-  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ');
+  if (!cjk.test(source)) return source.replaceAll(' ～ ',' to ').replace(/\s*／\s*/g,' / ');
   // A message of several lines holds one statement per line.
   if (source.includes('\n') && !Object.hasOwn(messages, source.trim())) return source.split('\n').map(line=>translate(line, protectedNames)).join('\n');
   const whole = source.trim();
@@ -129,9 +129,12 @@ window.FM27I18n = (() => {
     text = text.split(name).join(token); held.push(name);
    }
   }
-  text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `))
+  // A part after a comma goes on in the sentence, so it begins small, unless a name such as Steam or FM27 does.
+  const small = (before,english) => /[，；]$/.test(before) && /^[A-Z][a-z]/.test(english) && !/^(Steam|Windows|Football|FM|English|Chinese)/.test(english) ? english[0].toLowerCase()+english.slice(1) : english;
+  text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, (phrase,...rest)=>` ${rest.at(-2) ? dictionary[phrase] : small(all.slice(0,at),dictionary[phrase])} `) : ` ${small(all.slice(0,at),dictionary[word])} `))
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
-   .replace(/\s+([,;:.!?)])/g,'$1').replace(/\(\s+/g,'(')
+   .replace(/\s*／\s*/g,' / ').replace(/[「“]\s*/g,' “').replace(/\s*[」”]/g,'” ')
+   .replace(/\s+([,;:!?)]|\.(?![A-Za-z]))/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);
   text=text.replace(/^([a-z])/,(letter)=>letter.toUpperCase());
@@ -172,6 +175,8 @@ window.FM27I18n = (() => {
   .then(()=>new Promise(resolve=>document.readyState==='loading'?document.addEventListener('DOMContentLoaded',resolve,{once:true}):resolve()))
   .then(()=>{
    document.documentElement.lang=language;
+   // Until the language is known the title is the same in both; the version may stand behind it already.
+   if(document.title)document.title=document.title.replace(/^FM27/,language==='en'?'FM27 Tactics Lab':'FM27 战术实验室');
    if(language==='en'){
     // Slots take their English names by id: a phrase cannot tell a slot from a role of the same name.
     if(typeof desktopPositionNames!=='undefined')Object.assign(desktopPositionNames,window.FM27EnglishPositions);

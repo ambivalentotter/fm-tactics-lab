@@ -209,7 +209,9 @@ const detailedAnalysis=(()=>{
   const html=previousResults();
   if(!detailedAnalysis.offered(selectedJob))return html;
   detailedAnalysis.remember(); // the old tables are still on the page
-  return html+abDetails('analysis','详细分析：对手实力、进球时段与球员',`<div id="detailed-analysis" class="analysis">${detailsShown.get('analysis')?detailedAnalysis.content(selectedJob):''}</div>`);
+  // Strength groups need several opponents.
+  const opponents=new Set(Object.values(selectedJob.schedule||{}).map(game=>game.opponent_key)).size;
+  return html+abDetails('analysis',opponents>1?'详细分析：对手实力、进球时段与球员':'详细分析：进球时段与球员',`<div id="detailed-analysis" class="analysis">${detailsShown.get('analysis')?detailedAnalysis.content(selectedJob):''}</div>`);
  };
  bind=function(){
   previousBind();

@@ -92,6 +92,7 @@ function desktopPlayerControls(){
  if($('#bulk-apply'))$('#bulk-apply').onclick=()=>{
   const id=+bulk.value,value=+$('#bulk-value').value;if(!Number.isFinite(value)||value<1||value>20){toast('属性显示值应在 1–20 之间');return;}
   const scope=$('#bulk-scope').value,targets=scope==='player'?[player]:scope==='starters'?team().lineup:team().players.map((_,i)=>i);let n=0;
+  rememberTeamBulk(side,team(),teamBulkRoster(team()),'position',[id]);
   for(const i of targets)if(desktopAttributeVisible(id,desktopIsKeeper(i))){team().players[i].attributes[id]=Math.round(value*5);n++;}save();render();toast(`已修改 ${n} 名适用球员`);
  };
 }

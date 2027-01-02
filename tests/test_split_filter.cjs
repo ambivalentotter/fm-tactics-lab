@@ -65,6 +65,8 @@ const gap=job('gap');gap.tactical_report.groups.matchups[0][0]=null;show(gap);as
 // Nothing to split by: no table and no filter.
 show(job('plain',40,'complete',{contexts:[0,1].flatMap(entry=>[0,1].map(reverse=>({entry,matchup:'even',reverse})))}));
 assert.deepEqual(order(),['compare-grid']);assert.equal(menu('quality'),null);assert.match(workspace.text,/各对手净 xG/);
+// Against one opponent the ranking says it all.
+{const one=job('single');one.tactical_screen.opponent_names=['Diamond'];one.tactical_report.groups.opponents=one.tactical_report.groups.opponents.map(row=>row.slice(0,1));show(one);assert.deepEqual(order(),['compare-matchups']);assert.doesNotMatch(workspace.text,/各对手净 xG/);}
 assert.equal(requests.length,0);
 
 // The filter. Another experiment starts with everything.

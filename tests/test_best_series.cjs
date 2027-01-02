@@ -28,6 +28,7 @@ assert.equal(c.seriesProblem(a),'');
 assert.deepEqual(plain(c.seriesSelection(a).positions),{0:{9:['AMCL']},1:{9:['AML']}});assert.equal(c.seriesSelection(a).experimental,true);
 first.players.add(10);assert.deepEqual(plain(c.seriesSelection(a).positions[0]),{9:['AMCL','STC'],10:['AMC']});first.players.delete(10);
 assert.match(c.seriesSummary(a).replace(/<[^>]*>/g,''),/角色 · 位置 · 10 名球员 · 2 个位置/);
+assert.match(c.seriesSummary(a,true).replace(/<[^>]*>/g,''),/^10 名球员 · 2 个位置/);
 // The same for the other tactic: by position, whatever the shirt. A position the first one lacks keeps its own choice.
 const second=c.seriesChoice(b);second.players.delete(1);
 c.seriesCopy(a,b);
@@ -74,7 +75,7 @@ assert.match(card({searches:[row('1',{}),row('2',{status:'paused'}),row('3',{sta
 html=card({final:false,searches:[row('1',{result,changes:4}),row('2',{nothing:true})]});
 assert.match(html,/战术之间还没有排名/);assert.match(html,/data-series-resume>进行最后一轮/);assert.match(html,/没有找到更好的战术/);
 assert.match(card({problem:'disk full',searches:[row('1',{})]}),/最后一轮未能开始：<\/span>disk full/);
-// With it, the ranking of all of them stands first.
+// With it, the ranking of all of them stands below the searches, as on the page of the final round.
 const columns=['matches','net','variance','freedom','xg','xga','gf','ga','points'],figures=net=>({figures:[1000,net,.002,900,1.5+net,1.5,2,1,1.4]});
 const last={id:'9',status:'complete',completed:3000,total:3000,tactics:['T1','T2','T1 · new'],table:{stage:'done',columns,leader:2,behind:[0],tactics:[figures(.1),figures(.2),figures(.3)],pairs:[[],[[.003,900]],[[.003,900],[.003,900]]]}};
 html=card({last,searches:[row('1',{result,changes:4}),row('2',{nothing:true})]});
@@ -82,6 +83,6 @@ assert.doesNotMatch(html,/NaN|undefined|null/);assert.match(text(html),/T1 · ne
 {const judged=structuredClone(last);judged.table.tactics.forEach((row,index)=>{row.estimate=[-.2,-.05,0][index];});const shown=card({last:judged,searches:[]});assert.match(text(shown),/T1 · new 估计积分最高。/);assert.match(text(shown),/ 估计积分，与对照之差/);
  // All of it at home: the figures are points per home match.
  assert.match(text(card({last:{...judged,home:true},searches:[]})),/主场估计积分，与对照之差/);}
-assert.ok(html.indexOf('data-tactic-table="series"')<html.indexOf('series-table'));assert.doesNotMatch(html,/data-table-open|data-compare-tick|data-series-resume/);
+assert.ok(html.indexOf('data-tactic-table="series"')>html.indexOf('series-table'));assert.doesNotMatch(html,/data-table-open|data-compare-tick|data-series-resume/);
 assert.equal(c.tacticalReport({id:'x'}),'the report');
 console.log('Several searches verified');

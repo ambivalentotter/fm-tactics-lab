@@ -64,7 +64,10 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
   bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
  vm.runInContext(tacticNames+fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
- assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
+ assert.equal(c.historyBaseline(now,c.history),null);
+ assert.equal(c.historyBaseline(now,c.history,'auto').id,'Earlier');
+ assert.doesNotMatch(c.experimentOverview(now),/metric-delta/);
+ vm.runInContext("historyBaselines.set('Now','Earlier')",c);
  const html=c.experimentOverview(now);
  assert.match(html,/战术 A.*Same FMF/s);
  assert.match(html,/战术 B.*Same FMF/s);
@@ -82,9 +85,22 @@ test('the experiment history gives the same progress as the page of the experime
  const job={id:'a',name:'Lab',status:'cancelled',completed:8,total:218780,projected:9537,created:1,tactical_screen:{automatic:7}};
  const c=context({selectedJob:job,history:[job,{id:'b',name:'Run',completed:1200,total:1500,created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],resultFilterBind(){},
   FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
+ vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
  c.openExperimentPicker(false);
- assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
+ // One that did not simply finish says how it stands.
+ assert.match(shown,/<small><b>已取消<\/b> · 8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
+ const now=new Date(2027,0,2,12),at=(...day)=>c.historyTime(new Date(...day)/1000,now);
+ assert.match(at(2027,0,2,9,5),/^今天 09:05/);assert.match(at(2027,0,1,23,59),/^昨天 11:59/);assert.match(at(2026,11,24,8),/^Dec 24, 2026 08:00/);
+});
+test('a search of the history without a match says so',()=>{
+ const element=more=>({hidden:false,textContent:'',dataset:{},...more}),entry=element({textContent:'Adelaide',dataset:{experiment:'a'}}),none=element({hidden:true}),search=element();
+ const dialog={set innerHTML(_){},querySelectorAll:what=>what==='[data-experiment]'?[entry]:[],querySelector:what=>what==='[data-filter]'?search:what==='[data-no-match]'?none:element(),showModal(){}};
+ const c=context({selectedJob:{id:'a'},history:[{id:'a',name:'Adelaide',status:'complete',created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],jobProgress:()=>'',resultFilterBind(){},resultExperimentShown:()=>true,
+  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
+ vm.runInContext(fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
+ c.openExperimentPicker(false);
+ const type=value=>{search.oninput({target:{value}});return [entry.hidden,none.hidden];};
+ assert.deepEqual(type('lions'),[true,false]);assert.deepEqual(type('ade'),[false,true]);
 });
 test('the experiment history also finds an experiment by the name it had before',()=>{
  const input={},button={set onclick(_){}};let entries=[];
@@ -93,7 +109,7 @@ test('the experiment history also finds an experiment by the name it had before'
  const c=context({selectedJob:{id:'b'},history:[{id:'a',name:'Optimizer-Press-01',old_name:'Find best tactic #03',created:1},{id:'b',name:'Cup final',created:1}],historyBaselines:new Map(),
   esc:String,jobProgress:()=>'',runConditionsText:()=>[],resultFilterBind(){},resultExperimentShown:()=>true,
   FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
+ vm.runInContext(fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
  c.openExperimentPicker(false);
  const found=text=>{input.oninput({target:{value:text}});return entries.filter(entry=>!entry.hidden).map(entry=>entry.id).join('');};
  assert.deepEqual(['best tactic #03','optimizer','cup','undefined',''].map(found),['a','a','b','','ab']);
@@ -103,6 +119,11 @@ test('a run that ended without figures is not said to be preparing',()=>{
  vm.runInContext('const resumeNote=()=>"";'+fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
  for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
  assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
+ assert.equal(c.notice({status:'error',error:'no answer',stage:'正在准备'}),'<div class="results-error">no answer</div>');
+ assert.match(c.notice({status:'error',error:"Expecting ',' delimiter: line 1 column 8586 (char 8585)"}),/title="Expecting[^>]*>有一场比赛的日志无法读取。已完成的场次已保留。</);
+ // Why it cannot be continued, unless the error says so already.
+ assert.match(c.notice({status:'error',error:'broke',resume_refusal:'older rules',completed:1,total:2}),/broke<\/div><div class="notice">older rules/);
+ assert.doesNotMatch(c.notice({status:'error',error:'broke',resume_refusal:'broke',completed:1,total:2}),/notice/);
  assert.match(c.notice({status:'error',stage:'stopped early'}),/stopped early/);
  for(const status of ['queued','running'])assert.match(c.notice({status}),/正在准备/);
 });
@@ -115,25 +136,6 @@ test('the import of a league says how many tactics were equal and how many were 
  assert.equal(text(4,['old','a'],{source:'real_ai',skipped:[1]}),'已导入 4 套真实AI战术。相同的战术只列一次，少列 2 套。1 套未能导入');
  assert.equal(text(2,['old'],{source:'mixed'}),'已导入 2 套真实AI战术与预设');
  assert.equal(text(0,['old']),'已导入 0 套战术');
-});
-test('win rate comments use the completed current tactic and strict band boundaries',()=>{
- const c=context({});
- vm.runInContext(fragment('experiment-results.js','function completedMatchResult','function historyBaseline'),c);
- const job={status:'complete',metrics:{A:{n:20,win_rate:1},B:{n:20,win_rate:0}}};
- const bands=[0,.3,.4,.5,.6,.7,.8,.9,1].map(rate=>{
-  job.metrics.B.win_rate=rate;
-  return c.winRateComment(job);
- });
- assert.equal(bands[0],'你就是胡雪飞再世吧');
- assert.equal(new Set(bands).size,9);
- assert.ok(bands.every(Boolean));
- job.metrics.B.win_rate=.29999;
- assert.equal(c.winRateComment(job),bands[0]);
- job.status='running';
- assert.equal(c.winRateComment(job),'');
- job.status='complete';
- job.metrics.B.n=0;
- assert.equal(c.winRateComment(job),'');
 });
 test('late save status cannot overwrite a new import of the same cached save',async()=>{
  let oldReply,rendered=0,loaded=0;
@@ -262,6 +264,15 @@ test('historical conditions and round labels use the completed experiment',()=>{
  job.round_results[2].completed=1;
  assert.equal(c.careerResultScope(job),'复测');
  assert.equal(c.careerResultScope(job,true),'两轮合计');
+});
+test('the two rounds name and rank the tactics only where there are two',()=>{
+ const c=context({esc:String,pct:x=>x+'%',isComparison:j=>j.mode==='comparison',comparedName:(j,g)=>'战术 '+g});
+ vm.runInContext(fragment('league-testing.js','const careerRoundLeader','function careerResultScope'),c);
+ const m={n:8,win_rate:50,wins:4,draws:0,losses:4},round=groups=>({name:'复测',seed_first:1,seed_last:8,ranking:Object.keys(groups),metrics:groups});
+ const heads=html=>[...html.matchAll(/<th>(.*?)<\/th>/g)].map(row=>row[1]),cells=html=>html.match(/<td>/g).length;
+ const one=c.careerRoundResults({test_rounds:[{}],round_results:{2:round({B:m})}}),two=c.careerRoundResults({mode:'comparison',test_rounds:[{}],round_results:{2:round({B:m,A:m})}});
+ assert.deepEqual(heads(one),['轮次','场数','胜率','胜／平／负','种子范围']);assert.equal(cells(one),5);
+ assert.deepEqual(heads(two),['轮次','方案','场数','胜率','胜／平／负','种子范围','排名']);assert.equal(cells(two),14);assert.match(two,/本轮实测领先/);
 });
 test('save leaderboards rank goals and assists independently',()=>{
  const c=context({esc:String,resultPlayerName:p=>p.name});
