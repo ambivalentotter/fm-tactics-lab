@@ -137,6 +137,28 @@ def _read(directory, state):
     return records, {**state, 'base': base}
 
 
+def each(directory, state, first=0):
+    """The counted matches without their evidence, one after the other as they finished, from the ``first`` + 1st on.
+
+    Each record is checked. ValueError if not all of them are there; the matches before the damage have been given.
+    """
+    if not state['records']:
+        return
+    with open(directory / LOG, 'rb') as stream:
+        data, at, left = b'', 0, state['bytes']
+        for number in range(state['records']):
+            while not (record := _record(data, at)):
+                # Read on, at least as much as is still unread of what is held, so that a long record ends soon.
+                block = stream.read(min(left, max(1 << 20, len(data) - at)))
+                if not block:
+                    raise ValueError('比赛记录已损坏')
+                left -= len(block)
+                data, at = data[at:] + block, 0
+            at = record[2]
+            if number >= first:
+                yield json.loads(record[0])
+
+
 def _pages(records):
     return b'[' + b','.join(record[0] for record in records) + b']'
 

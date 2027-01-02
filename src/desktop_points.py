@@ -197,6 +197,7 @@ class Measure:
         self.spread = math.sqrt(self.luck[-1][-1])  # luck of one match in the figure with the least of it
         self.measures = lru_cache(1 << 18)(self.work_out)   # a run's table is worked out again and again from the same matches
         self._reach = lru_cache(None)(self._reach)
+        self.halves = lru_cache(4096)(self._halves)
         self.looks = lru_cache(256)(self._looks)
 
     # Matches
@@ -255,6 +256,42 @@ class Measure:
         if usual and total:
             parts = (usual, parts[0][1]), parts[1]
         return total, math.fsum(part for part, _ in parts) ** 2 / math.fsum(part * part / free for part, free in parts) if total else 1e6
+
+    # One tactic
+    #
+    # The same estimate as the level of one tactic: the points of both teams divided by two, plus half the gap to its
+    # opponents, by the three figures and the weights for a gap between two tactics with as many matches each.
+    # For even teams only: in a favourite's or an underdog's matches it misses the points a tactic really wins by .1 to .3.
+
+    def calm_half(self, goals, conceded, xg, conceded_xg, shots, conceded_shots, on_target, conceded_on_target):
+        """Half the gap in the calm score of one match. Seen from the other team it is the same with the other sign."""
+        return (self.work_out(goals, conceded, xg, conceded_xg, shots, conceded_shots, on_target, conceded_on_target)[-1]
+                - self.work_out(conceded, goals, conceded_xg, xg, conceded_shots, shots, conceded_on_target, on_target)[-1]) / 2
+
+    def _halves(self, goals, conceded):
+        """(points of both teams divided by two, half the gap in points, half the gap in the goal score) of one match."""
+        # The chances, here 0, change the calm score only.
+        (own, scored), (other, against) = (self.work_out(*score, *[0.] * 6)[:2] for score in ((goals, conceded), (conceded, goals)))
+        return (own + other) / 2, (own - other) / 2, (scored - against) / 2
+
+    def of_one(self, matches, middle, gaps):
+        """Estimated points per match of one tactic between even teams, or None with too few matches.
+
+        Averages over its matches: ``middle`` and ``gaps`` as from halves(), with calm_half() as the last gap.
+        """
+        if matches < self.least:
+            return None
+        return min(3., max(0., middle + math.fsum(map(mul, self.weights(2 / matches), gaps))))
+
+    def error_of_one(self, variance, freedom, half, weight):
+        """(variance, degrees of freedom) of of_one() with what the scores themselves miss, as in error().
+
+        ``half``: the estimated level over the middle; ``variance`` and ``freedom``: from the spread of the matches.
+        """
+        leaning = math.fsum(w for w, scaled in zip(weight, self.scaled) if scaled)
+        other = self.misfit_of(weight, 1) + (half * leaning * self.worth_error[0]) ** 2
+        total = variance + other
+        return total, total * total / (variance * variance / freedom + other * other / self.freedom)
 
     # Gaps between whole tactics
 

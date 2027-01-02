@@ -6,30 +6,43 @@ set pieces with takers and captain, familiarity, match settings and engine. A ma
 with the same seed played the same match, whichever tactic each of them was testing.
 
 New experiments save these fingerprints for every match input in fingerprint.json, with the
-versions of the app. Older ones are worked out from their saved inputs when first asked for. What is needed of a
-finished experiment is kept in a cache folder beside the experiments. A match whose inputs cannot be
-established is left out and counted.
+versions of the app. Older ones are worked out from their saved inputs. What is needed of the finished matches is
+taken in once, in the background, and kept in one file (desktop_record_store.py), from which the page is answered.
+Only what is new is read: experiments that were added, continued or deleted, and files with matches from tests in
+the folder "record" beside the experiments. A match whose inputs cannot be established is left out and counted.
 """
 import hashlib
 import json
 import math
 import queue
+import re
+import sqlite3
 import struct
 import threading
 import time
+import zlib
 from array import array
 from collections import Counter
-from itertools import chain
+from itertools import chain, islice
+from pathlib import Path
 
 import desktop_legality as legality
 import desktop_match_files as match_files
+import desktop_match_log as match_log
+import desktop_points as points
+import desktop_record_store as record_store
 
+MEASURE = points.now()
 VERSION = 4
-CACHE = 'combined-cache'
+CACHE = 'combined-cache'  # what is worked out before it is taken in, and the files of earlier versions
+STORE = 'tactic-record.sqlite'
+TESTS = 'record'  # a folder with files of test matches, see _import()
+TESTS_FORMAT = 2
+TEST = 'test:'  # begins the id of an experiment from such a file
+CHUNK = 2000  # matches read at once
 SHARE = 100  # tactics of one experiment from which on separate processes work them out
 FINGERPRINTS = 'fingerprint.json'
 UNNAMED = '当前对手'  # what the app calls an opponent without a name
-TURNED = {'underdog': 'favourite', 'favourite': 'underdog'}  # the team quality as the other team sees it
 # Input record kinds that make up a team's tactic. Every other record describes the setting.
 PARTS = {'mentality': (3,), 'team': (2, 60), 'positions': (4, 5, 7, 14, 18), 'player': (6,),
          'opposition': (20, 21)}
@@ -37,12 +50,13 @@ TACTIC_KINDS = frozenset(kind for kinds in PARTS.values() for kind in kinds)
 CONDITIONS = (61, 63)  # familiarity and match importance, which the page shows by name
 PLAYERS = (1, 11, 15, 17)
 SETPIECES = (30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 64)  # with takers and captain
-MOST_SETUPS = 20  # different squads, set pieces or engines that a tactic's record tells apart
 ENGINE_FIELDS = ('native_dll_sha256', 'engine_resource_fingerprint', 'fixture_sha256', 'host_sha256')
 
-_memory = {}
-_catalogue = (None, None)
+_stores = {}
+_checked = set()
+_failed = {}  # experiments that cannot be read: tried again in the next session, or after a change
 _queue = []
+_following = False
 _progress = {'done': 0, 'total': 0, 'name': ''}
 _worker = None
 _guard = threading.Lock()
@@ -72,6 +86,27 @@ def _swap(app, scenario):
     scenario['teams'] = [app.transplant_team(teams[1], 0), app.transplant_team(teams[0], 1)]
     if 'experimental_execution' in scenario:
         scenario['experimental_execution'] = scenario['experimental_execution'][::-1]
+
+
+LINES = tuple(map(re.compile, ('D[LCR]|WB', 'DM', 'M', 'AM', 'ST')))
+
+
+def _shape(app, payload, side):
+    """A team's formation with and without the ball, such as ['4-2-3-1', '3-2-5']; None if the game makes its tactic."""
+    count = struct.unpack_from('<I', payload, 8)[0]
+    end = 12 + 20 * count
+    if payload[:8] == b'FM27CFG2' and not struct.unpack_from('<I', payload, end + 8 + 288 * side + 272)[0]:
+        return None
+    places = {phase * 16 + (app.OOP_MAP[side][index] if phase else index): cell['position']
+              for phase, cells in enumerate(app.DEFAULT['teams'][side]['phases']) for index, cell in enumerate(cells)}
+    names = {item['mask']: name for name, item in app.POSITIONS.items()}
+    places.update((slot, names[mask]) for kind, of, slot, _, mask in struct.iter_unpack('<5I', payload[12:end]) if kind == 5 and of == side)
+    found = []
+    for phase in (0, 1):
+        counts = Counter(next((line for line, start in enumerate(LINES) if start.match(name)), None)
+                         for slot, name in places.items() if slot // 16 == phase)
+        found.append('-'.join(str(counts[line]) for line in range(len(LINES)) if counts[line]))
+    return found
 
 
 def _generated(generation, side):
@@ -167,6 +202,18 @@ class _Experiment:
             best = 'best' in self.settings
             return not options or best and (variant[0] == 'T' or bool(self.settings.get('rating')))
         return not self.settings or variant in self.baselines
+
+    def start(self, variant):
+        """In a search: 1 for the tactic it started from, 0 for one it found. None for everything else."""
+        if not self.planned or 'best' not in self.settings or self.settings.get('rating') or not self.whole(variant):
+            return None
+        return int(not self.app.tactical_analysis.planner(self.settings).parse_label(self.settings, variant)[0])
+
+    def shape(self, variant, stem, side):
+        try:
+            return _shape(self.app, _read(self.directory, self.input_file(variant, stem)), side)
+        except (OSError, ValueError, KeyError, struct.error):
+            return None
 
     def bases(self):
         if self._bases is None:
@@ -291,14 +338,38 @@ def _familiarity(value):
 
 # Saved fingerprints -------------------------------------------------------------
 
+class _Texts(dict):
+    """Fingerprints by file stem, each kept as its text: a search has thousands, and as objects they take ten times the room."""
+
+    def get(self, stem):
+        text = super().get(stem)
+        return None if text is None else json.loads(text)
+
+    def put(self, stem, value):
+        self[stem] = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+_space = re.compile(r'[\s,:]*')
+
+
 def _stored(app, directory):
+    found, decoder = _Texts(), json.JSONDecoder()
     try:
-        saved = json.loads((directory / FINGERPRINTS).read_text(encoding='utf8'))
-        if saved['version'] == VERSION and saved['defaults'] == _digest(app.DEFAULT):
-            return saved['inputs']
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return {}
+        text = (directory / FINGERPRINTS).read_text(encoding='utf8')
+        place = re.search(r'"inputs"\s*:\s*\{', text)
+        head = json.loads(text[:place.end()] + '}}')
+        if head['version'] != VERSION or head['defaults'] != _digest(app.DEFAULT):
+            return found
+        at = _space.match(text, place.end()).end()
+        while text[at] != '}':
+            stem, at = decoder.raw_decode(text, at)
+            start = _space.match(text, at).end()
+            at = decoder.raw_decode(text, start)[1]
+            found[stem] = text[start:at]
+            at = _space.match(text, at).end()
+        return found
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return _Texts()
 
 
 class Recorder:
@@ -342,17 +413,18 @@ class Recorder:
                     before = len(inputs)
                 variant, stem, scenario = item
                 if stem not in inputs:
-                    inputs[stem] = {**_entry(app, experiment, variant, scenario, app.encode_scenario(scenario, began=legality.PLAYED)),
-                                    'tested': experiment.side_and_context(variant)[0], 'whole': experiment.whole(variant)}
+                    inputs.put(stem, {**_entry(app, experiment, variant, scenario, app.encode_scenario(scenario, began=legality.PLAYED)),
+                                      'tested': experiment.side_and_context(variant)[0], 'whole': experiment.whole(variant)})
                     self.stop.wait(3 * (time.perf_counter() - began))
         except Exception:
             pass
         try:
             if experiment and len(inputs) > before:
                 from desktop_storage import write_text_atomic
-                write_text_atomic(directory / FINGERPRINTS, [json.dumps(
-                    {'version': VERSION, 'app_version': app.APP_VERSION, 'fork_version': app.FORK_VERSION, 'defaults': _digest(app.DEFAULT), 'inputs': inputs},
-                    ensure_ascii=False, separators=(',', ':'))])
+                head = json.dumps({'version': VERSION, 'app_version': app.APP_VERSION, 'fork_version': app.FORK_VERSION,
+                                   'defaults': _digest(app.DEFAULT), 'inputs': {}}, ensure_ascii=False, separators=(',', ':'))
+                write_text_atomic(directory / FINGERPRINTS, [
+                    head[:-2], ',\n'.join(f'{json.dumps(stem)}:{text}' for stem, text in inputs.items()), '}}'])
         except OSError:
             pass
 
@@ -374,24 +446,27 @@ def _solve(experiment, variant, stem):
         return 'version'
 
 
-def prepare(app, job, runs, step=lambda done: None, solved=None):
-    """What the record of a tactic needs of one experiment's finished matches.
+def _experiment(app, job):
+    return _Experiment(app, job, json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8')))
+
+
+def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None):
+    """What the record of a tactic needs of some of an experiment's finished matches.
 
     ``solved`` holds _solve() results by file stem, where they were worked out beforehand.
     """
     tactics, settings, inputs, matches, excluded = [], [], [], [], Counter()
-    data = {'tactics': tactics, 'settings': settings, 'inputs': inputs, 'matches': matches, 'excluded': excluded}
+    data = {'tactics': tactics, 'settings': settings, 'inputs': inputs, 'matches': matches, 'excluded': excluded, 'groups': []}
     if job.get('experiment_type') == 'setpiece_episode':
         excluded['setpiece'] += len(runs)
         return data
     try:
-        provenance = json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8'))
-        experiment = _Experiment(app, job, provenance)
+        experiment = experiment or _experiment(app, job)
     except (OSError, ValueError, KeyError, TypeError):
         excluded['record'] += len(runs)
         return data
     resolved, known = {}, {}
-    groups = {((job.get('schedule') or {}).get(run['variant']) or {}).get('group', run['variant']) for run in runs}
+    data['groups'] = sorted({((job.get('schedule') or {}).get(run['variant']) or {}).get('group', run['variant']) for run in runs})
     matchup = (job.get('run_conditions') or {}).get('matchup') or {}
 
     def index(table, *value):
@@ -411,7 +486,7 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
             return saved
         try:
             tested, spec, context = experiment.side_and_context(variant)
-            whole = experiment.whole(variant)
+            whole, start = experiment.whole(variant), experiment.start(variant)
         except (ValueError, KeyError, IndexError, TypeError):
             return 'version'
         snapshot = (job.get('tactic_snapshots') or {}).get(spec.get('group', variant)) or {}
@@ -422,17 +497,26 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
         if names[1 - tested] in ('', UNNAMED):
             names[1 - tested] = saved['sides'][1 - tested]['name']
         quality = spec.get('matchup') or context.get('matchup') or matchup.get('id')
+        if quality is None and not job.get('attribute_screen'):
+            # Nobody chose how strong the teams are. Teams that are not equally good all the same say nothing about a tactic.
+            alike = _alike(app, _read(experiment.directory, experiment.input_file(variant, stem)))
+            if alike is False:
+                return 'uneven'
+            quality = 'even' if alike else None
         sides = [None, None]
         for side, own in enumerate(saved['sides']):
-            level = quality if side == tested else TURNED.get(quality, quality)
+            level = quality if side == tested else record_store.TURNED.get(quality, quality)
             place = index(settings, {
                 'id': own['setting'], 'quality': level, 'importance': saved['importance'], 'setup': own['setup'], 'about': own['about'],
                 'familiarity': saved['familiarity'][::-1] if side else saved['familiarity']})
             sides[side] = [index(tactics, {'id': own['tactic'], 'name': names[side], 'parts': own['parts']}), place,
                            int(side != tested or whole)]
-        return index(inputs, {'match': saved['match'], 'sides': sides, 'tested': tested,
-                              # Which of the two it was, if the experiment compares A and B.
-                              'group': spec.get('group', variant) if groups == {'A', 'B'} else ''}, stem)
+            if sides[side][2] and 'shape' not in tactics[sides[side][0]]:
+                tactics[sides[side][0]]['shape'] = experiment.shape(variant, stem, side)
+        group = spec.get('group', variant)
+        return index(inputs, {'match': saved['match'], 'sides': sides, 'tested': tested, 'stem': stem, 'start': start,
+                              # Which of the two it was, for an experiment that compares A and B.
+                              'group': group if group in ('A', 'B') else ''}, stem)
 
     for number, run in enumerate(runs):
         if not number % 100:
@@ -455,44 +539,98 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
         if len(xg) != 2 or not all(map(math.isfinite, xg)):
             excluded['noxg'] += 1
             continue
-        matches.append([resolved[key], run.get('played_seed', run['seed']), *score, *xg])
+        matches.append([resolved[key], points.seed_played(run), *score, *xg, _calm(score, xg, teams)])
     return data
 
 
-# Reading and caching -------------------------------------------------------------
-
-def _match_rows(app, job):
-    """The finished matches, through the app's own readers and without their evidence."""
-    with app.HISTORY_LOCK:
-        with app.LOCK:
-            if 'runs' in job:
-                return list(job['runs'])
-            if '_page_runs' in job:
-                return job['_page_runs']
-        if '_log' in job:
-            return app.read_log(job, False)
-        from desktop_storage import read_page_runs
-        return read_page_runs(job['_dir'])
-
-
-def _key(app, job):
-    # The encoding of inputs comes from the app's defaults, so another version reads again.
-    return [VERSION, _digest(app.DEFAULT), job.get('completed'), job.get('finished'), job.get('status')]
-
-
-def _cached(app, job):
-    """The prepared experiment, or None if it must be read (again)."""
-    key = _key(app, job)
-    data = _memory.get(job['id'])
-    if data is None:
-        try:
-            data = json.loads((app.RUNS.parent / CACHE / f'{job["id"]}.json').read_text(encoding='utf8'))
-        except (OSError, ValueError):
-            return None
-    if data.get('key') != key:
+def _calm(score, xg, teams):
+    """What the match says in the program's estimate of points, by its chances. None without shots."""
+    try:
+        shots = [float(team[name]) for name in ('shots', 'shots_on_target') for team in teams]
+    except (KeyError, TypeError, ValueError):
         return None
-    _memory[job['id']] = data
-    return data
+    return MEASURE.calm_half(*score, *xg, *shots) if all(map(math.isfinite, shots)) else None
+
+
+# Uneven teams ---------------------------------------------------------------------
+
+OUTFIELD = (15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 32, 33, 35, 37, 38, 41, 43, 44, 49, 51, 52, 53, 54, 57, 58, 60, 61, 66, 67, 68)
+KEEPING = (26, 27, 28, 29, 30, 31, 34, 36, 47)
+# Where a player's familiarity with a position stands among his attributes.
+FAMILIARITY = {'GK': 0, 'SW': 1, 'DL': 2, 'DC': 3, 'DCR': 3, 'DCL': 3, 'DR': 4, 'DMC': 5, 'DMR': 5, 'DML': 5, 'ML': 6, 'MC': 7, 'MCL': 7, 'MCR': 7, 'MR': 8,
+               'AML': 9, 'AMC': 10, 'AMCL': 10, 'AMCR': 10, 'AMR': 11, 'ST': 12, 'STR': 12, 'STL': 12, 'WBL': 13, 'WBR': 14}
+CONDITION = (15, 16, 18, 20, 21, 22)  # of a player's profile: condition, sharpness, fatigue, cohesion, club cohesion, morale
+UNLIKE = .5  # how far apart two teams' averages may be, on the scales of 1 to 100 and 1 to 20
+
+
+def _alike(app, payload):
+    """Whether the starters of both teams are equally good, by the input that was sent. None for the teams of a save."""
+    if payload[:8] != b'FM27CFG1':
+        return None
+    count, = struct.unpack_from('<I', payload, 8)
+    records = list(struct.iter_unpack('<5I', payload[12:12 + 20 * count]))
+    if any(record[0] == 65 for record in records):
+        return None
+    named, teams = {item['mask']: name for name, item in app.POSITIONS.items()}, []
+    for side, base in enumerate(app.DEFAULT['teams']):
+        players, lineup, profile = [list(player) for player in app.NATIVE_ATTRIBUTES[side]], list(base['lineup']), {}
+        places = {phase * 16 + (app.OOP_MAP[side][slot] if phase else slot): cell['position']
+                  for phase, cells in enumerate(base['phases']) for slot, cell in enumerate(cells)}
+        for kind, of, first, second, value in records:
+            if of != side:
+                continue
+            if kind == 1:
+                players += [[0] * len(players[0]) for _ in range(first + 1 - len(players))]
+                players[first][second] = value
+            elif kind == 5:
+                places[first] = named.get(value)
+            elif kind == 11:
+                lineup[first] = value
+            elif kind == 15 and second in CONDITION:
+                profile[first, second] = value
+        starters = [players[number] for number in lineup]
+        teams.append((
+            [_mean([player[place] for player in starters[1:] for place in OUTFIELD]), _mean([starters[0][place] for place in KEEPING]),
+             _mean([starters[slot if slot < 16 else app.OOP_MAP[side].index(slot % 16)][FAMILIARITY[place]] for slot, place in places.items()
+                    if place in FAMILIARITY])],
+            [_mean([profile[number, field] for number in lineup]) if all((number, field) in profile for number in lineup) else None
+             for field in CONDITION]))
+    (own, state), (other, their) = teams
+    return state == their and all(abs(one - two) <= UNLIKE for one, two in zip(own, other))
+
+
+def _mean(values):
+    return math.fsum(values) / len(values)
+
+
+# Reading ------------------------------------------------------------------------
+
+def _finished(app, job, first=0):
+    """The finished matches without their evidence, as they finished, from the ``first`` + 1st on."""
+    from desktop_storage import each_run, read_page_runs
+    with app.LOCK:
+        held, log = job.get('runs', job.get('_page_runs')), job.get('_log')
+        held = None if held is None else list(held)
+    if held is None and log:
+        yield from match_log.each(job['_dir'], log, first)
+        return
+    if held is not None:
+        if all('sequence' in run for run in held):
+            held.sort(key=lambda run: run['sequence'])
+        yield from held[first:]
+        return
+    with app.HISTORY_LOCK:
+        packed = read_page_runs(job['_dir'], True)
+    yield from islice(each_run(packed), first, None)
+
+
+def _mark(run):
+    """Recognises the match up to which an experiment was taken in."""
+    return _digest(run['variant'], (run.get('tactic_pool_entry') or {}).get('index'), run['seed'], run['result']['score'])
+
+
+def _key(job):
+    return json.dumps([job.get('completed'), job.get('finished')])
 
 
 def _playing(app):
@@ -505,39 +643,41 @@ def _solved(app, job, runs, key):
 
     Every finished share is added to a file, from which a later start goes on.
     """
-    if job.get('experiment_type') == 'setpiece_episode':
-        return None
     try:
         provenance = json.loads((job['_dir'] / 'provenance.json').read_text(encoding='utf8'))
-        experiment = _Experiment(app, job, provenance)
-        todo = {}
+        experiment, todo = _Experiment(app, job, provenance), {}
+        inputs = len(experiment.hashes) if experiment.hashes or provenance.get('pool') else math.inf
+        if inputs - len(experiment.stored) < SHARE:
+            return None
         for run in runs:
             pool = run.get('tactic_pool_entry')
             stem = _stem(experiment, run['variant'], pool.get('index') if pool else None)
-            todo[stem] = run['variant']
+            if stem not in experiment.stored:
+                todo[stem] = run['variant']
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if len(todo) < SHARE:
         return None
     folder = app.RUNS.parent / CACHE
     part = folder / f'{job["id"]}.part'
-    solved = {}
+    solved = _Texts()
     try:
         lines = part.read_text(encoding='utf8').split('\n')
         if json.loads(lines[0]) == key:
             for line in lines[1:]:
-                solved.update(json.loads(line))
+                for stem, value in json.loads(line):
+                    solved.put(stem, value)
     except (OSError, ValueError, IndexError):
         pass  # No such file, or its last line was cut off; what was read before it stands.
     try:
         folder.mkdir(exist_ok=True)
-        part.write_text('\n'.join([json.dumps(key), *([json.dumps(list(solved.items()))] if solved else [])]),
-                        encoding='utf8')
+        part.write_text('\n'.join([json.dumps(key), *(f'[[{json.dumps(stem)},{text}]]' for stem, text in solved.items())]), encoding='utf8')
     except OSError:
         pass
 
     def emit(share):
-        solved.update(share)
+        for stem, value in share:
+            solved.put(stem, value)
         _progress.update(match=len(solved), matches=len(todo), unit='tactics')
         try:
             with open(part, 'a', encoding='utf8') as stream:
@@ -555,131 +695,302 @@ def _solved(app, job, runs, key):
     return solved
 
 
+def _earlier(app, job):
+    """The fingerprints an earlier version of the app prepared of an experiment, as from _solved(), or None."""
+    try:
+        data = json.loads((app.RUNS.parent / CACHE / f'{job["id"]}.json').read_text(encoding='utf8'))
+        if data['key'][:4] != [VERSION, _digest(app.DEFAULT), job.get('completed'), job.get('finished')]:
+            return None
+        experiment = _experiment(app, job)
+        place, solved = {}, _Texts()
+        for number, seed, *result in data['matches']:
+            key = seed, *result
+            place[key] = number if place.get(key, number) == number else None
+        for run in _finished(app, job):
+            pool = run.get('tactic_pool_entry')
+            stem = _stem(experiment, run['variant'], pool.get('index') if pool else None)
+            if stem in solved or run.get('verified') is False:
+                continue
+            try:
+                number = place.get((points.seed_played(run), *run['result']['score'], *(float(team['xg']) for team in run['statistics']['teams'])))
+            except (KeyError, TypeError, ValueError):
+                number = None
+            if number is None:
+                continue  # The same result in two inputs: which one it was is not known, and it is worked out again.
+            entry, sides = data['inputs'][number], []
+            for tactic, setting, _ in entry['sides']:
+                tactic, setting = data['tactics'][tactic], data['settings'][setting]
+                sides.append({'tactic': tactic['id'], 'name': tactic['name'], 'parts': tactic['parts'],
+                              'setting': setting['id'], 'setup': setting['setup'], 'about': setting['about']})
+            solved.put(stem, {'sides': sides, 'match': entry['match'], 'familiarity': setting['familiarity'][::-1],
+                              'importance': setting['importance']})
+        return solved
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+# Taking in ----------------------------------------------------------------------
+
+def _store(app):
+    path = app.RUNS.parent / STORE
+    with _guard:
+        if path not in _stores:
+            _stores[path] = record_store.Store(path, [VERSION, _digest(app.DEFAULT)])
+        return _stores[path]
+
+
+class _Deleted(Exception):
+    """The experiment was deleted while it was read."""
+
+
+def _take(app, store, job):
+    """Take in an experiment, or what was added to it since the last time."""
+    key, known = _key(job), store.experiments(0).get(job['id'])
+    about = {'name': job.get('name') or '', 'created': job.get('created')}
+    last, more = None, 0
+    if known and known[3] and 0 < known[3] <= (job.get('completed') or 0):
+        # Finished matches are only added to. If that does not hold, all is read again.
+        last = next(_finished(app, job, known[3] - 1), None)
+        more = known[3] if last and _mark(last) == known[4] else 0
+    solved = None
+    if not more:
+        solved = _earlier(app, job) or _solved(app, job, _finished(app, job), key)
+    count, runs = more, _finished(app, job, more)
+    with store.change() as change:
+        change.experiment(job['id'], folder=job['_dir'].name, more=bool(more))
+        try:
+            experiment = _experiment(app, job)
+        except (OSError, ValueError, KeyError, TypeError):
+            experiment = None
+        while some := list(islice(runs, CHUNK)):
+            change.add(prepare(app, job, some, lambda done: _progress.update(match=count + done, matches=job.get('completed') or 0, unit='matches'),
+                               solved, experiment))
+            count, last = count + len(some), some[-1]
+        change.done(key, **about, taken=count, mark=last and _mark(last))
+        if job['id'] not in app.JOBS:
+            raise _Deleted
+    (app.RUNS.parent / CACHE / f'{job["id"]}.part').unlink(missing_ok=True)
+
+
+def _build(app, store, job):
+    if job['id'] not in app.JOBS:
+        return
+    key = _key(job)
+    _failed.pop(job['id'], None)
+    try:
+        try:
+            _take(app, store, job)
+        except (ValueError, OSError):
+            if 'runs' in job or '_log' not in job:
+                raise
+            # A damaged log: the app's own reader counts what is still there, if only the end is missing.
+            app.read_log(job, False)
+            _take(app, store, job)
+    except _Deleted:
+        pass
+    except sqlite3.Error:
+        raise
+    except Exception:
+        _failed[job['id']] = key, job.get('completed') or 0
+    finally:
+        match_files.release(job['_dir'])
+
+
+def write_tests(path, title, experiments):
+    """Write a file for the folder "record". ``experiments``: (id, name, time, what prepare() gives) of each."""
+    path.unlink(missing_ok=True)
+    db = sqlite3.connect(path)
+    try:
+        db.executescript('CREATE TABLE about(name TEXT PRIMARY KEY, value); CREATE TABLE experiments(id TEXT PRIMARY KEY, name TEXT, created REAL, data BLOB);')
+        count, tactics = 0, set()
+        for key, name, created, data in experiments:
+            count += len(data['matches'])
+            tactics.update(data['tactics'][entry['sides'][entry['tested']][0]]['id'] for entry in data['inputs'])
+            db.execute('INSERT INTO experiments VALUES(?, ?, ?, ?)', (key, name, created, zlib.compress(
+                json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf8'), 9)))
+        db.executemany('INSERT INTO about VALUES(?, ?)', {'format': TESTS_FORMAT, 'method': points.FIGURES['version'], 'fingerprint': VERSION, 'title': title, 'matches': count,
+                                                          'tactics': len(tactics)}.items())
+        db.commit()
+    finally:
+        db.close()
+    return count, len(tactics)
+
+
+def _files(app):
+    """The files with test matches: {name: [size, time]}"""
+    try:
+        return {path.name: [path.stat().st_size, path.stat().st_mtime_ns] for path in sorted((app.RUNS.parent / TESTS).glob('*.sqlite'))}
+    except OSError:
+        return {}
+
+
+def _import(app, store, name):
+    """Take in a file of test matches: a table of experiments, each with what prepare() gives of it, compressed.
+
+    Only experiments that are new or changed are read. A file that is gone takes its experiments with it.
+    """
+    stamp = _files(app).get(name)
+    known = {uid: key for uid, (key, file, *_) in store.experiments(1).items() if file == name}
+    about, kept, state = {}, set(), 'ready'
+    if stamp:
+        try:
+            db = sqlite3.connect((app.RUNS.parent / TESTS / name).resolve().as_uri() + '?mode=ro', uri=True)
+            try:
+                about = dict(db.execute('SELECT name, value FROM about'))
+                if [about.get(name) for name in ('format', 'method', 'fingerprint')] != [TESTS_FORMAT, points.FIGURES['version'], VERSION]:
+                    state = 'other version'
+                else:
+                    done = 0
+                    for key, title, created, packed in db.execute('SELECT id, name, created, data FROM experiments ORDER BY id'):
+                        uid, mark = f'{TEST}{Path(name).stem}:{key}', hashlib.sha256(packed).hexdigest()[:20]
+                        kept.add(uid)
+                        data = json.loads(zlib.decompress(packed))
+                        if known.get(uid) != mark:
+                            with store.change() as change:
+                                change.experiment(uid, test=1, file=name)
+                                change.add(data)
+                                change.done(mark, title, created, len(data['matches']))
+                        done += len(data['matches'])
+                        _progress.update(match=done, matches=about.get('matches') or done, unit='matches')
+            finally:
+                db.close()
+        except (sqlite3.DatabaseError, ValueError, KeyError, TypeError, IndexError, zlib.error) as error:
+            # Of the two files it is the one with the test matches unless the store itself cannot be read.
+            if isinstance(error, sqlite3.DatabaseError) and not store.sound():
+                raise
+            state = 'unreadable'
+    gone = [uid for uid in known if uid not in kept]
+    with store.change() as change:
+        for uid in gone:
+            change.drop(uid)
+        change.file(name, stamp and json.dumps(stamp), state, about)
+
+
+def _sync(app, store):
+    """What the store does not hold yet or any more: [(name, how it is taken in)]"""
+    with app.LOCK:
+        listed = set(app.JOBS)
+        jobs = [job for job in app.JOBS.values() if job['status'] not in ('queued', 'running') and job.get('completed')
+                and job.get('experiment_type') != 'setpiece_episode']
+    known = store.experiments(0)
+    found = [(job.get('name') or job['id'], job.get('completed') or 0, ('job', job['id']), lambda job=job: _build(app, store, job))
+             for job in jobs if (known.get(job['id']) or [None])[0] != _key(job) and _failed.get(job['id'], [None])[0] != _key(job)]
+    for uid, (_, _, folder, *_) in known.items():
+        # One that is not listed can still be on its way: its folder decides.
+        if uid not in listed and not (app.RUNS / folder).exists():
+            found.append((uid, 0, ('job', uid), lambda uid=uid: _drop(app, store, uid)))
+    for uid in [uid for uid in _failed if uid not in listed]:
+        _failed.pop(uid, None)
+    files, held = _files(app), store.files()
+    for name in sorted({*files, *held}):
+        if name not in files or name not in held or held[name]['stamp'] != json.dumps(files[name]):
+            found.append((name, 0, ('file', name), lambda name=name: _import(app, store, name)))
+    return sorted(found, key=lambda item: item[1])
+
+
+def _drop(app, store, uid):
+    with store.change() as change:
+        if uid not in app.JOBS:
+            change.drop(uid)
+
+
+def _work(app, store):
+    global _worker
+    try:
+        if store.path not in _checked:
+            _checked.add(store.path)
+            if not store.sound():
+                store.reset()
+        while True:
+            with _guard:
+                item = _queue[0] if _queue else None
+                if item:
+                    _progress.update(name=item[0], match=0, matches=item[1], unit='matches')
+            if item:
+                item[3]()
+                with _guard:
+                    _queue.pop(0)
+                    _progress['done'] += 1
+                continue
+            store.ranges(lambda: bool(_queue), lambda done, total: _progress.update(
+                name='', done=done, total=total, match=0, matches=0, unit='ranges'))
+            with _guard:
+                if not _queue:
+                    _worker = None
+                    return
+                _progress.update(done=0, total=len(_queue))
+    except BaseException as error:
+        with _guard:
+            _queue.clear()
+            _worker = None
+        if not isinstance(error, sqlite3.Error):
+            raise
+        if record_store.damaged(error):
+            store.reset()  # Everything is taken in again when the page asks next.
+
+
+def _start(app, store, items=()):
+    """Queue what is to be taken in. How far it has come, or None if there is nothing to do."""
+    global _worker
+    with _guard:
+        if _worker is None:
+            _progress.update(done=0, total=0, name='', match=0, matches=0)
+        waiting = {item[2] for item in _queue}
+        added = [item for item in items if item[2] not in waiting]
+        _queue.extend(added)
+        _progress['total'] += len(added)
+        if _worker is None and (_queue or store.path not in _checked):
+            _worker = threading.Thread(target=_work, args=(app, store), name='fm27-record', daemon=True)
+            _worker.start()
+        return dict(_progress) if _queue or _progress.get('unit') == 'ranges' and _worker else None
+
+
+def begin(app, wait=20.):
+    """From now on take in what is new without being asked, so that the page finds it done; first when the app has started up."""
+    global _following
+    _following = True
+    first = threading.Timer(wait, follow, (app,))
+    first.daemon = True
+    first.start()
+
+
+def follow(app):
+    """Take in an experiment that has ended or was deleted, if begin() asked for it. Never fails."""
+    if not _following:
+        return
+    try:
+        store = _store(app)
+        _start(app, store, _sync(app, store))
+    except Exception:
+        pass
+
+
 def forget(app, key):
-    """Remove what was prepared from a deleted experiment."""
-    _memory.pop(key, None)
+    """Remove what was kept of a deleted experiment."""
     for ending in ('json', 'names', 'part'):
         try:
             (app.RUNS.parent / CACHE / f'{key}.{ending}').unlink(missing_ok=True)
         except OSError:
             pass
+    follow(app)
 
 
-def _build(app, job):
-    if job['id'] not in app.JOBS:
-        return
-    key = _key(app, job)
-    try:
-        runs = _match_rows(app, job)
-        try:
-            solved = _solved(app, job, runs, key)
-        except Exception:
-            solved = None
-        data = prepare(app, job, runs, lambda done: _progress.update(match=done, matches=len(runs), unit='matches')
-                       if solved is None else None, solved)
-        keep = True
-    except Exception:
-        # Reported on the page; tried again in the next session.
-        data = {'tactics': [], 'settings': [], 'inputs': [], 'matches': [],
-                'excluded': {'unreadable': job.get('completed') or 0}}
-        keep = False
-    # Reading a damaged log can lower the count of finished matches.
-    data['key'] = _key(app, job) if keep else key
-    if keep:
-        from desktop_storage import write_text_atomic
-        try:
-            folder = app.RUNS.parent / CACHE
-            folder.mkdir(exist_ok=True)
-            write_text_atomic(folder / f'{job["id"]}.json', [json.dumps(data, ensure_ascii=False, separators=(',', ':'))])
-            _save_names(folder, job['id'], data)
-            (folder / f'{job["id"]}.part').unlink(missing_ok=True)
-        except OSError:
-            pass
-    # Last, so that an experiment that reads as prepared is also saved.
-    _memory[job['id']] = data
-    if job['id'] not in app.JOBS:  # deleted in the meantime
-        forget(app, job['id'])
-
-
-def _work(app):
-    global _worker
-    while True:
-        with _guard:
-            if not _queue:
-                _worker = None
-                return
-            job = _queue[0]
-            _progress.update(name=job.get('name') or job['id'], match=0, matches=job.get('completed') or 0, unit='matches')
-        _build(app, job)
-        with _guard:
-            _queue.pop(0)
-            _progress['done'] += 1
-
-
-def _start(app, jobs):
-    global _worker
-    with _guard:
-        if _worker is None:
-            _progress.update(done=0, total=0)
-        waiting = {job['id'] for job in _queue}
-        added = [job for job in jobs if job['id'] not in waiting]
-        _queue.extend(added)
-        _progress['total'] += len(added)
-        if _worker is None and _queue:
-            _worker = threading.Thread(target=_work, args=(app,), daemon=True)
-            _worker.start()
-        return dict(_progress)
-
-
-# The results page's filters ------------------------------------------------------
-
-def _names(data):
-    """The tested tactics played as a whole and the opponents of one prepared experiment."""
-    tactics, opponents = {}, set()
-    for entry in data['inputs']:
-        tested = entry['tested']
-        place, _, whole = entry['sides'][tested]
-        if whole:
-            tactics[data['tactics'][place]['id']] = data['tactics'][place]['name']
-        opponents.add(data['tactics'][entry['sides'][1 - tested][0]]['name'])
-    return {'tactics': tactics, 'opponents': sorted(opponents - {''})}
-
-
-def _save_names(folder, key, data):
-    """A small file beside the cache, so that the filters need not read the cache itself."""
-    from desktop_storage import write_text_atomic
-    write_text_atomic(folder / f'{key}.names', [json.dumps(_names(data), ensure_ascii=False)])
-
+# Answers ------------------------------------------------------------------------
 
 def index(app):
     """The tactics and opponents of every experiment, from what is already small: {id: {...}}.
 
     A tactic is [fingerprint, name]; the fingerprint is '' where only the name is known without reading
-    the experiment's inputs.
+    the experiment's inputs. An experiment with one tested tactic also has its estimated points and xG difference.
     """
     with app.LOCK:
-        jobs = [(key, job.get('_dir'), job.get('tactic_snapshots') or {}, job.get('schedule') or {},
+        jobs = [(key, job.get('tactic_snapshots') or {}, job.get('schedule') or {},
                  (job.get('tactic_pool') or {}).get('entries') or []) for key, job in app.JOBS.items()]
-    found = {}
-    for key, directory, snapshots, schedule, pool in jobs:
-        tactics, opponents = {}, set()
-        data = _memory.get(key)
-        known = _names(data) if data else None
-        if not known:
-            try:
-                known = json.loads((app.RUNS.parent / CACHE / f'{key}.names').read_text(encoding='utf8'))
-            except (OSError, ValueError):
-                pass
-        if known:
-            tactics.update(known['tactics'])
-            opponents.update(known['opponents'])
-        elif directory:
-            for entry in _stored(app, directory).values():
-                own, other = (entry['sides'][side] for side in (entry['tested'], 1 - entry['tested']))
-                if entry['whole']:
-                    tactics[own['tactic']] = own['name']
-                opponents.add(other['name'])
-        names = {name for name in tactics.values()}
+    found, stored = {}, _store(app).filters()
+    for key, snapshots, schedule, pool in jobs:
+        known = stored.get(key) or {}
+        tactics, opponents = dict(known.get('tactics') or {}), set(known.get('opponents') or ())
+        names = set(tactics.values())
         for item in snapshots.values():
             if item.get('name') and item['name'] not in names:
                 tactics.setdefault('name:' + item['name'], item['name'])
@@ -688,305 +999,76 @@ def index(app):
         opponents.update(_text(item.get('name')) for item in pool if isinstance(item, dict))
         found[key] = {'tactics': [['' if digest.startswith('name:') else digest, name]
                                   for digest, name in tactics.items() if name],
-                      'opponents': sorted(opponents - {''})}
+                      'opponents': sorted(opponents - {''}), **{field: known.get(field) for field in ('xp', 'xp_range', 'net')}}
     return {'jobs': found}
+
+
+CHOICES = {'text': ('', str), 'source': ('', ('', 'own', 'test')), 'quality': ('', ('', 'underdog', 'even', 'favourite')), 'minimum': (0, int),
+           'sort': ('matches', ('matches', 'xp', 'points', 'net', 'name')), 'direction': (-1, (-1, 1)), 'limit': (None, int), 'offset': (0, int)}
+
+
+def _choices(asked):
+    """How the list is filtered and sorted, from a request."""
+    found = {}
+    for name, (usual, allowed) in CHOICES.items():
+        value = asked.get(name, usual)
+        if value is not None and not (type(value) is int and value >= 0 if allowed is int else isinstance(value, allowed) if allowed is str
+                                      else value in allowed) or value is None and usual is not None:
+            raise ValueError('战绩请求无效')
+        found[name] = value
+    return found
 
 
 def request(app, data):
     """The tactics that can be chosen and the record of one of them.
 
-    ``list`` asks for the tactics, ``tactic`` for a record. ``ids`` narrows that record to some
-    experiments (None: every one the tactic was in). Changed versions that a search or screen only
-    tried are left out: ``variants`` adds them to the list, ``changed`` to the opponents.
+    ``list`` asks for the tactics, all of them or filtered and sorted (CHOICES); ``tactic`` for a record. ``ids`` narrows
+    that record to some experiments (None: every one the tactic was in). Changed versions that a search or screen only
+    tried are left out: ``variants`` adds them to the list, ``changed`` to the opponents. ``tests`` counts the matches
+    from the folder "record" as well.
     """
+    try:
+        return _request(app, data)
+    except sqlite3.DatabaseError as error:
+        if not record_store.damaged(error):
+            raise
+        _store(app).reset()
+        return _request(app, data)
+
+
+def _request(app, data):
     if data.get('index') is True:
         return index(app)
     ids, where, minimum = data.get('ids'), data.get('where') or {}, data.get('minimum') or 0
-    opened, tactic = data.get('open') or [], data.get('tactic')
+    opened, tactic, wanted = data.get('open') or [], data.get('tactic'), data.get('list')
     if (not all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in (ids or [], opened))
             or not isinstance(where, dict) or type(minimum) is not int or tactic is not None and not isinstance(tactic, str)):
         raise ValueError('战绩请求无效')
-    with app.LOCK:
-        jobs = [job for job in app.JOBS.values() if job['status'] not in ('queued', 'running') and job.get('completed')
-                and job.get('experiment_type') != 'setpiece_episode']
-    found = {job['id']: _cached(app, job) for job in jobs}
-    missing = sorted((job for job in jobs if found[job['id']] is None), key=lambda job: job.get('completed') or 0)
-    ready = [(key, prepared) for key, prepared in sorted(found.items()) if prepared is not None]
-    answer = {'preparing': _start(app, missing)} if missing else {}
-    # While waiting, the page says how many experiments it has; worked out again only when there are more.
-    if missing and (not ready or data.get('have') == len(ready)):
+    choices = _choices(wanted if isinstance(wanted, dict) else {})
+    store, scope = _store(app), record_store.OWN if data.get('tests') is False else record_store.ALL
+    missing = _sync(app, store)
+    progress = _start(app, store, missing)
+    stamp, ready = store.stamp(), store.count(record_store.OWN)
+    answer = {'stamp': stamp, **({'preparing': progress} if progress else {})}
+    # While waiting, the page says what it has; worked out again only when there is more.
+    if progress and data.get('have') in (stamp, ready):
         return answer
-    answer['ready'] = len(ready)
-    if data.get('list') is True:
-        answer['tactics'] = listed(ready, data.get('variants') is True)
-        answer['left'] = dict(sum((Counter(prepared['excluded']) for _, prepared in ready), Counter()))
-    if tactic in catalogue(ready):
-        answer['record'] = record(ready, tactic, ids=ids, changed=data.get('changed') is True, minimum=minimum,
-                                  where=where, opened=opened)
+    answer['ready'] = ready
+    answer['datasets'] = _datasets(app, store)
+    if wanted is True or isinstance(wanted, dict):
+        answer['tactics'], answer['found'] = store.listed(scope, data.get('variants') is True, **choices)
+        left = store.excluded()
+        if _failed:
+            left['unreadable'] += sum(count for _, count in _failed.values())
+        answer['left'] = dict(left)
+    if tactic and (found := store.record(tactic, scope, ids, data.get('changed') is True, minimum, where, opened)):
+        answer['record'] = found
     return answer
 
 
-# Statistics -----------------------------------------------------------------------
-
-def critical(freedom):
-    """The two-sided 95% point of Student's t, as on the results page."""
-    count, z = math.floor(freedom), 1.959964
-    if count <= 10:
-        return (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228)[count - 1]
-    return (z + (z ** 3 + z) / (4 * count) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * count ** 2)
-            + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * count ** 3))
-
-
-def spread(groups):
-    """Variance and degrees of freedom of the average over ``groups``, each a list of (seed, value).
-
-    A group holds the matches of one opponent in one setting at one venue, so differences between
-    groups are not taken for luck. Matches with the same seed can move together across groups: their
-    deviations are added before squaring, and the larger of this and the variance of independent
-    matches counts. Degrees of freedom are Welch's, at most the number of seeds less one. A group of
-    one match takes the spread of the others; if every group has only one, they are taken as one
-    group. None for a single match.
-    """
-    total = sum(map(len, groups))
-    if total < 2:
-        return None
-    if max(map(len, groups)) < 2:
-        groups = [[item for group in groups for item in group]]
-    seeds, terms, singles, squares, freedom = {}, [], 0, 0., 0
-    for values in groups:
-        count = len(values)
-        if count < 2:
-            singles += 1
-            seeds.setdefault(values[0][0], 0.)
-            continue
-        mean = math.fsum(value for _, value in values) / count
-        own = math.fsum((value - mean) ** 2 for _, value in values)
-        squares, freedom = squares + own, freedom + count - 1
-        terms.append((count * own / (count - 1) / total ** 2, count - 1))
-        scale = math.sqrt(count / (count - 1)) / total
-        for seed, value in values:
-            seeds[seed] = seeds.get(seed, 0.) + scale * (value - mean)
-    alone = singles * squares / freedom / total ** 2
-    if alone:
-        terms.append((alone, freedom))
-    apart = math.fsum(term for term, _ in terms)
-    spent = math.fsum(term * term / own for term, own in terms)
-    degrees = apart * apart / spent if spent else freedom
-    together = math.fsum(value * value for value in seeds.values()) + alone
-    return max(apart, together), max(1., min(degrees, len(seeds) - 1))
-
-
-def _points(match):
-    return 3 if match[1] > match[2] else int(match[1] == match[2])
-
-
-def figures(groups):
-    """What the page shows of some matches: [[(seed, goals for, against, xG, opponent xG)]], grouped as for spread()."""
-    matches = [match for group in groups for match in group]
-    count = len(matches)
-    won, drawn = (sum(_points(match) == points for match in matches) for points in (3, 1))
-    points, xg, xga = (3 * won + drawn) / count, *(math.fsum(match[place] for match in matches) / count for place in (3, 4))
-
-    def bounds(value, read, least=0.):
-        found = spread([[(match[0], read(match)) for match in group] for group in groups])
-        if not found:
-            return None
-        width = critical(found[1]) * math.sqrt(max(found[0], least))
-        return [value - width, value + width]
-    # Five wins in five do not prove that every match is won: the points vary at least as much as
-    # they would with one more win, one more draw and one more defeat.
-    more = count + 3
-    least = ((9 * (won + 1) + drawn + 1) / more - ((3 * (won + 1) + drawn + 1) / more) ** 2) / more
-    between = bounds(points, _points, least)
-    return {'n': count, 'won': won, 'drawn': drawn, 'lost': count - won - drawn, 'points': points,
-            'points_range': between and [max(0., between[0]), min(3., between[1])], 'xg': xg, 'xga': xga,
-            'net': xg - xga, 'net_range': bounds(xg - xga, lambda match: match[3] - match[4])}
-
-
-# The record of a tactic -------------------------------------------------------------
-
-def _gather(ready, tactic=None):
-    """Every match once: {(input, seed): (experiment's data, input's place, result, experiments)}, and what was left out.
-
-    The same match of several experiments counts once. Copies with different results are all left out.
-    """
-    matches, clashes, left = {}, {}, Counter()
-    for job, data in ready:
-        inputs = data['inputs']
-        if tactic is not None:
-            places = {place for place, item in enumerate(data['tactics']) if item['id'] == tactic}
-            wanted = {number for number, entry in enumerate(inputs) if places.intersection(side[0] for side in entry['sides'])}
-        for number, seed, *result in data['matches']:
-            if tactic is not None and number not in wanted:
-                continue
-            key = inputs[number]['match'], seed
-            if key in clashes:
-                clashes[key] += 1
-            elif key not in matches:
-                matches[key] = data, number, result, job
-            elif [round(value, 6) for value in matches[key][2]] == [round(value, 6) for value in result]:
-                left['duplicate'] += 1
-            else:
-                del matches[key]
-                clashes[key] = 2
-    left['conflict'] = sum(clashes.values())
-    return matches, left
-
-
-def catalogue(ready):
-    """Every tactic of the prepared experiments by its content: names, matches and experiments."""
-    global _catalogue
-    key = [(job, data['key']) for job, data in ready]
-    if _catalogue[0] == key:
-        return _catalogue[1]
-    found = {}
-    for job, data in ready:
-        played = Counter(row[0] for row in data['matches'])
-        for number, count in played.items():
-            sides = data['inputs'][number]['sides']
-            for place, _, whole in sides if sides[0][0] != sides[1][0] else [max(sides, key=lambda side: side[2])]:
-                tactic = data['tactics'][place]
-                item = found.setdefault(tactic['id'], {'names': Counter(), 'parts': tactic['parts'], 'whole': False,
-                                                       'matches': 0, 'jobs': Counter()})
-                item['names'][tactic['name']] += count
-                item['whole'] = item['whole'] or bool(whole)
-                item['jobs'][job] += count
-    for data, number, _, _ in _gather(ready)[0].values():
-        for tactic in {data['tactics'][side[0]]['id'] for side in data['inputs'][number]['sides']}:
-            found[tactic]['matches'] += 1
-    same = {}
-    for tactic in sorted(found, key=lambda tactic: (not found[tactic]['whole'], -found[tactic]['matches'], tactic)):
-        item = found[tactic]
-        names = sorted((name for name in item.pop('names').items() if name[0]), key=lambda name: (-name[1], name[0]))
-        item['name'], item['also'] = names[0][0] if names else '', [name for name, _ in names[1:]]
-        same.setdefault(item['name'], []).append(item)
-    for twins in same.values():
-        for number, item in enumerate(twins, 1):
-            item['variant'] = number if len(twins) > 1 else 0
-            item['differs'] = [part for part, digest in item['parts'].items() if digest != twins[0]['parts'][part]]
-    _catalogue = key, found
-    return found
-
-
-def _named(tactic, item):
-    return {'id': tactic, **{field: item[field] for field in ('name', 'also', 'variant', 'differs', 'whole')}}
-
-
-def listed(ready, variants=False):
-    """The tactics to choose from. Equal names also say in which experiments each was played."""
-    return [{**_named(tactic, item), 'matches': item['matches'], 'experiments': len(item['jobs']),
-             **({'jobs': sorted(item['jobs'])} if item['variant'] else {})}
-            for tactic, item in sorted(catalogue(ready).items(), key=lambda row: (not row[1]['whole'], -row[1]['matches'], row[0]))
-            if (variants or item['whole']) and item['matches']]
-
-
-TOTAL = 'total'  # the name under which the total's row is opened
-QUALITIES = ('underdog', 'even', 'favourite', '')
-
-
-def _circumstances(matches):
-    """The circumstances in which the matches differ: {field: [value]}, in the order shown."""
-    values = {field: Counter(match[field] for match in matches) for field in ('quality', 'familiarity', 'importance')}
-    order = {'quality': QUALITIES.index}
-    found = {field: sorted(counts, key=order.get(field, lambda value: (len(value), value)))
-             for field, counts in values.items() if len(counts) > 1}
-    # Squads change with the team quality, so they count as different only within one.
-    if len({(match['quality'], match['setup']) for match in matches}) > len(values['quality']):
-        setups = Counter(match['setup'] for match in matches).most_common()
-        numbers = {setup: str(min(number, MOST_SETUPS + 1)) for number, (setup, _) in enumerate(setups, 1)}
-        for match in matches:
-            match['setup'] = numbers[match['setup']]
-        found['setup'] = sorted({match['setup'] for match in matches}, key=int)
-    return found
-
-
-def _setups(matches):
-    """Each numbered setup: what differs from the first one, and the experiments with their group, A or B."""
-    found = {}
-    for match in matches:
-        item = found.setdefault(match['setup'], {'about': match['about'], 'experiments': {}})
-        item['experiments'].setdefault(match['experiment'], set()).add(match['group'])
-    return {value: {'differs': [name for name, digest in item['about'].items() if digest != found['1']['about'][name]]
-                    if int(value) <= MOST_SETUPS else [],
-                    'experiments': [[job, groups.copy().pop() if len(groups) == 1 else '']
-                                    for job, groups in sorted(item['experiments'].items())]}
-            for value, item in sorted(found.items(), key=lambda row: int(row[0]))}
-
-
-def record(ready, tactic, ids=None, changed=False, minimum=0, where=None, opened=()):
-    """How one tactic fared against every other, from its own side whichever side an experiment tested.
-
-    ``changed`` also counts the matches against versions that a search or screen only tried.
-    """
-    known = catalogue(ready)
-    jobs = known[tactic]['jobs']
-    chosen = [(job, data) for job, data in ready if job in jobs and (ids is None or job in ids)]
-    found, left = _gather(chosen, tactic)
-    matches, tried = [], Counter()
-    for (_, seed), (data, number, (home, away, xg, xga), job) in found.items():
-        entry = data['inputs'][number]
-        teams = [data['tactics'][side[0]]['id'] for side in entry['sides']]
-        # Against itself it is the side that was tested.
-        side = entry['tested'] if teams[0] == teams[1] else teams.index(tactic)
-        setting = data['settings'][entry['sides'][side][1]]
-        own, other = setting['familiarity']
-        match = {'opponent': teams[1 - side], 'quality': setting['quality'] or '',
-                 'familiarity': '' if own is None and other is None else f'{own or "-"}:{other or "-"}',
-                 'importance': '' if setting['importance'] is None else str(setting['importance']),
-                 'setup': setting['setup'], 'about': setting['about'],
-                 'experiment': job, 'group': entry['group'], 'cell': (teams[1 - side], setting['id'], side),
-                 'result': (seed, home, away, xg, xga) if side == 0 else (seed, away, home, xga, xg)}
-        entered = known[match['opponent']]['whole'] or match['opponent'] == tactic
-        if not entered:
-            tried[job] += 1
-        if changed or entered:
-            matches.append(match)
-    circumstances = _circumstances(matches)
-    # A filter that no longer leaves a choice is dropped.
-    where = {field: value for field, value in (where or {}).items() if value in circumstances.get(field, ())}
-
-    def counted(field, some):
-        counts = Counter(match[field] for match in some)
-        return [{'value': value, 'n': counts[value]} for value in circumstances[field] if counts[value]]
-
-    def worked_out(some):
-        cells = {}
-        for match in some:
-            cells.setdefault(match['cell'], []).append(match['result'])
-        return figures(list(cells.values()))
-
-    def lines(some):
-        """The same figures for each of the circumstances, and for each experiment."""
-        made = {}
-        for field in [*(field for field in circumstances if field not in where), 'experiment']:
-            groups = {}
-            for match in some:
-                groups.setdefault(match[field], []).append(match)
-            made[field] = [{'value': value, **worked_out(groups[value])}
-                           for value in circumstances.get(field, sorted(groups)) if value in groups]
-        return made
-
-    opponents = {}
-    for match in matches:
-        if all(match[field] == value for field, value in where.items()):
-            opponents.setdefault(match['opponent'], []).append(match)
-    few = [len(some) for some in opponents.values() if len(some) < minimum]
-    shown = {opponent: some for opponent, some in opponents.items() if len(some) >= minimum}
-    rows = [{**_named(opponent, known[opponent]), 'itself': opponent == tactic, **worked_out(some),
-             **({'lines': lines(some)} if opponent in opened else {})}
-            for opponent, some in sorted(shown.items(), key=lambda row: (-len(row[1]), row[0]))]
-    everything = [match for some in shown.values() for match in some]
-    return {**_named(tactic, known[tactic]),
-            'experiments': [{'id': job, 'n': count, 'changed': tried[job]} for job, count in sorted(jobs.items())], 'chosen': [job for job, _ in chosen],
-            'circumstances': [{'field': field, 'values': counted(field, matches),
-                               **({'setups': _setups(matches)} if field == 'setup' else {})}
-                              for field, values in circumstances.items()],
-            'where': where, 'rows': rows,
-            # The total covers the rows that are shown, whatever filter hides the others.
-            'total': {**worked_out(everything), 'mix': [{'field': field, 'values': counted(field, everything)}
-                                                        for field in circumstances if field not in where],
-                      **({'lines': lines(everything)} if TOTAL in opened else {})} if everything else None,
-            'hidden': {'tactics': len(few), 'matches': sum(few)},
-            # Against changed versions, counted above only if they were asked for.
-            'changed': sum(tried.values()),
-            'duplicates': left['duplicate'], 'conflicts': left['conflict']}
+def _datasets(app, store):
+    """The files with test matches, as the page lists them."""
+    held = store.files()
+    return [{'file': name, 'title': item.get('title') or '', 'matches': item.get('matches') or 0, 'tactics': item.get('tactics') or 0,
+             'state': item['state'] if item.get('stamp') == json.dumps(stamp) else 'waiting'}
+            for name, stamp in _files(app).items() for item in [held.get(name) or {}]]

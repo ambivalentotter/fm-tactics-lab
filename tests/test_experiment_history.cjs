@@ -34,8 +34,8 @@ function page(language='zh-CN',translate=text=>text){
   confirm:text=>{question=text;return agree;},toast:text=>toasts.push(text),openJob:async id=>{opened.push(id);},
   api:async(url,data)=>{if(data.id===fail)throw Error('locked');asked.push([url,data.id]);},
   showResultsTab(tab){c.tab=tab;},$:name=>elements[name]??null,$$:()=>[]});
- vm.runInContext(part(app,'function isComparison','\n')+part(labs,'function jobProgress','function automaticReport')+part(results,'const historyBaselines','function winRateComment')
-  +part(results,'function historyBaseline','function resultDelta')+part(results,'const abNumber','const abWhole')+part(results,'const abTone','\n')
+ vm.runInContext(part(app,'function isComparison','\n')+part(labs,'function jobProgress','function automaticReport')+part(results,'const historyBaselines','function historyBaseline')+part(results,'const abNumber','const abWhole')+part(results,'const abTone','\n')
+  +part(results,'function historyBaseline','function resultDelta')
   +part(saves,'function experimentsGone','const saveBindPrevious')+part(read('combined-results.js'),'const combinedArrow','\n')+read('experiment-history.js')
   +';Object.assign(globalThis,{list:historyList,baselines:historyBaselines,result:historyResult,draw:historyDraw,found:historyFound,tick:historyTick,act:historyAct,open:historyOpen,leave:historyLeave,back:historyReturn,view_:historyView,unfold:historyUnfold,days:historyDays})',c);
  for(const name of ['#history-list','#history-bar','#history-menus'])elements[name]=new Element();
@@ -98,6 +98,8 @@ assert.match(elements['#history-bar'].html,/找到 1 \/ 6 个实验[^]*清除筛
 // Folded while searching, a series is open again with the next search and as it was without one.
 c.unfold('series s',false);assert.equal(order(),'');assert.ok(!c.list.open.size);c.list.folded.clear();
 c.list.search='nothing';c.draw();assert.match(elements['#history-list'].html,/没有符合的实验/);
+// An experiment is also found by the name it had before.
+c.history[0].old_name='Find best tactic #03';c.list.search='best tactic #03';assert.deepEqual(plain(c.found().map(job=>job.id)),[c.history[0].id]);delete c.history[0].old_name;
 c.list.search='';c.draw();assert.match(elements['#history-bar'].html,/^<span>6 个实验<\/span>$/);
 assert.match(c.view_(),/单套战术 \(2\)[^]*寻找最佳战术 \(2\)[^]*未完成 \(1\)/);assert.doesNotMatch(c.view_(),/赛季模拟|已隐藏/);
 
