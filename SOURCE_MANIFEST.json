@@ -306,7 +306,7 @@
   "tests/test_no_priority.py": "7ed27e92dd6cf3f7399909488dbe2962e3df59d65943647829044f20c9105f79",
   "tests/test_offline_fmf.py": "d06e99737467728fa7452627aeb665080db8d81e7189d569a10311d38f90c01f",
   "tests/test_old_duties.cjs": "fa831b8f2c5661f21cce3c552289515ce38a1337be09f597d58e473870b41c67",
-  "tests/test_old_duties.py": "dfda114baee5afa989b154f1f2b6c1f3f3def2875f61229dbf56d64ad2d59ad5",
+  "tests/test_old_duties.py": "a55edec3faf5d8c1924555681252ded4ffa381223017f2055e62f80059f7bbe1",
   "tests/test_opponent_mix.cjs": "5320f9809424e9150ff85980bae9c6a10ca1d0d0c928aa667759eb828041a9f5",
   "tests/test_opponent_picker.cjs": "75f495d8513936571bddc1561bd0fa386362e97b3194c91ab59d9bbc9ea09dee",
   "tests/test_opponent_scope.py": "0db08af100242b966b090dc5c2b2ed749eac1a99235610b8fc16290bfa5f53e8",
