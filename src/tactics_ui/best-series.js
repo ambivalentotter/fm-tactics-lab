@@ -2,8 +2,12 @@
 // Find best tactic for the ticked tactics of the list: what each of them may change, and how far they are.
 const seriesMost=8,seriesFinal={2500:500,5000:1000,10000:2000},seriesKey='fm27-best-series';
 const seriesPitchLines='<div class="pitch-lines"><div class="halfway"></div><div class="centre-circle"></div><div class="box top"></div><div class="box bottom"></div><div class="six-yard top"></div><div class="six-yard bottom"></div></div>';
-let seriesShared={budget:5000,qualities:['even'],both:true,final:true,same:true};
+// Searches and labs play at home only unless chosen otherwise: fewer matches show an effect. away is the one choice for
+// all of them, apart from the venue of the runs and comparisons.
+let seriesShared={budget:5000,qualities:['even'],away:false,final:true,same:true};
 try{seriesShared={...seriesShared,...JSON.parse(localStorage.getItem(seriesKey)||'{}')};}catch(_){}
+const keepSeriesShared=()=>localStorage.setItem(seriesKey,JSON.stringify(seriesShared));
+function keepSearchAway(away){seriesShared.away=away;keepSeriesShared();}
 // What each tactic may change, by its row in the list; kept while the page is open.
 const seriesChoices=new Map();
 function seriesChoice(row){

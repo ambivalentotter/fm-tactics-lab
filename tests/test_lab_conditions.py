@@ -123,8 +123,8 @@ class TeamTests(unittest.TestCase):
     def test_match_settings_are_equal_and_importance_is_left_to_the_engine(self):
         scenario = copy.deepcopy(app.DEFAULT)
         scenario['match_importance'] = 19
-        # Full familiarity for both teams, unless other values are sent.
-        self.assertEqual(lab.EXECUTION['understanding'], 100)
+        # 70 for both teams, unless other values are sent.
+        self.assertEqual(set(lab.EXECUTION.values()), {70})
         for sent, expected in ((None, [lab.EXECUTION, lab.EXECUTION]), ([90, 10], [90, 10])):
             if sent:
                 scenario['experimental_execution'] = sent

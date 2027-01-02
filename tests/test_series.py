@@ -173,20 +173,19 @@ class Chain(SearchCase):
         self.work()
         self.check_final()
 
-    def test_familiarity_stays_as_it_was_at_the_start(self):
-        """Full for new searches. One of an earlier version, whose request does not name it, goes on with 70."""
-        for value in (lab.EXECUTION, lab.EARLIER_EXECUTION):
-            with self.subTest(value), patch.object(lab, 'EXECUTION', value):
-                self.played.clear()
-                self.familiarity.clear()
+    def test_familiarity_and_venue_stay_as_they_were_at_the_start(self):
+        """Interrupted and resumed after a restart, in every search and the final round. The second one is of an earlier
+        version: its request names no familiarity, and it goes on with 70."""
+        chosen = {'understanding': 40, 'buy_in': 60, 'opposition': 50}
+        for value, home_away in ((chosen, False), (lab.EXECUTION, True)):
+            self.played.clear()
+            self.familiarity.clear()
+            asked = self.request(home_away=home_away)
+            if value is chosen:
+                asked['scenario']['experimental_execution'] = [value] * 2
+            with patch.object(self, 'request', lambda **more: asked):
                 self.begin()
-            stored = self.jobs()[0]['_dir'] / series.REQUEST
-            asked = json.loads(stored.read_text(encoding='utf8'))
-            sent = asked['scenario'].pop('experimental_execution')
-            self.assertEqual(sent, [value] * 2)
-            if value is lab.EARLIER_EXECUTION:
-                stored.write_text(json.dumps(asked), encoding='utf8')
-            self.stops = {7: [('/api/cancel', None)]}
+            self.stops = {7: [('/api/pause', None)]}
             self.work()
             self.assertEqual(self.jobs()[0]['completed'], 7)
             self.start()
@@ -196,6 +195,10 @@ class Chain(SearchCase):
             self.assertEqual([self.familiarity[job['id']] for job in self.jobs()], [{json.dumps([value] * 2)}] * 3)
             for job in self.jobs():
                 self.assertEqual(self.get('/api/jobs/' + job['id'])['familiarity'], [value['understanding']] * 2)
+                made = job['tactical_screen']
+                self.assertEqual((made['home_away'], {row['reverse'] for row in made['contexts']}), (home_away, {0, 1} if home_away else {0}))
+            # Four tactics, 40 matches each: as many in all at home as over both venues.
+            self.assertEqual(self.jobs()[2]['completed'], 4 * 40)
 
     def test_a_pause_keeps_the_matches_added_to_another_search(self):
         self.begin(final=False)

@@ -18,7 +18,7 @@ executionOptions.innerHTML=`
  <p class="tiny muted">手动战术理解只用于计算总分。八个战术区域沿用引擎生成值。球员能力贡献按每名球员的 CA 和两阶段角色适配自动计算。</p>
  <label class="execution-mode-toggle"><input id="execution-enabled" type="checkbox" disabled>启用手动执行力</label>
  <p id="execution-availability" class="tiny muted" hidden>此引擎版本暂不支持战术执行力实验</p>
- <p id="execution-automatic" class="tiny">由原版引擎计算。标准球员的球队：战术理解 100，其他两项 70。</p>
+ <p id="execution-automatic" class="tiny">由原版引擎计算</p>
  <div id="execution-inputs" class="table-scroll" hidden><table>
   <thead><tr><th scope="col">分项</th><th scope="col">己方</th><th scope="col">对方</th></tr></thead>
   <tbody>${executionComponents.map(([key,label,weight])=>`<tr>
@@ -62,23 +62,22 @@ const runMatchCount=document.createElement('span');
 runMatchCount.id='run-match-count';
 runMatchCount.className='tiny';
 $('#run').before(runMatchCount);
-// Conditions of the run started from the bar. Team quality starts at "evenly matched", the other lists at
-// "unchanged", which sends nothing and leaves the match inputs as edited.
+// Conditions of the run started from the bar: evenly matched, familiarity 70, home and away, unless chosen otherwise.
 const conditionInputs=document.createElement('div');
 conditionInputs.className='run-settings run-condition-inputs';
 conditionInputs.innerHTML=`
  <div class="run-quality" data-free-run title="双方使用标准球员。您的球队不会改变。"><span id="run-matchup-label">球队实力</span>
   <button type="button" id="run-matchup" popovertarget="run-matchup-list" aria-labelledby="run-matchup-label run-matchup-text"><span id="run-matchup-text"></span></button>
   <div id="run-matchup-list" popover role="group" aria-labelledby="run-matchup-label"><label><input type="checkbox" value="" autocomplete="off" autofocus>两队与战术板相同</label></div></div>
- <label title="同时设定两队。默认：标准球员的球队为 100，战术板上的球队由引擎计算。更多选项在比赛设置中。">战术熟悉度
-  <select id="run-familiarity" autocomplete="off" disabled><option value="">默认</option><option value="30">低（30）</option><option value="70">中（70）</option><option value="100">满（100）</option><option value="custom" hidden></option></select></label>
+ <label title="同时设定两队。更多选项在比赛设置中。">战术熟悉度
+  <select id="run-familiarity" autocomplete="off" disabled><option value="30">低（30）</option><option value="70" selected>中（70）</option><option value="100">满（100）</option><option value="engine">由引擎计算</option><option value="custom" hidden></option></select></label>
  <label data-free-run>场地
-  <select id="run-venues" autocomplete="off"><option value="">不变（主场）</option><option value="both">主场和客场</option></select></label>
+  <select id="run-venues" autocomplete="off"><option value="both" selected>主场和客场</option><option value="">仅主场</option></select></label>
  <span id="run-condition-note" class="tiny muted" role="status"></span>`;
 runSettings.before(conditionInputs);
 function showConditionNote(){
  const venues=$('#run-venues');
- $('#run-condition-note').textContent=[venues.value&&!venues.closest('label').hidden&&'每队 23 人',$('#execution-enabled').checked&&'使用战术执行力实验'].filter(Boolean).join(' · ');
+ $('#run-condition-note').textContent=[venues.value&&!venues.closest('label').hidden&&'每队 23 人'].filter(Boolean).join(' · ');
 }
 // Team quality: a button that opens a checklist. No quality ticked means the teams of the board, which only the user
 // chooses. The choice is remembered.
@@ -127,15 +126,17 @@ function chosenExecution(){
   return [key,Number(input.value)];
  })));
 }
-// What a run with standard teams, or with those of the board, is played with. A lab sends the same.
-function familiarityText(standard){
- const enabled=$('#execution-enabled'),values=enabled.checked?familiarityInputs.map(input=>input.value||'—'):standard&&!enabled.disabled?[100,100]:null;
- return values?`战术熟悉度 ${values[0]} 对 ${values[1]}`:'战术熟悉度由引擎计算';
+// What every run, lab and search is played with.
+function familiarityText(){
+ const values=familiarityInputs.map(input=>input.value||'—');
+ return $('#execution-enabled').checked?`战术熟悉度 ${values[0]} 对 ${values[1]}`:'战术熟悉度由引擎计算';
 }
 const sentWithExecution=(scenario,side)=>{
  const values=chosenExecution(),{experimental_execution:_,...rest}=scenario;
  return values?{...rest,experimental_execution:side===1?values.reverse():values}:rest;
 };
+// Standard teams get the usual familiarity where a request names none, so leaving it to the engine is said.
+function leftToEngine(){return $('#execution-enabled').checked||$('#execution-enabled').disabled?{}:{engine_execution:true};}
 function showFamiliarity(){
  const select=$('#run-familiarity'),enabled=$('#execution-enabled');
  const values=familiarityInputs.map(input=>input.value||'—');
@@ -144,30 +145,33 @@ function showFamiliarity(){
  custom.textContent=`自定义（${values[0]} / ${values[1]}）`;
  custom.hidden=!enabled.checked||listed;
  select.disabled=enabled.disabled;
- select.value=!enabled.checked?'':listed?values[0]:'custom';
+ select.value=!enabled.checked?'engine':listed?values[0]:'custom';
  showConditionNote();
 }
 $('#run-familiarity').onchange=event=>{
  const value=event.target.value,enabled=$('#execution-enabled');
  if(value==='custom')return;
- enabled.checked=value!=='';
- if(value)familiarityInputs.forEach(input=>input.value=value);
+ enabled.checked=value!=='engine';
+ if(enabled.checked)familiarityInputs.forEach(input=>input.value=value);
  enabled.onchange();
 };
 familiarityInputs.forEach(input=>input.addEventListener('input',showFamiliarity));
 // Venue and tactical familiarity are remembered as well. Familiarity comes back once the engine is known to take it.
 const conditionsKey='fm27-run-conditions';
 function keepConditions(){
- const values=$('#execution-enabled').checked?$$('[data-execution-component]').map(input=>input.value):null;
- localStorage.setItem(conditionsKey,JSON.stringify({venues:$('#run-venues').value,familiarity:values}));
+ const enabled=$('#execution-enabled');
+ // Before the engine is known to take it, nothing was chosen.
+ const familiarity=enabled.disabled?keptConditions().familiarity:enabled.checked?$$('[data-execution-component]').map(input=>input.value):'engine';
+ localStorage.setItem(conditionsKey,JSON.stringify({venues:$('#run-venues').value||'home',familiarity}));
 }
 function keptConditions(){try{return JSON.parse(localStorage.getItem(conditionsKey))||{};}catch(_){return {};}}
+// Version 19 kept its defaults too, as no familiarity and no venue: they give way to the present ones. Its figures were chosen.
 function restoreFamiliarity(){
  const {familiarity}=keptConditions(),fields=$$('[data-execution-component]');
- if(!Array.isArray(familiarity)||familiarity.length!==fields.length)return;
- $('#execution-enabled').checked=true;fields.forEach((input,i)=>input.value=familiarity[i]);
+ $('#execution-enabled').checked=familiarity!=='engine';
+ if(Array.isArray(familiarity)&&familiarity.length===fields.length)fields.forEach((input,i)=>input.value=familiarity[i]);
 }
-$('#run-venues').value=keptConditions().venues==='both'?'both':'';
+$('#run-venues').value=keptConditions().venues==='home'?'':'both';
 $('#run-venues').onchange=()=>{keepConditions();showConditionNote();updateSaveTotal();};
 for(const input of [$('#run-familiarity'),$('#execution-enabled'),...$$('[data-execution-component]')])input.addEventListener('change',()=>{
  keepConditions();updateSaveTotal();
@@ -184,7 +188,7 @@ function matchImportanceLabel(){
  return preset.selectedOptions[0]?.textContent||'—';
 }
 function updateMatchSettingsSummary(){
- const execution=$('#execution-enabled').checked?'执行力手动':'执行力自动';
+ const execution=familiarityText();
  const rounds=saveMode==='save'&&careerTwoRounds?' · 两轮测试':'';
  const summary=$('#match-settings-summary');summary.textContent=matchImportanceLabel()+' · '+execution+rounds;summary.title=summary.textContent;
 }
@@ -459,7 +463,7 @@ function showLeagueRun(opponents,leagueSize,notes){
  dialog.innerHTML=`
   <h2 id="league-run-title">跑一圈联赛</h2>
   <p>${opponents.length} / ${leagueSize} 个联赛对手 · 每队主客场各一场</p>
-  <p>比赛重要性 · ${esc(matchImportanceLabel())} · ${$('#execution-enabled').checked?'执行力手动':'执行力自动'}</p>
+  <p>比赛重要性 · ${esc(matchImportanceLabel())} · ${familiarityText()}</p>
   ${comparesSetups()?`<p>${runNoteText()}</p>`:''}
   <div class="career-round-controls">
    <label><input type="checkbox" data-league-retest>用新种子复测</label>
@@ -601,8 +605,9 @@ api=async function(url,data){
    url='/api/save/run';data={...request,...options,save_id:saveInfo.id,club_uid:saveClub};
   }
  }
- // The labs and searches have conditions of their own, but the bar's familiarity.
- else if(data?.scenario&&['/api/run-tactical-screen','/api/tactical-screen/estimate','/api/run-best-series'].includes(url))data={...data,scenario:sentWithExecution(data.scenario,data.side)};
+ // The labs, searches and seasons have conditions of their own, but the bar's familiarity.
+ else if(data?.scenario&&['/api/run-tactical-screen','/api/tactical-screen/estimate','/api/run-best-series','/api/season/run'].includes(url))data={...data,scenario:sentWithExecution(data.scenario,data.side)};
+ if(data?.scenario&&['/api/run','/api/run-attribute-screen','/api/run-tactical-screen','/api/tactical-screen/estimate','/api/run-best-series'].includes(url))data={...data,...leftToEngine()};
  return saveApiPrevious(url,data);
 };
 function runConditionsText(job){

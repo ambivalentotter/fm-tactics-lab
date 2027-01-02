@@ -1049,6 +1049,11 @@ def export_setpiece(data):
     name=''.join(c for c in routine['name']if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'定位球'
     return {'filename':name+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':{'native_roundtrip_verified':True,'notice':'定位球 FMF 已通过原版回读核验。'}}
 
+def gives_execution(data):
+    """Whether standard teams get the usual execution: not where the user leaves it to the engine."""
+    return execution_available() and data.get('engine_execution') is not True
+
+
 def experiment_matchups(data):
     """The chosen matchups, or [None] when the teams are used as edited."""
     players=data.get('players','automatic' if data.get('save_id') is None else 'edited')
@@ -1111,7 +1116,7 @@ def experiment_opponents(data,scenario,side,home_away):
     else:
         opponents=chosen_tactics(data,scenario,side)
     data['_rule_notes']=legality.game_notes(sys.modules[__name__],[(name,fixed['teams'][1-side])for name,fixed in opponents])
-    return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,execution_available(),
+    return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,gives_execution(data),
                                                                VENUE_SQUAD if home_away else None)))
             for name,fixed in opponents for matchup in experiment_matchups(data)]
 
@@ -1133,7 +1138,8 @@ def run_conditions(data):
     if not chosen and not home_away:return None
     details=lab_conditions.matchup_details([name for name in lab_conditions.MATCHUPS if name in chosen])
     # One quality is saved as it always was; several add their list.
-    return {'matchup':details[0] if len(details)==1 else None,**({'matchups':details}if len(details)>1 else {}),'home_away':home_away}
+    return {'matchup':details[0] if len(details)==1 else None,**({'matchups':details}if len(details)>1 else {}),'home_away':home_away,
+            **({'engine_execution':True}if details and data.get('engine_execution')is True else {})}
 
 
 def require_fixed_tactics(*scenarios):
@@ -1153,7 +1159,7 @@ def condition_variants(group,scenario,conditions):
     require_fixed_tactics(scenario)
     home=copy.deepcopy(scenario);matchup=conditions['matchup']
     kept={key:home[key] for key in ('match_importance',) if key in home}
-    lab_conditions.apply(home,0,DEFAULT['teams'],matchup and matchup['id'],execution_available(),
+    lab_conditions.apply(home,0,DEFAULT['teams'],matchup and matchup['id'],gives_execution(conditions),
                          limit=VENUE_SQUAD if conditions['home_away'] else None,familiarity=False)
     if conditions.get('opponent_ca'):lab_conditions.automatic_opponent(home,DEFAULT['teams'])
     home=validate_scenario({**home,**kept})

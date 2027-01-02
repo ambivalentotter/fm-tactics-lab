@@ -28,10 +28,8 @@ PROFILE = {'height_cm': 183, 'weight_kg': 77, 'age': 26,
            **profiles.CONTROLLED_START}
 # Tactical execution, the app's own starting values.
 NO_INSTRUCTION = {'press': 0, 'mark': 0, 'tackle': 0, 'foot': 0, 'personal': True}
-# How well standard teams know their tactic when nothing else is chosen: fully.
-EXECUTION = {'understanding': 100, 'buy_in': 70, 'opposition': 70}
-# What the labs and searches of earlier versions played with. Their saved match inputs hold it.
-EARLIER_EXECUTION = {'understanding': 70, 'buy_in': 70, 'opposition': 70}
+# What standard teams play with when nothing else is chosen. Searches of earlier versions, which do not name it, had the same.
+EXECUTION = {'understanding': 70, 'buy_in': 70, 'opposition': 70}
 
 
 def matchup_details(names):

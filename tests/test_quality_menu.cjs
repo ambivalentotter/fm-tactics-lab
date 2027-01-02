@@ -21,20 +21,27 @@ assert.deepEqual(restart(),['势均力敌：CA 138 对 138',{matchups:['even']}]
 tick('');assert.deepEqual(restart(),['两队与战术板相同',{}]);assert.equal(inputs[0].checked,true);
 tick('underdog');assert.deepEqual(restart(),['劣势：CA 138 对 169',{matchups:['underdog']}]);
 for(const old of ['{','["gone"]','3']){stored.set('fm27-run-quality',old);assert.deepEqual(restart()[1],{matchups:['even']},old);}
-// Venue and tactical familiarity too: familiarity comes back when the engine is known to take it, and "unchanged" stays so.
+// Venue and tactical familiarity too: familiarity comes back when the engine is known to take it.
 const opened=()=>{
  const field=extra=>({value:'',handlers:[],addEventListener(type,run){if(type==='change')this.handlers.push(run);},change(){this.onchange?.({target:this});this.handlers.forEach(run=>run());},...extra});
  const execution=[0,1,2,3].map(()=>field({value:'70'})),page={'#run-venues':field(),'#run-familiarity':field({querySelector:()=>({})}),
   '#execution-enabled':field({checked:false,disabled:true}),'#execution-0-understanding':execution[0],'#execution-1-understanding':execution[2],'#execution-inputs':{},'#execution-automatic':{},'#execution-availability':{}};
  const e=vm.createContext({labPaneNow:null,$:id=>page[id],$$:()=>execution,localStorage:c.localStorage,showConditionNote(){},updateSaveTotal(){},updateMatchSettingsSummary(){}});
  vm.runInContext(cut(source,'const familiarityInputs',"$('#match-settings-open').onclick")+cut(source,'function updateExecutionAvailability','// The team as it was imported'),e);
- return {page,says:standard=>e.familiarityText(standard),engine:available=>e.updateExecutionAvailability(available),now:()=>[page['#run-venues'].value,page['#execution-enabled'].checked,page['#run-familiarity'].value,execution.map(input=>input.value).join()]};
+ return {page,says:()=>plain([e.familiarityText(),e.leftToEngine()]),engine:available=>e.updateExecutionAvailability(available),now:()=>[page['#run-venues'].value,page['#execution-enabled'].checked,page['#run-familiarity'].value,execution.map(input=>input.value).join()]};
 };
-let bar=opened();bar.engine(true);assert.deepEqual(bar.now(),['',false,'','70,70,70,70']);
-assert.deepEqual([bar.says(true),bar.says(false)],['战术熟悉度 100 对 100','战术熟悉度由引擎计算']);
-bar.page['#run-venues'].value='both';bar.page['#run-venues'].change();bar.page['#run-familiarity'].value='100';bar.page['#run-familiarity'].change();
-bar=opened();assert.equal(bar.now()[0],'both');bar.engine(false);bar.engine(true);assert.deepEqual(bar.now(),['both',true,'100','100,70,100,70']);
-bar.page['#run-familiarity'].value='';bar.page['#run-familiarity'].change();bar=opened();bar.engine(true);assert.deepEqual(bar.now().slice(0,3),['both',false,'']);
+const choose=(id,value)=>{bar.page[id].value=value;bar.page[id].change();},again=()=>{bar=opened();bar.engine(true);return bar.now();};
+// Home and away and 70 at first; before the engine is known, and where it takes no values, nothing is sent or said about it.
+let bar=opened();assert.deepEqual(bar.says(),['战术熟悉度由引擎计算',{}]);bar.engine(true);
+assert.deepEqual(bar.now(),['both',true,'70','70,70,70,70']);assert.deepEqual(bar.says(),['战术熟悉度 70 对 70',{}]);
+choose('#run-venues','');assert.deepEqual(again(),['',true,'70','70,70,70,70']);
+choose('#run-familiarity','100');assert.deepEqual(again(),['',true,'100','100,70,100,70']);bar.engine(false);bar.engine(true);assert.equal(bar.now()[2],'100');
+choose('#run-familiarity','engine');assert.deepEqual(again().slice(0,3),['',false,'engine']);assert.deepEqual(bar.says(),['战术熟悉度由引擎计算',{engine_execution:true}]);
+// A venue changed before the engine is known leaves the familiarity alone.
+bar=opened();choose('#run-venues','both');assert.deepEqual(again().slice(0,3),['both',false,'engine']);
+// What version 19 kept without a choice gives way to these defaults; a figure was chosen there and stays.
+for(const [familiarity,shown] of [[null,'70'],[['100','100','70','70'],'custom'],[['100','70','100','70'],'100']]){
+ stored.set('fm27-run-conditions',JSON.stringify({venues:'',familiarity}));assert.deepEqual(again().slice(0,3),['both',true,shown]);}
 tick('');c.updateSaveTotal();assert.equal(c.runMatchCount.textContent,'100 场');assert.deepEqual(plain(c.runConditions()),{});
 tick('favourite');assert.equal(text(),'优势：CA 138 对 119');assert.equal(inputs[0].checked,false);assert.equal(c.runMatchCount.textContent,'100 场');
 tick('underdog');assert.equal(text(),'劣势 + 优势');assert.deepEqual(plain(c.runConditions()),{matchups:['underdog','favourite']});
@@ -73,7 +80,7 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   ['100 × 2 个场地 × 3 种实力 = 600 场','100 × 2 venues × 3 qualities = 600 matches'],[longest,'100 × 2 tactics × 2 venues × 3 qualities = 1200 matches'],['各球队实力的结果','Results by team quality'],
   ['两队实力不同：首发平均属性 75 对 66','Teams not equally strong: average attribute of the starting XI 75 v 66'],['实力不同 75 对 66','Unequal teams 75 v 66'],['两队与战术板相同','Teams as on the board']])assert.equal(t(zh),en);
  // Under the tactic list: every choice of qualities and venues reads in English, piece by piece as the page translates it.
- const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''},boardTeamsHtml:c.boardTeamsHtml,familiarityText:standard=>standard?'战术熟悉度 100 对 100':'战术熟悉度由引擎计算',runTeams:()=>({own:[75],other:66})});
+ const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''},boardTeamsHtml:c.boardTeamsHtml,familiarityText:()=>'战术熟悉度 70 对 70',runTeams:()=>({own:[75],other:66})});
  vm.runInContext(cut(pool,'const labMatchupNames','const labMatchupLabel').replace('const ','')+cut(runs,'function drawTacticRun','const early=')+'}',lines);
  for(const ids of [[],['underdog'],['underdog','even'],['underdog','favourite'],['even','favourite'],['underdog','even','favourite']])for(const venues of ['','both']){
   nodes['#run-venues'].value=venues;lines.runQualities=()=>ids;
@@ -82,7 +89,7 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   assert.doesNotMatch(shown,/[\u3400-\u9fff]/,shown);
   const names=ids.map(id=>({underdog:'Underdog',even:'Evenly matched',favourite:'Favourite'})[id]).join(' + ')||'as on the board';
   assert.ok(shown.toLowerCase().includes(`team quality: ${names} · ${venues?'home and away':'home'}`.toLowerCase()),shown);
-  assert.ok(shown.includes(ids.length?'Tactic familiarity: 100 v 100':'Tactic familiarity worked out by the engine'),shown);
+  assert.ok(shown.includes('Tactic familiarity: 70 v 70'),shown);
   assert.equal(shown.includes('Teams not equally strong: average attribute of the starting XI 75 v 66'),!ids.length,shown);
  }
  assert.match(t('比赛引擎未能启动：引擎两次都没有在 5 分钟内回应。已完成的比赛已保留，可继续此实验'),/^The match engine could not start: The engine did not answer within 5 minutes, twice\./);

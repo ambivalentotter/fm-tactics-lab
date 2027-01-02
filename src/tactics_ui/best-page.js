@@ -55,7 +55,7 @@ function openBestTactic(){
   <button type="submit" class="button primary" data-starts disabled>开始</button></section></form>`;
  const get=name=>pane.querySelector(`[data-best-${name}]`),all=name=>[...pane.querySelectorAll(`[data-best-${name}]`)],submit=pane.querySelector('[type=submit]');
  const edited=()=>seriesShared.same?rows:[shown];
- const keep=()=>localStorage.setItem(seriesKey,JSON.stringify(seriesShared));
+ const keep=keepSeriesShared;
 
  // What the choices become. Every edit goes to all tactics, or to the shown one alone.
  function letPlayers(slots,on){
@@ -207,13 +207,13 @@ function openBestTactic(){
  }
 
  // Matches and start ----------------------------------------------------------
- const sizeKey=row=>JSON.stringify([row.id,seriesSelection(row),qualities(),seriesShared.both,seriesShared.budget,familiarityText(true)]);
+ const sizeKey=row=>JSON.stringify([row.id,seriesSelection(row),qualities(),seriesShared.away,seriesShared.budget,familiarityText()]);
  const say=(...lines)=>{get('estimate').innerHTML=lines.filter(Boolean).map(line=>`<span class="lab-estimate-line">${line}</span>`).join('');};
  function request(row){
   const scenario=ticked()?wearingTactic(withOpponents(clone(state)),row):career?clone(state):withOpponents(clone(state));
   return {...shared(scenario),...seriesSelection(row),plan:'best',side:row.board?row.side:0};
  }
- const shared=scenario=>({scenario,...(career?{save_id:saveInfo.id,club_uid:saveClub,opponents:against().map(row=>row.key)}:{opponents:chosenOpponents()}),budget:seriesShared.budget,home_away:seriesShared.both,
+ const shared=scenario=>({scenario,...(career?{save_id:saveInfo.id,club_uid:saveClub,opponents:against().map(row=>row.key)}:{opponents:chosenOpponents()}),budget:seriesShared.budget,home_away:seriesShared.away,
   players:qualities().length?'automatic':'edited',matchups:qualities(),seed_mode:$('#seed-mode').value,first_seed:Number($('#seed').value),workers:Number($('#workers').value)});
  // Every search of this depth, and the final round where one is played.
  const searchTotal=budget=>rows.length*(budget+(rows.length>1&&seriesShared.final?2*seriesFinal[budget]:0));
@@ -234,7 +234,7 @@ function openBestTactic(){
   get('final-line').hidden=!several;
   const last=2*rows.length*seriesFinal[seriesShared.budget];
   get('final-cost').textContent=`最多 ${compareCount(last)} 场`;
-  get('players').innerHTML=`${qualities().length?'双方都使用标准球员。':editedPlayersNote(shown.board?shown.side:0,career)} <span>${familiarityText(qualities().length>0)}</span>`;
+  get('players').innerHTML=`${qualities().length?'双方都使用标准球员。':editedPlayersNote(shown.board?shown.side:0,career)} <span>${familiarityText()}</span>`;
   const problem=rows.length>seriesMost?`最多 ${seriesMost} 套测试战术`:career&&!against().length?'请选择存档对手':'',bad=rows.find(row=>seriesProblem(row));
   if(problem||bad){drawRows();say(`<span class="over">${bad&&!problem&&several?`<b translate="no">${esc(bad.name)}</b> `:''}<span>${problem||seriesProblem(bad)}</span></span>`);return;}
   const waiting=rows.filter(row=>!sizes.has(sizeKey(row)));
@@ -291,7 +291,7 @@ function openBestTactic(){
   draw();});
  get('same').onchange=()=>{seriesShared.same=get('same').checked;keep();if(seriesShared.same)rows.filter(row=>row!==shown).forEach(row=>seriesCopy(shown,row));draw();};
  get('final').checked=seriesShared.final;get('final').onchange=()=>{seriesShared.final=get('final').checked;keep();estimate();};
- get('both').checked=seriesShared.both;get('both').onchange=()=>{seriesShared.both=get('both').checked;keep();estimate();};
+ get('both').checked=seriesShared.away;get('both').onchange=()=>{seriesShared.away=get('both').checked;keep();estimate();};
  all('quality').forEach(box=>{box.checked=qualities().includes(box.dataset.bestQuality);box.onchange=()=>{
   const chosen=all('quality').filter(box=>box.checked).map(box=>box.dataset.bestQuality);
   if(career)bestView.career.qualities=chosen;else{seriesShared.qualities=chosen;keep();}

@@ -12,7 +12,6 @@ import threading
 
 import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
-import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_queue
 import desktop_unkept
@@ -40,10 +39,6 @@ def found(app, key):
 
 def created(app, request, series):
     """Start one experiment of the series as the page would. Returns its job."""
-    if app.experiment_matchups(request) != [None] and app.execution_available():
-        # start() puts the familiarity into the request. One without it is from an earlier version and goes on with that one's.
-        execution = [dict(lab_conditions.EARLIER_EXECUTION) for _ in range(2)]
-        request = {**request, 'scenario': {'experimental_execution': execution, **request['scenario']}}
     value, status, _ = app.TacticsApi('/api/run-tactical-screen', series).post(request)
     if status != 202:
         raise ValueError(value['error'])
@@ -72,9 +67,6 @@ def start(app, data):
         raise ValueError(f'请选择 2–{MOST} 套测试战术')
     shared = {key: value for key, value in data.items() if key not in ('tactics', 'choices', 'final', 'name')}
     scenario = app.validate_scenario(data['scenario'])
-    if app.experiment_matchups(data) != [None] and app.execution_available():
-        scenario.setdefault('experimental_execution', [dict(lab_conditions.EXECUTION) for _ in range(2)])
-        shared['scenario'] = {**data['scenario'], 'experimental_execution': scenario['experimental_execution']}
     requests, total = [], 0
     for entry, choice in zip(compare_mode.chosen(app, data, scenario), choices):
         own = copy.deepcopy(scenario)

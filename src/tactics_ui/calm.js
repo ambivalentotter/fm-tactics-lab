@@ -52,12 +52,13 @@
   const qualities=saveMode==='save'?['even']:runQualities(),familiarity=$('#run-familiarity').value;
   const importance=$('#match-importance'),board=qualities.length||!state||!catalog?null:boardTeamsText(runTeams());
   uneven=board?.short;
-  const played=!$('#execution-enabled').checked?'':['30','70','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:'执行力手动';
+  const usual=$('#execution-enabled').checked&&$$('[data-execution-component]').every(input=>input.value==='70');
+  const played=usual||$('#execution-enabled').disabled?'':['30','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:familiarity==='engine'?'战术熟悉度由引擎计算':'执行力手动';
   if(view==='lab')return [played,seed].filter(Boolean);
   return [
    board?.short,board?.teams,
    qualities.length>2?'三种实力':qualities.join()==='even'?'':qualities.map(id=>labMatchupNames[id]).join(' + '),
-   saveMode!=='save'&&$('#run-venues').value?'主客场':'',
+   saveMode!=='save'&&!$('#run-venues').value?'仅主场':'',
    played,
    !importance.disabled&&importance.value!=='13'?matchImportanceLabel():'',
    saveMode==='save'&&!careerTwoRounds?'单轮测试':'',
