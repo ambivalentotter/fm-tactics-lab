@@ -349,7 +349,7 @@ Both full squads start with condition and match sharpness at 100%, accumulated f
 
 ### Tactical execution
 
-How well a team carries out its tactic is normally worked out by the engine. **Enable manual tactical execution** under **Match settings** lets you set three parts of it for each team, from 0 to 100: tactical understanding, buy-in and opposition information. **Tactic familiarity** in the options sets the understanding of both teams in one step. The share of the players' ability is still worked out by the engine, from each player's CA and how well he suits his role in both phases. Values from a save are not read.
+How well a team carries out its tactic is normally worked out by the engine. **Enable manual tactical execution** under **Match settings** lets you set three parts of it for each team, from 0 to 100: tactical understanding, buy-in and opposition information. **Tactic familiarity** in the options sets the understanding of both teams in one step; it also counts for the labs and Find best tactic. Teams of standard players have full familiarity (100) unless you choose another value. An experiment keeps the value it was started with, and the results show it. The share of the players' ability is still worked out by the engine, from each player's CA and how well he suits his role in both phases. Values from a save are not read.
 
 This can be combined with opponents from the tactic list. The values of each team then apply against every opponent, and the away team keeps its squad while its tactic changes.
 

@@ -204,7 +204,7 @@ function openBestTactic(){
  }
 
  // Matches and start ----------------------------------------------------------
- const sizeKey=row=>JSON.stringify([row.id,seriesSelection(row),qualities(),seriesShared.both,seriesShared.budget]);
+ const sizeKey=row=>JSON.stringify([row.id,seriesSelection(row),qualities(),seriesShared.both,seriesShared.budget,familiarityText(true)]);
  const say=(...lines)=>{get('estimate').innerHTML=lines.filter(Boolean).map(line=>`<span class="lab-estimate-line">${line}</span>`).join('');};
  function request(row){
   const scenario=ticked()?wearingTactic(withOpponents(clone(state)),row):career?clone(state):withOpponents(clone(state));
@@ -231,7 +231,7 @@ function openBestTactic(){
   get('final-line').hidden=!several;
   const last=2*rows.length*seriesFinal[seriesShared.budget];
   get('final-cost').textContent=`最多 ${compareCount(last)} 场`;
-  get('players').innerHTML=qualities().length?'双方都使用标准球员。':editedPlayersNote(shown.board?shown.side:0,career);
+  get('players').innerHTML=`${qualities().length?'双方都使用标准球员。':editedPlayersNote(shown.board?shown.side:0,career)} <span>${familiarityText(qualities().length>0)}</span>`;
   const problem=rows.length>seriesMost?`最多 ${seriesMost} 套测试战术`:career&&!against().length?'请选择存档对手':'',bad=rows.find(row=>seriesProblem(row));
   if(problem||bad){drawRows();say(`<span class="over">${bad&&!problem&&several?`<b translate="no">${esc(bad.name)}</b> `:''}<span>${problem||seriesProblem(bad)}</span></span>`);return;}
   const waiting=rows.filter(row=>!sizes.has(sizeKey(row)));

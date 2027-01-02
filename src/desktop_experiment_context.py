@@ -130,6 +130,31 @@ def old_tactics(job):
     return found
 
 
+def _played(job):
+    """{A or B: (a scenario as it is played, the tested side)} from the stored inputs of a run. The matches are made
+    from these, also after a pause or when more are added."""
+    settings = job.get('tactical_screen') or job.get('attribute_screen')
+    read = lambda name: json.loads((job['_dir'] / name).read_text(encoding='utf8'))
+    provenance = read('provenance.json')
+    if provenance.get('sampling_bases'):
+        context = settings['contexts'][0]
+        files = {'B': (provenance['sampling_bases'][context['base']][0], settings['side'])}
+    elif settings:
+        case = settings['cases'][0]
+        entry = (case.get('entries') or [case])[0]
+        files = {'B': (entry['variant'] + '.json', entry.get('side', case.get('side', settings['side'])))}
+    else:
+        files, schedule = {}, job.get('schedule') or {}
+        for label in schedule or job['team_names']:
+            spec = schedule.get(label) or {}
+            side = spec.get('tested_side', (job.get('episode_settings') or {}).get('tested_side', 0))
+            files.setdefault(spec.get('group', label), (label + ('_pool0' if provenance.get('pool') else '') + '.json', side))
+    return provenance, {group: (read(name), side) for group, (name, side) in sorted(files.items())}
+
+
+UNREADABLE = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
+
+
 def board_teams(job, groups):
     """How strong the two teams of a run with the players of the board are, from its own stored inputs:
     {own: [average attribute, one for A and B each if they differ], other, standard: whether only the opponents
@@ -138,31 +163,28 @@ def board_teams(job, groups):
     if (job.get('season') or job.get('experiment_type') == 'save_opponents' or conditions.get('matchup') or conditions.get('matchups')
             or settings and settings.get('players') != 'edited'):
         return None
-    read = lambda name: json.loads((job['_dir'] / name).read_text(encoding='utf8'))
     try:
-        provenance = read('provenance.json')
+        provenance, played = _played(job)
         if provenance.get('save_source'):
             return None
-        if provenance.get('sampling_bases'):
-            files = {'B': (provenance['sampling_bases'][settings['contexts'][0]['base']][0], settings['side'])}
-        elif settings:
-            case = settings['cases'][0]
-            entry = (case.get('entries') or [case])[0]
-            files = {'B': (entry['variant'] + '.json', entry.get('side', case.get('side', settings['side'])))}
-        else:
-            files, schedule = {}, job.get('schedule') or {}
-            for label in schedule or job['team_names']:
-                spec = schedule.get(label) or {}
-                side = spec.get('tested_side', (job.get('episode_settings') or {}).get('tested_side', 0))
-                files.setdefault(spec.get('group', label), (label + ('_pool0' if provenance.get('pool') else '') + '.json', side))
-        found = {}
-        for group, (name, side) in sorted(files.items()):
-            teams = read(name)['teams']
-            found[group] = tuple(strength(teams[index], groups) for index in (side, 1 - side))
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        found = {group: tuple(strength(scenario['teams'][index], groups) for index in (side, 1 - side))
+                 for group, (scenario, side) in played.items()}
+    except UNREADABLE:
         return None
     own = [pair[0] for pair in found.values()]
     return dict(own=own if len(set(own)) > 1 else own[:1], other=found['B'][1], standard=bool(conditions.get('opponent_ca')))
+
+
+def played_familiarity(job):
+    """[tested team, opponent]: the tactical familiarity a lab, search or comparison is played with, from its stored
+    inputs. None where the engine works it out."""
+    if not (job.get('tactical_screen') or job.get('attribute_screen')):
+        return None
+    try:
+        scenario, side = _played(job)[1]['B']
+        return [scenario['experimental_execution'][index]['understanding'] for index in (side, 1 - side)]
+    except UNREADABLE:
+        return None
 
 
 def _digest(value):

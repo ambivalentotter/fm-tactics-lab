@@ -28,7 +28,10 @@ PROFILE = {'height_cm': 183, 'weight_kg': 77, 'age': 26,
            **profiles.CONTROLLED_START}
 # Tactical execution, the app's own starting values.
 NO_INSTRUCTION = {'press': 0, 'mark': 0, 'tackle': 0, 'foot': 0, 'personal': True}
-EXECUTION = {'understanding': 70, 'buy_in': 70, 'opposition': 70}
+# How well standard teams know their tactic when nothing else is chosen: fully.
+EXECUTION = {'understanding': 100, 'buy_in': 70, 'opposition': 70}
+# What the labs and searches of earlier versions played with. Their saved match inputs hold it.
+EARLIER_EXECUTION = {'understanding': 70, 'buy_in': 70, 'opposition': 70}
 
 
 def matchup_details(names):
@@ -165,17 +168,17 @@ def with_tactic(scenario, reference):
 def apply(scenario, side, originals, matchup=None, execution=False, limit=None, familiarity=True):
     """Set up both squads of a lab match in place. No matchup keeps the teams as edited.
 
-    execution: whether this engine build accepts tactical execution values.
+    execution: whether this engine build accepts tactical execution values. Those of the scenario are kept.
     limit: the most players per squad, when the teams swap venues.
     familiarity: whether teams used as edited get perfect position familiarity.
     """
     teams = scenario['teams']
     sizes = [team.get('roster_size', len(team['players'])) for team in teams]
     if matchup is not None:
-        for key in ('save_player_state', 'save_morale_fallback', 'match_importance', 'experimental_execution'):
+        for key in ('save_player_state', 'save_morale_fallback', 'match_importance'):
             scenario.pop(key, None)
         if execution:
-            scenario['experimental_execution'] = [dict(EXECUTION), dict(EXECUTION)]
+            scenario.setdefault('experimental_execution', [dict(EXECUTION), dict(EXECUTION)])
         sizes = [min(sizes)] * 2
     elif limit is not None:
         sizes = [min(size, limit) for size in sizes]

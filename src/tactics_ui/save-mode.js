@@ -18,7 +18,7 @@ executionOptions.innerHTML=`
  <p class="tiny muted">手动战术理解只用于计算总分。八个战术区域沿用引擎生成值。球员能力贡献按每名球员的 CA 和两阶段角色适配自动计算。</p>
  <label class="execution-mode-toggle"><input id="execution-enabled" type="checkbox" disabled>启用手动执行力</label>
  <p id="execution-availability" class="tiny muted" hidden>此引擎版本暂不支持战术执行力实验</p>
- <p id="execution-automatic" class="tiny">由原版引擎计算</p>
+ <p id="execution-automatic" class="tiny">由原版引擎计算。标准球员的球队：战术理解 100，其他两项 70。</p>
  <div id="execution-inputs" class="table-scroll" hidden><table>
   <thead><tr><th scope="col">分项</th><th scope="col">己方</th><th scope="col">对方</th></tr></thead>
   <tbody>${executionComponents.map(([key,label,weight])=>`<tr>
@@ -70,8 +70,8 @@ conditionInputs.innerHTML=`
  <div class="run-quality" data-free-run title="双方使用标准球员。您的球队不会改变。"><span id="run-matchup-label">球队实力</span>
   <button type="button" id="run-matchup" popovertarget="run-matchup-list" aria-labelledby="run-matchup-label run-matchup-text"><span id="run-matchup-text"></span></button>
   <div id="run-matchup-list" popover role="group" aria-labelledby="run-matchup-label"><label><input type="checkbox" value="" autocomplete="off" autofocus>两队与战术板相同</label></div></div>
- <label title="同时设定两队。更多选项在比赛设置中。">战术熟悉度
-  <select id="run-familiarity" autocomplete="off" disabled><option value="">不变</option><option value="30">低（30）</option><option value="70">中（70）</option><option value="100">满（100）</option><option value="custom" hidden></option></select></label>
+ <label title="同时设定两队。默认：标准球员的球队为 100，战术板上的球队由引擎计算。更多选项在比赛设置中。">战术熟悉度
+  <select id="run-familiarity" autocomplete="off" disabled><option value="">默认</option><option value="30">低（30）</option><option value="70">中（70）</option><option value="100">满（100）</option><option value="custom" hidden></option></select></label>
  <label data-free-run>场地
   <select id="run-venues" autocomplete="off"><option value="">不变（主场）</option><option value="both">主场和客场</option></select></label>
  <span id="run-condition-note" class="tiny muted" role="status"></span>`;
@@ -118,6 +118,24 @@ function runConditions(){
  return {...(matchups.length?{matchups}:{}),...($('#run-venues').value?{home_away:true}:{})};
 }
 const familiarityInputs=[0,1].map(side=>$(`#execution-${side}-understanding`));
+// The manual execution of both teams, own team first, or nothing.
+function chosenExecution(){
+ if(!$('#execution-enabled').checked)return null;
+ return [0,1].map(side=>Object.fromEntries(executionComponents.map(([key,label])=>{
+  const input=$(`#execution-${side}-${key}`);
+  if(input.value===''||!input.checkValidity())throw Error(`${label}须为 0–100 的整数`);
+  return [key,Number(input.value)];
+ })));
+}
+// What a run with standard teams, or with those of the board, is played with. A lab sends the same.
+function familiarityText(standard){
+ const enabled=$('#execution-enabled'),values=enabled.checked?familiarityInputs.map(input=>input.value||'—'):standard&&!enabled.disabled?[100,100]:null;
+ return values?`战术熟悉度 ${values[0]} 对 ${values[1]}`:'战术熟悉度由引擎计算';
+}
+const sentWithExecution=(scenario,side)=>{
+ const values=chosenExecution(),{experimental_execution:_,...rest}=scenario;
+ return values?{...rest,experimental_execution:side===1?values.reverse():values}:rest;
+};
 function showFamiliarity(){
  const select=$('#run-familiarity'),enabled=$('#execution-enabled');
  const values=familiarityInputs.map(input=>input.value||'—');
@@ -151,7 +169,11 @@ function restoreFamiliarity(){
 }
 $('#run-venues').value=keptConditions().venues==='both'?'both':'';
 $('#run-venues').onchange=()=>{keepConditions();showConditionNote();updateSaveTotal();};
-for(const input of [$('#run-familiarity'),$('#execution-enabled'),...$$('[data-execution-component]')])input.addEventListener('change',keepConditions);
+for(const input of [$('#run-familiarity'),$('#execution-enabled'),...$$('[data-execution-component]')])input.addEventListener('change',()=>{
+ keepConditions();updateSaveTotal();
+ // An open lab names the familiarity it will be played with.
+ labPaneNow?.refresh?.();
+});
 $('#match-settings-open').onclick=()=>matchSettingsDialog.showModal();
 $('#match-settings-done').onclick=()=>matchSettingsDialog.close();
 function matchImportanceLabel(){
@@ -560,17 +582,8 @@ api=async function(url,data){
    data.scenario.match_importance=Number(input.value);
    if(data.reference)data.reference.match_importance=data.scenario.match_importance;
   }
-  delete data.scenario.experimental_execution;
-  if(data.reference)delete data.reference.experimental_execution;
-  if($('#execution-enabled').checked){
-   const values=[0,1].map(side=>Object.fromEntries(executionComponents.map(([key,label])=>{
-    const input=$(`#execution-${side}-${key}`);
-    if(input.value===''||!input.checkValidity())throw Error(`${label}须为 0–100 的整数`);
-    return [key,Number(input.value)];
-   })));
-   data.scenario={...data.scenario,experimental_execution:values};
-   if(data.reference)data.reference={...data.reference,experimental_execution:values};
-  }
+  data.scenario=sentWithExecution(data.scenario,data.side);
+  if(data.reference)data.reference=sentWithExecution(data.reference);
   if(url==='/api/run'&&saveMode==='save'){
    delete data.scenario.away_tactic_pool;if(data.reference)delete data.reference.away_tactic_pool;
    if(!saveLoaded||saveLoaded.club_uid!==saveClub||saveLoaded.save_id!==saveInfo.id)throw Error('请先将所选球队载入战术板');
@@ -583,6 +596,8 @@ api=async function(url,data){
    url='/api/save/run';data={...request,...options,save_id:saveInfo.id,club_uid:saveClub};
   }
  }
+ // The labs and searches have conditions of their own, but the bar's familiarity.
+ else if(data?.scenario&&['/api/run-tactical-screen','/api/tactical-screen/estimate','/api/run-best-series'].includes(url))data={...data,scenario:sentWithExecution(data.scenario,data.side)};
  return saveApiPrevious(url,data);
 };
 function runConditionsText(job){
@@ -671,7 +686,7 @@ resultsView=function(){
   <button class="button small" id="rename-experiment">重命名</button>
   <button class="button small" id="delete-experiment" ${busy?'disabled title="请等待实验结束或取消后再删除"':''}>删除实验</button>
  </div></div>${experimentOverview(j)}<p class="experiment-conditions tiny muted">${[historicalConditions(j),...runConditionsText(j),startConditionText(j)].filter(Boolean).map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
- ${j.board_teams?`<p class="experiment-teams tiny">${boardTeamsHtml(j.board_teams)}</p>`:''}
+ ${j.board_teams||j.familiarity?`<p class="experiment-teams tiny">${[j.board_teams?boardTeamsHtml(j.board_teams):'',j.familiarity?`<span>战术熟悉度 ${j.familiarity[0]} 对 ${j.familiarity[1]}</span>`:''].filter(Boolean).join(' · ')}</p>`:''}
  ${html}${saveEventLeaderboards(j)}`;
 };
 async function deleteExperiment(button){

@@ -18,7 +18,7 @@ async function open({tests=[],opponents=[],save=false,small=[],refuse}={}){
   document:{createElement:tag=>new Element(tag),activeElement:null},localStorage:{getItem:()=>null,setItem(){}},bind(){},showRunbar(){},history:[],tacticalReport(){},
   saveMode:save?'save':'free',saveInfo:{id:'s'},saveClub:7,saveOpponents:[{key:'k1',name:'Town',available:true},{key:'k2',name:'City',available:true}],saveChosen:new Set(['k2']),
   state:{teams:[team('Home'),team('Away')]},boardTactic:side=>({name:['Home','Away'][side],tactic:structuredClone(board)}),poolDefaults:()=>({}),
-  tacticsTaking:box=>box==='test'?tests:opponents,displayName:player=>player.name,FM27I18n:{label:x=>x},tacticSignature:JSON.stringify,runQualities:()=>[],
+  tacticsTaking:box=>box==='test'?tests:opponents,displayName:player=>player.name,FM27I18n:{label:x=>x},tacticSignature:JSON.stringify,runQualities:()=>[],familiarityText:standard=>standard?'F 100':'F engine',
   desktopPositionNames:{},labMatchupLabel:row=>row.id,labMatchupNames:{even:'even',underdog:'underdog'},openTacticList:()=>opened.push('list'),tacticListDialog:null,
   labAgainst:names=>`<span>${names.join(', ')}</span><button data-lab-opponents></button>`,$:key=>({value:{'#seed-mode':'fixed'}[key]??'2'}),$$:()=>[],poll:async()=>{},
   api:async(url,data)=>{
@@ -94,12 +94,12 @@ test('the quality and its CA are in the open, and without one the players of the
  const p=await open({tests:[A(),B()]}),lines=()=>p.all('[data-best-quality]').map(box=>[box.checked,...box.parentElement.querySelectorAll('span').map(part=>part.text)]),note=()=>p.text('players');
  // The figures are the catalogue's.
  assert.deepEqual(lines(),catalog.lab_matchups.map(row=>[row.id==='even',row.id,`CA ${row.tested_ca} 对 ${row.opponent_ca}`]));
- assert.equal(p.find('details'),null);assert.equal(note(),'双方都使用标准球员。');assert.doesNotMatch(p.pane.text,/定位球/);
+ assert.equal(p.find('details'),null);assert.equal(note(),'双方都使用标准球员。 F 100');assert.doesNotMatch(p.pane.text,/定位球/);
  p.find('[data-best-quality=even]').tick(false);await settle();
- assert.match(note(),/两队实力不同：首发平均属性 75 对 50$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
- const board=await open();board.find('[data-best-quality=even]').tick(false);await settle();board.all('[data-best-side]')[1].click();await settle();assert.match(board.text('players'),/50 对 75$/);
+ assert.match(note(),/两队实力不同：首发平均属性 75 对 50 F engine$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
+ const board=await open();board.find('[data-best-quality=even]').tick(false);await settle();board.all('[data-best-side]')[1].click();await settle();assert.match(board.text('players'),/50 对 75 F engine$/);
  board.c.state.teams[1].players.forEach(player=>player.attributes=[75,75]);board.c.state.teams[0].players.forEach(player=>player.attributes=[75,75]);board.pane.refresh();await settle();
- assert.match(board.text('players'),/首发平均属性 75 对 75$/);assert.doesNotMatch(board.text('players'),/不同/);
+ assert.match(board.text('players'),/首发平均属性 75 对 75 F engine$/);assert.doesNotMatch(board.text('players'),/不同/);
 });
 test('a tactic ticked again takes over what was chosen without it',async()=>{
  const rows=[A(),B()],p=await open({tests:rows}),[,beta]=rows;

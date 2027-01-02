@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from server_inputs import app
 import desktop_best_tactic as best
+import desktop_lab_conditions as lab
 import desktop_compare as compare
 import desktop_queue
 import desktop_resume
@@ -20,7 +21,7 @@ class SearchCase(HistoryCase):
     """Plays searches with made-up matches; ``stops`` posts a request after that many of them."""
     def setUp(self):
         super().setUp()
-        self.stops, self.played, self.gain = {}, [], 1.5
+        self.stops, self.played, self.gain, self.familiarity = {}, [], 1.5, {}
         app.POOL.reset()
         app.POOL.playing.clear()
         self.addCleanup(app.POOL.reset)
@@ -44,6 +45,7 @@ class SearchCase(HistoryCase):
                     job = next(job for job in app.JOBS.values() if job['status'] == 'running')
                     made, label, seed = job['tactical_screen'], task['variant'], task['seed']
                     test.played.append((job['id'], label, seed))
+                    test.familiarity.setdefault(job['id'], set()).add(json.dumps(task['scenario'].get('experimental_execution')))
                     if 'compare' in made:
                         tactic, context = compare.parse_label(made, label)
                         value = 1.5 * ('· ' in made['tactics'][tactic]['name'])
@@ -168,6 +170,30 @@ class Chain(SearchCase):
         self.resume()
         self.work()
         self.check_final()
+
+    def test_familiarity_stays_as_it_was_at_the_start(self):
+        """Full for new searches. One of an earlier version, whose request does not name it, goes on with 70."""
+        for value in (lab.EXECUTION, lab.EARLIER_EXECUTION):
+            with self.subTest(value), patch.object(lab, 'EXECUTION', value):
+                self.played.clear()
+                self.familiarity.clear()
+                self.begin()
+            stored = self.jobs()[0]['_dir'] / series.REQUEST
+            asked = json.loads(stored.read_text(encoding='utf8'))
+            sent = asked['scenario'].pop('experimental_execution')
+            self.assertEqual(sent, [value] * 2)
+            if value is lab.EARLIER_EXECUTION:
+                stored.write_text(json.dumps(asked), encoding='utf8')
+            self.stops = {7: [('/api/cancel', None)]}
+            self.work()
+            self.assertEqual(self.jobs()[0]['completed'], 7)
+            self.start()
+            self.resume()
+            self.work()
+            self.check_final()
+            self.assertEqual([self.familiarity[job['id']] for job in self.jobs()], [{json.dumps([value] * 2)}] * 3)
+            for job in self.jobs():
+                self.assertEqual(self.get('/api/jobs/' + job['id'])['familiarity'], [value['understanding']] * 2)
 
     def test_a_pause_keeps_the_matches_added_to_another_search(self):
         self.begin(final=False)

@@ -91,6 +91,24 @@ class RunTests(unittest.TestCase):
         job = self.run_job(listed, home_away=True)
         self.assertEqual(teams(job), {'own': [75], 'other': app.CATALOG['strength']['standard'], 'standard': True})
 
+    def test_standard_teams_know_their_tactic_fully(self):
+        full = [lab.EXECUTION] * 2
+        self.run_job(reference=scenario('Other', 2), matchups=['underdog', 'even'], home_away=True)
+        self.assertEqual([item['experimental_execution'] for item in self.variants.values()], [full] * 8)
+        # The engine works it out for the teams of the board, and where it takes no values.
+        self.run_job(home_away=True)
+        self.assertFalse([item for item in self.variants.values() if 'experimental_execution' in item])
+        with patch.object(app, 'execution_available', lambda: False):
+            self.run_job(matchup='even')
+        self.assertNotIn('experimental_execution', self.variants['B'])
+        # A lab whose match inputs are all made at the start: its page reads the value from them, the tested team first.
+        for side, sent, expected in ((0, None, [100, 100]), (1, [lab.EARLIER_EXECUTION, lab.EXECUTION], [100, 70])):
+            api = app.TacticsApi('/api/run-attribute-screen')
+            value, status, _ = api.post({'scenario': scenario(**({'experimental_execution': sent} if sent else {})), 'side': side, 'slots': [1],
+                                         'attribute_scope': 'roles', 'seed_mode': 'fixed', 'first_seed': 3, 'exploration_count': 4, 'count': 6, 'workers': 1})
+            self.assertEqual(status, 202, value)
+            self.assertEqual(app.TacticsApi('/api/jobs/' + value['id']).get()[0]['familiarity'], expected)
+
     def three_at_the_back(self):
         """A mix whose tactics use positions the sample opponents cannot play."""
         value = self.pooled()
@@ -158,7 +176,7 @@ class RunTests(unittest.TestCase):
         self.run_job(scenario(experimental_execution=EXECUTION), matchup='even')
         self.assertEqual(self.variants['B']['experimental_execution'], EXECUTION)
         self.run_job(matchup='even')
-        self.assertNotIn('experimental_execution', self.variants['B'])
+        self.assertEqual(self.variants['B']['experimental_execution'], [lab.EXECUTION] * 2)
 
     def test_both_venues_swap_teams_and_familiarity(self):
         job = self.run_job(scenario(experimental_execution=EXECUTION), reference=scenario('Other', 2),

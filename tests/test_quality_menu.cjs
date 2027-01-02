@@ -26,11 +26,12 @@ const opened=()=>{
  const field=extra=>({value:'',handlers:[],addEventListener(type,run){if(type==='change')this.handlers.push(run);},change(){this.onchange?.({target:this});this.handlers.forEach(run=>run());},...extra});
  const execution=[0,1,2,3].map(()=>field({value:'70'})),page={'#run-venues':field(),'#run-familiarity':field({querySelector:()=>({})}),
   '#execution-enabled':field({checked:false,disabled:true}),'#execution-0-understanding':execution[0],'#execution-1-understanding':execution[2],'#execution-inputs':{},'#execution-automatic':{},'#execution-availability':{}};
- const e=vm.createContext({$:id=>page[id],$$:()=>execution,localStorage:c.localStorage,showConditionNote(){},updateSaveTotal(){},updateMatchSettingsSummary(){}});
+ const e=vm.createContext({labPaneNow:null,$:id=>page[id],$$:()=>execution,localStorage:c.localStorage,showConditionNote(){},updateSaveTotal(){},updateMatchSettingsSummary(){}});
  vm.runInContext(cut(source,'const familiarityInputs',"$('#match-settings-open').onclick")+cut(source,'function updateExecutionAvailability','// The team as it was imported'),e);
- return {page,engine:available=>e.updateExecutionAvailability(available),now:()=>[page['#run-venues'].value,page['#execution-enabled'].checked,page['#run-familiarity'].value,execution.map(input=>input.value).join()]};
+ return {page,says:standard=>e.familiarityText(standard),engine:available=>e.updateExecutionAvailability(available),now:()=>[page['#run-venues'].value,page['#execution-enabled'].checked,page['#run-familiarity'].value,execution.map(input=>input.value).join()]};
 };
 let bar=opened();bar.engine(true);assert.deepEqual(bar.now(),['',false,'','70,70,70,70']);
+assert.deepEqual([bar.says(true),bar.says(false)],['战术熟悉度 100 对 100','战术熟悉度由引擎计算']);
 bar.page['#run-venues'].value='both';bar.page['#run-venues'].change();bar.page['#run-familiarity'].value='100';bar.page['#run-familiarity'].change();
 bar=opened();assert.equal(bar.now()[0],'both');bar.engine(false);bar.engine(true);assert.deepEqual(bar.now(),['both',true,'100','100,70,100,70']);
 bar.page['#run-familiarity'].value='';bar.page['#run-familiarity'].change();bar=opened();bar.engine(true);assert.deepEqual(bar.now().slice(0,3),['both',false,'']);
@@ -69,7 +70,7 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   ['100 × 2 个场地 × 3 种实力 = 600 场','100 × 2 venues × 3 qualities = 600 matches'],[longest,'100 × 2 tactics × 2 venues × 3 qualities = 1200 matches'],['各球队实力的结果','Results by team quality'],
   ['两队实力不同：首发平均属性 75 对 66','Teams not equally strong: average attribute of the starting XI 75 v 66'],['实力不同 75 对 66','Unequal teams 75 v 66'],['两队与战术板相同','Teams as on the board']])assert.equal(t(zh),en);
  // Under the tactic list: every choice of qualities and venues reads in English, piece by piece as the page translates it.
- const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''},boardTeamsHtml:c.boardTeamsHtml,runTeams:()=>({own:[75],other:66})});
+ const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''},boardTeamsHtml:c.boardTeamsHtml,familiarityText:standard=>standard?'战术熟悉度 100 对 100':'战术熟悉度由引擎计算',runTeams:()=>({own:[75],other:66})});
  vm.runInContext(cut(pool,'const labMatchupNames','const labMatchupLabel').replace('const ','')+cut(runs,'function drawTacticRun','const early=')+'}',lines);
  for(const ids of [[],['underdog'],['underdog','even'],['underdog','favourite'],['even','favourite'],['underdog','even','favourite']])for(const venues of ['','both']){
   nodes['#run-venues'].value=venues;lines.runQualities=()=>ids;
@@ -78,6 +79,7 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   assert.doesNotMatch(shown,/[\u3400-\u9fff]/,shown);
   const names=ids.map(id=>({underdog:'Underdog',even:'Evenly matched',favourite:'Favourite'})[id]).join(' + ')||'as on the board';
   assert.ok(shown.toLowerCase().includes(`team quality: ${names} · ${venues?'home and away':'home'}`.toLowerCase()),shown);
+  assert.ok(shown.includes(ids.length?'Tactic familiarity: 100 v 100':'Tactic familiarity worked out by the engine'),shown);
   assert.equal(shown.includes('Teams not equally strong: average attribute of the starting XI 75 v 66'),!ids.length,shown);
  }
  assert.match(t('比赛引擎未能启动：引擎两次都没有在 5 分钟内回应。已完成的比赛已保留，可继续此实验'),/^The match engine could not start: The engine did not answer within 5 minutes, twice\./);
