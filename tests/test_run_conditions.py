@@ -66,6 +66,31 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.inputs(explicit), self.inputs(job))
         self.assertEqual(explicit['comparison_context'], job['comparison_context'])
 
+    def test_teams_of_the_board_are_named_with_their_strength(self):
+        def board(field, keeper=None):
+            value = scenario()
+            for side, level in enumerate((field, 50)):
+                team = value['teams'][side]
+                for player in team['players']:
+                    player['attributes'] = [20] * 15 + [level] * 54
+                if keeper and not side:
+                    for attribute in app.CATALOG['strength']['keeper']:
+                        team['players'][team['lineup'][0]]['attributes'][attribute] = keeper
+            return value
+
+        teams = lambda job: app.experiment_context.board_teams(job, app.CATALOG['strength'])
+        self.assertEqual(teams(self.run_job(board(75))), {'own': [75], 'other': 50, 'standard': False})
+        self.assertEqual(teams(self.run_job(board(50))), {'own': [50], 'other': 50, 'standard': False})
+        # The goalkeeper counts by the goalkeeping attributes: 300 at 50 and 9 at 90 give 51.
+        self.assertEqual(teams(self.run_job(board(50, 90)))['own'], [51])
+        self.assertEqual(teams(self.run_job(board(75), reference=board(60), home_away=True))['own'], [60, 75])
+        # Standard teams on both sides need no word; against a list the opponents alone are standard ones.
+        self.assertIsNone(teams(self.run_job(board(75), matchups=['even'])))
+        listed = board(75)
+        listed['away_tactic_pool'] = self.pooled()['away_tactic_pool']
+        job = self.run_job(listed, home_away=True)
+        self.assertEqual(teams(job), {'own': [75], 'other': app.CATALOG['strength']['standard'], 'standard': True})
+
     def three_at_the_back(self):
         """A mix whose tactics use positions the sample opponents cannot play."""
         value = self.pooled()
