@@ -1369,7 +1369,7 @@ window.FM27EnglishMessages = {
  "比赛记录无法读取：{}": "the match log could not be read: {}",
  "比赛记录未通过核对：{}": "the match log failed its checks: {}",
  "比赛引擎连续 {} 次意外结束，其间没有完成任何比赛。原因：{}。已完成的比赛已保留，可继续此实验": "The match engine ended unexpectedly {} times in a row without finishing a match. Cause: {}. Finished matches are kept; the experiment can be resumed.",
- "种子 {} 的比赛试了 {} 次都未能完成，换用其他种子也是如此。原因：{}。已完成的比赛已保留，可继续此实验": "The match with seed {} could not be finished in {} tries, nor with another seed. Cause: {}. Finished matches are kept; the experiment can be resumed.",
+ "种子 {} 的比赛试了 {} 次都未能完成，换用其他种子也是如此。原因：{}。已完成的比赛已保留，可继续此实验": "The match with seed {} could not be finished in {} attempts, nor with another seed. Cause: {}. Finished matches are kept; the experiment can be resumed.",
  "候选战术": "Candidate tactic",
  "新战术": "New tactic",
  "原战术": "Your tactic",
