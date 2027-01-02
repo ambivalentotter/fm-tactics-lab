@@ -16,6 +16,7 @@ Based on v1216 of the original project.
 - 比较三套或更多战术时，可在等待、进行或暂停期间开启或关闭「提前淘汰落后的战术」。
 - 左下角的「启动 Football Manager」会暂停正在运行的实验，通过 Steam 启动游戏，然后继续这些实验。
 - 实验进行时，底栏同时显示进度和下一项实验将增加的场数。
+- 比赛进行时，结果页的下拉菜单保持打开。
 - 实验室在表格上方用一句话说明结论。估计积分列在最前，比赛条件列在结果下方。
 - 三种球队实力的战术比较在较窄的窗口中也能完整显示。
 - 「寻找最佳战术」：「相邻空位」也包括两条中场线上空着的边路位置。
@@ -34,6 +35,7 @@ v1216 和本分支早期版本的实验可以在本版本打开，各自沿用�
 - **Drop weak tactics early** can be switched on or off while a comparison of three or more tactics waits, plays or is paused.
 - **Start Football Manager**, at the bottom left, pauses the running experiments, starts the game through Steam and resumes them.
 - While an experiment plays, the bottom bar shows both its progress and how many matches the next one adds.
+- Menus in the results stay open while matches are being played.
 - Labs say what they found in a sentence above the table. Estimated points come first, and the conditions stand below the results.
 - A comparison at three team qualities fits into a narrow window.
 - Find best tactic: **Nearest free** also offers the free wide places of the two midfield lines.

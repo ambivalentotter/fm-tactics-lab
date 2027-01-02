@@ -3052,7 +3052,7 @@ class Handler(BaseHTTPRequestHandler):
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
         'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'combined-results.js', 'experiment-history.js', 'experiment-history.css', 'tactic-names.js', 'result-filters.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'game-start.js', 'game-start.css', 'best-tactic.js', 'calm.js', 'calm.css',
-        'season-panel.js', 'enhanced.css', 'enhanced-analytics.js', 'match-packs.js',
+        'season-panel.js', 'menu-hold.js', 'enhanced.css', 'enhanced-analytics.js', 'match-packs.js',
     }
 
     def refusal(self):
