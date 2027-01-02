@@ -28,10 +28,27 @@ Every decision is a pure function of the settings and the recorded matches.
 Each round and each look only uses matches assigned to it in advance, never
 "whatever finished first", so an interrupted experiment resumes to exactly the
 same decisions.
+
+What a match counts for, how much luck that has and how far it can be off for a
+tactic is the measure's business (desktop_points). Nothing here knows its figures.
+Three things keep the promise although more matches do not remove that error:
+
+- Each look takes the weights with the least error for its matches, and every
+  figure used stays in use. An estimate with the least error of all its matches
+  has the covariance with each later one that the boundaries assume (Jennison and
+  Turnbull): what a look adds is independent of the looks before. The looks are
+  spaced by what is known with the error included, not by matches.
+- The error is known from few tactics. Each estimate is turned into a normal
+  score by Student's t with the freedom of both parts, and the sizes allow for it.
+- An option that is too good by the error in the screen is too good by it in the
+  retest as well, however fresh the matches. So the screen counts as part of the
+  test: an option is judged among all options screened, not among those left. An
+  interaction the screen flagged by the way pays for it there, with a share of the
+  risk of its own (PAIR_RISK).
 """
 import bisect
-import functools
 import hashlib
+import json
 import math
 import random
 from functools import lru_cache
@@ -39,15 +56,16 @@ from statistics import NormalDist
 
 import desktop_points as points
 
-VERSION = 8
-READABLE = 7, 8        # version 7 differs only in its measure, the xG difference
+VERSION = 9
+READABLE = 7, 8, 9     # version 7 judges by the xG difference, 8 by the calm score alone: points.stored() knows
 MEASURE = 'points'     # settings['measure'] of a lab judged by estimated points; older experiments have none
-TARGETS = (.03, .05, .08, .11, .14, .16, .22, .27, .32)   # points per match; each needs about as many matches as .05 to .6 xG did
+TARGETS = (.03, .05, .08, .11, .14, .16, .22, .27, .32)   # points per match
+TARGET = .11           # chosen on the page at first
 CONFIDENCES = (.8, .9, .95, .99)
 CONFIDENCE = .95       # experiments saved before the choice existed
 LIVE_MINIMUM = 30      # matches per cell before a running estimate is shown
-SD = .7                # estimated points per match on healthy teams; each run measures its own
-SD_XG = 1.3            # the same for the xG difference
+SD = round(points.now().spread, 2)   # estimated points per match on healthy teams; each run measures its own
+SD_XG = points.made(points.XG_ALONE).spread   # the same for the xG difference
 MAX_DESIGNS = 1000     # distinct combined tactics; larger screens repeat them
 MAX_OPTIONS = 24       # retest at most this many options
 MAX_PAIRS = 4
@@ -67,6 +85,7 @@ LARGE_Z = 1.5          # effects above this many standard errors look large
 KEEP_LIKELY = 0.       # above 0: never drop an option whose chance from luck is below this share of 1 - confidence
 SCREEN_SENSITIVITY = .9   # the screen is sized, and judges options, for this share of the target, like the retest
 PAIR_FALSE = .1        # flagged pairs expected by luck, when the screen is not sized for pairs
+PAIR_RISK = .1         # the same where the measure has an error of its own, as a share of 1 - confidence; options get the rest
 PRIOR_REAL = 1.       # options expected at target size, and as many at half of it
 SD_RANGE = (.1, 4.)    # measured spread used when costing the retest during the screen
 PILOT = 300            # matches of the opening block that only measures the spread (at least 2 per option)
@@ -103,6 +122,31 @@ def size_target(settings, claim):
 
 def z_value(tail):
     return NORMAL.inv_cdf(1 - tail)
+
+
+def luck(settings):
+    """The luck of a match as a multiple of what the measure expects. settings['sd'] is its spread on the scale of the
+    measure's figure with the least luck."""
+    return (settings['sd'] / points.stored(settings).spread) ** 2
+
+
+def judged_among(settings):
+    """Number of directional claims an option of the screen is judged among, or None: among those retested."""
+    if settings.get('among', 0) != 0:
+        return settings['among']
+    if not points.stored(settings).errs:
+        return None
+    count, flagged = len(settings['options']), 0.
+    if settings['interactions'] == 'size':
+        count += pair_counts(settings)[0]
+    elif len(factor_groups(settings['options'])) > 1:
+        flagged = PAIR_RISK
+    return count * (1 if settings['direction'] == 'improve' else 2) / (1 - flagged)
+
+
+def flag_risk(settings):
+    """Interactions the screen may flag by luck, on average."""
+    return PAIR_RISK * error_budget(settings)[0] if points.stored(settings).errs else PAIR_FALSE
 
 
 # Early stopping ------------------------------------------------------------
@@ -266,8 +310,7 @@ def corrected_estimate(z, look, alpha, miss, looks, first=1.):
     return _solve(lambda d: .5 - more_extreme(d), centre - 8, centre + 4, 24)
 
 
-def student_to_z(t, df):
-    return math.copysign((8 * df + 1) / (8 * df + 3) * math.sqrt(df * math.log1p(t * t / df)), t)
+student_to_z = points.normal_score
 
 
 # Planning ------------------------------------------------------------------
@@ -308,21 +351,35 @@ def pair_cost(a, b, sized=False):
     return 1 / (x * (1 - x) * y * (1 - y))
 
 
-def brief(kind, miss, target, sign=0):
-    """What a claim is tested for. Sign 0 means both directions."""
-    return dict(kind=kind, miss=miss, target=target, sign=sign)
+def brief(kind, miss, target, sign=0, among=None):
+    """What a claim is tested for. Sign 0 means both directions. ``among``: how many claims
+    it is judged among, if not the ones retested with it (see judged_among)."""
+    return dict(kind=kind, miss=miss, target=target, sign=sign, among=among)
 
 
-def claim_level(settings, briefs):
+def claim_level(settings, briefs, job=None):
     """One-sided error budget a claim is sized for: the level it meets when no
     other claim is real. A claim in both directions counts twice."""
-    return error_budget(settings)[0] / sum(1 if b['sign'] else 2 for b in briefs)
+    return error_budget(settings)[0] / ((job or briefs[0]).get('among') or sum(1 if b['sign'] else 2 for b in briefs))
+
+
+def tactics_in(job):
+    """Tactics whose matches an effect rests on."""
+    return 4 if job['kind'] == 'pair' else 2
+
+
+def matches_for(settings, job, score, share=1., sd=None):
+    """Matches, as 1 / the sum of 1 / matches over an effect's tactics, at which an effect of the
+    size the claim is retested for has this normal score; for a share of what is then known."""
+    measure, kind = points.stored(settings), settings.get('kind')
+    scale = luck(settings if sd is None else {**settings, 'sd': sd})
+    return measure.matches(share * measure.needed(size_target(settings, job), score, tactics_in(job), kind, scale),
+                           tactics_in(job), kind, scale)
 
 
 def look_count(settings, briefs):
     """More looks save matches; each costs a restart."""
-    level = claim_level(settings, briefs)
-    size = lambda b: (settings['sd'] / size_target(settings, b) * (z_value(level) + z_value(b['miss']))) ** 2
+    size = lambda b: matches_for(settings, b, z_value(claim_level(settings, briefs, b)) + z_value(b['miss']))
     total = sum(size(b) * (9 if b['kind'] == 'pair' else 1) for b in briefs)
     largest = max(map(size, briefs))
     total = (math.sqrt(total) + math.sqrt(largest)) ** 2
@@ -384,15 +441,23 @@ def _claims(settings, singles, pairs, briefs):
     """Claims with their stopping rules and final information."""
     if not briefs:
         return [], None
-    level, looks = claim_level(settings, briefs), look_count(settings, briefs)
+    looks = look_count(settings, briefs)
     claims = []
     for cell, job in zip([(a,) for a in singles] + list(pairs), briefs):
         cells = {cell: 1, (): -1} if job['kind'] == 'option' else {cell: 1, cell[:1]: -1, cell[1:]: -1, (): 1}
-        miss = KEEP_MISS * job['miss']
-        rule = stopping_rule(level, miss, looks)
-        claims.append(dict(job, id=cell, miss=miss, cells=cells, rule=rule, used=0,
-                           information=(settings['sd'] * rule['drift'] / size_target(settings, job)) ** 2))
-    return claims, dict(alpha=level, looks=looks)
+        miss, level = KEEP_MISS * job['miss'], claim_level(settings, briefs, job)
+        claim = dict(job, id=cell, miss=miss, cells=cells, alpha=level, rule=stopping_rule(level, miss, looks), used=0)
+        size_claim(settings, claim, looks, luck(settings))
+        claims.append(claim)
+    return claims, dict(alpha=claims[0]['alpha'], looks=looks)
+
+
+def size_claim(settings, claim, looks, scale, known=None):
+    """What must be known at the end (``known``, 1 / variance) and the matches each look needs for its share of it."""
+    measure, kind, tactics = points.stored(settings), settings.get('kind'), tactics_in(claim)
+    claim['known'] = known or measure.needed(size_target(settings, claim), claim['rule']['drift'], tactics, kind, scale)
+    claim['steps'] = [measure.matches(claim['known'] * (look + 1) / looks, tactics, kind, scale) for look in range(looks)]
+    claim['information'] = claim['steps'][-1]
 
 
 def plain_briefs(settings, options, pairs, screened=None):
@@ -403,8 +468,9 @@ def plain_briefs(settings, options, pairs, screened=None):
     risk, miss = error_budget(settings)
     miss = miss if screened else risk
     sign = 1 if screened or settings['direction'] == 'improve' else 0
-    return ([brief('option', miss, settings['target'], sign)] * options
-            + [brief('pair', miss, settings['target'], sign)] * pairs)
+    among = judged_among(settings) if screened else None
+    return ([brief('option', miss, settings['target'], sign, among)] * options
+            + [brief('pair', miss, settings['target'], sign, among if settings.get('interactions') == 'size' else None)] * pairs)
 
 
 def full_sizes(settings, briefs):
@@ -431,13 +497,13 @@ def brief_cost(settings, briefs, real):
         claim['played'] = claim['rule']['played_real' if claims.index(claim) < real else 'played_null']
     matches = baseline = looks = 0.
     for look in range(sizes['looks']):
-        t = (look + 1) / sizes['looks']
         any_live = 1 - math.prod(1 - c['played'][look] for c in claims)
-        live = sum(c['weight'] * c['information'] * c['played'][look] for c in claims) / max(any_live, 1e-9)
-        top = max(c['information'] for c in claims)
+        live = sum(c['weight'] * c['steps'][look] * c['played'][look] for c in claims) / max(any_live, 1e-9)
+        added = live - (sum(c['weight'] * c['steps'][look - 1] * c['played'][look] for c in claims) / max(any_live, 1e-9) if look else 0.)
+        top = max(c['steps'][look] for c in claims)
         ratio = max(1., math.sqrt(live / top))
-        grown = max(baseline, top * t * (1 + ratio))
-        matches += any_live * (grown - baseline + live * (1 + 1 / ratio) / sizes['looks'])
+        grown = max(baseline, top * (1 + ratio))
+        matches += any_live * (grown - baseline + added * (1 + 1 / ratio))
         baseline, looks = grown, looks + any_live
     return matches, looks
 
@@ -449,7 +515,7 @@ def retest_sizes(settings, options, pairs, screened=True):
     full = full_sizes(settings, briefs)
     if full is None:
         return None
-    first, _ = allocate([(c, c['information'] / full['looks']) for c in full['claims']], {}, len(settings['contexts']))
+    first, _ = allocate([(c, c['steps'][0]) for c in full['claims']], {}, len(settings['contexts']))
     return dict(each=full['each'], pair=full['pair'], baseline=full['baseline'], looks=full['looks'],
                 total=full['total'], first=first)
 
@@ -477,12 +543,12 @@ def pair_counts(settings):
     return pairs, weights
 
 
-def pair_matches(weights, sd2, target, tail, found):
-    """Matches so that a target-size interaction is found this often on average."""
+def pair_target(settings, weights, matches, tail, found):
+    """Size of an interaction that a screen of so many matches finds this often on average."""
     need, total = z_value(tail), sum(weights.values())
-    power = lambda n: sum(w * NORMAL.cdf(target * math.sqrt(n / (cost * sd2)) - need)
-                          for cost, w in weights.items()) / total
-    return _solve(lambda n: found - power(n), 0, 2 * max(weights) * sd2 * ((need + 5) / target) ** 2, 60)
+    measure, scale = points.stored(settings), luck(settings)
+    roots = [(w, math.sqrt(measure.precision(matches / cost, 4, settings.get('kind'), scale))) for cost, w in weights.items()]
+    return _solve(lambda size: found - sum(w * NORMAL.cdf(size * root - need) for w, root in roots) / total, .001, 20, 40)
 
 
 # Expected cost of retesting a (fractional) number of surviving claims.
@@ -492,8 +558,9 @@ PAIR_COUNTS = (0, 1, 2, 4, 8)
 
 @lru_cache(None)
 def _retest_cost_at(key, options, pairs):
-    confidence, direction, target, sd, contexts = key
-    settings = dict(confidence=confidence, direction=direction, target=target, sd=sd, contexts=range(contexts))
+    confidence, direction, target, sd, contexts, kind, among, interactions, figures = key
+    settings = dict(confidence=confidence, direction=direction, target=target, sd=sd, contexts=range(contexts), kind=kind,
+                    among=among, interactions=interactions, figures=json.loads(figures))
     return retest_cost(settings, options, pairs, 1)[0]
 
 
@@ -508,10 +575,12 @@ def _between(knots, value, function):
     return a if share <= 0 else a + share * (function(high) - a)
 
 
-def expected_retest(settings, options, pairs):
+def retest_price(settings):
+    """Expected matches of the retest, as a function of how many options and pairs survive."""
     key = (settings.get('confidence', CONFIDENCE), settings['direction'], settings['target'], settings['sd'],
-           len(settings['contexts']))
-    return _between(PAIR_COUNTS, pairs, lambda p: _between(COUNTS, options, lambda o: _retest_cost_at(key, o, p)))
+           len(settings['contexts']), settings.get('kind'), judged_among(settings), settings.get('interactions'),
+           points.stored(settings).key)
+    return lambda options, pairs: _between(PAIR_COUNTS, pairs, lambda p: _between(COUNTS, options, lambda o: _retest_cost_at(key, o, p)))
 
 
 # Which options may still be real -------------------------------------------
@@ -561,11 +630,13 @@ def passes(evidence, path, spends, likely=math.inf):
     return roots[-1] < .3 or evidence >= path[-1] - _slack(roots, spends) * root
 
 
-def lookahead(settings, groups, unit, left, most):
+def lookahead(settings, groups, sd2, left, most):
     """Best size for one last round: (matches, matches plus retest).
 
-    ``groups`` holds [evidence, information now, cost per match, weight, is pair].
+    ``groups`` holds [evidence, information now, cost per match, weight, is pair]; ``sd2`` is the spread squared.
     """
+    target, measure, kind = screen_target(settings) ** 2, points.stored(settings), settings.get('kind')
+    scale, price = sd2 / measure.spread ** 2, retest_price(settings)
     miss, likely = z_value(left), (likely_z(settings), math.inf)
     weight_all = sum(g[3] for g in groups)
     prepared = []
@@ -573,20 +644,22 @@ def lookahead(settings, groups, unit, left, most):
         mix = [(1 - 2 * (share := min(.2, PRIOR_REAL / weight_all)), 0.), (share, .5), (share, 1.)]
         mix = [(p * math.exp(min(60, d * evidence - d * d * now / 2)), d) for p, d in mix]
         whole = sum(p for p, _ in mix)
-        prepared.append((evidence, now, 1 / (cost * unit), pair, [(weight * .5 * p / whole, d) for p, d in mix]))
+        tactics = 4 if pair else 2
+        prepared.append((evidence, now, 1 / cost, pair, [(weight * .5 * p / whole, d) for p, d in mix], tactics,
+                         measure.matches(now / target, tactics, kind, scale)))
     best = None
     for size in GRID:
         if size > most:
             break
         counts = [0., 0.]
-        for evidence, now, rate, pair, mix in prepared:
-            gain = size * rate
-            then = now + gain
+        for evidence, now, rate, pair, mix, tactics, played in prepared:
+            then = target * measure.precision(played + size * rate, tactics, kind, scale)
+            gain = max(then - now, 1e-9)
             root = math.sqrt(then)
             short = min(then - miss * root, likely[pair] * root) - evidence
-            scale = 1 / math.sqrt(2 * gain)
-            counts[pair] += sum([p * math.erfc((short - d * gain) * scale) for p, d in mix])
-        total = size + RESTART + expected_retest(settings, *counts)
+            narrow = 1 / math.sqrt(2 * gain)
+            counts[pair] += sum([p * math.erfc((short - d * gain) * narrow) for p, d in mix])
+        total = size + RESTART + price(*counts)
         if best is None or total < best[1]:
             best = (size, total)
         elif size > best[1]:
@@ -609,7 +682,7 @@ def make_plan(settings):
     m, contexts = len(options), len(settings['contexts'])
     one_sided = settings['direction'] == 'improve'
     risk, _ = error_budget(settings)
-    sd2, target = settings['sd'] ** 2, screen_target(settings)
+    sd2 = settings['sd'] ** 2
     direct = retest_cost(settings, m, 0, min(1, m), screened=False)
     pair_total, pair_costs = pair_counts(settings) if len(groups) > 1 else (0, {})
     size_pairs = settings['interactions'] == 'size'
@@ -625,7 +698,7 @@ def make_plan(settings):
         start = [[0., 0., cost, weight, 0] for cost, weight in singles.items()]
         if size_pairs:
             start += [[0., 0., cost, weight * sides, 1] for cost, weight in pair_costs.items()]
-        size, total = lookahead(settings, start, sd2 / target ** 2, screen_miss(settings), math.inf)
+        size, total = lookahead(settings, start, sd2, screen_miss(settings), math.inf)
         total -= RESTART
         # Every option must be seen a few times before anything is dropped.
         least = 5 / min(shares(len(g), size_pairs)[0] for g in groups)
@@ -640,12 +713,13 @@ def make_plan(settings):
             pilot = _whole(settings, max(PILOT, 2 * m, least, contexts * 4))
             if PILOT and pilot <= PILOT_SHARE * first and pilot <= PILOT_LIMIT * PILOT:
                 best.update(first=pilot, sized_first=first, pilot=pilot)
-            tail = .25 / max(1, pair_total) / sides
-            best['pair_target'] = _solve(lambda x: pair_matches(pair_costs, sd2, x, tail, 1 - .8 * risk) - size, .001, 20, 40)
+            tail = 2.5 * flag_risk(settings) / max(1, pair_total) / sides
+            best['pair_target'] = pair_target(settings, pair_costs, size, tail, 1 - .8 * risk) if pair_total else 0.
     best['typical'], best['maximum'] = round(best['typical']), round(best['maximum'])
     # One option at a time, each with its own baseline and no early stopping.
     tail = risk / m / (1 if one_sided else 2)
-    best['separate'] = round(4 * m * sd2 * ((z_value(tail) + z_value(risk)) / settings['target']) ** 2)
+    each = dict(settings, sensitivity=1.)
+    best['separate'] = round(4 * m * matches_for(each, brief('option', risk, settings['target'], 1), z_value(tail) + z_value(risk)))
     # ``typical`` and ``maximum`` are for this spread until the run has measured its own.
     best['assumed_sd'] = settings['sd']
     settings['plan'] = best
@@ -718,10 +792,10 @@ def next_step(settings, state, stats):
                 key = (round(evidence * 2) / 2, round(path[-1] * 2) / 2, float(round(price)), len(who) - 1)
             bins[key] = bins.get(key, 0) + 1
         step = lookahead(settings, [[e, j, c, w, p] for (e, j, c, p), w in bins.items()],
-                         state['sd2'] / target ** 2, left - spend, room)
+                         state['sd2'], left - spend, room)
         if step and (best is None or step[1] < best[0]):
             best = (step[1], step[0], spend, keep, active)
-    if best is None or best[0] >= expected_retest(settings, chosen(False), chosen(True)):
+    if best is None or best[0] >= retest_price(settings)(chosen(False), chosen(True)):
         return stop
     _, size, spend, keep, active = best
     if rounds + 1 < MAX_ROUNDS:
@@ -866,11 +940,18 @@ def _rescale(inverse, place, change):
     return [[a - factor * x * b for a, b in zip(row, line)] if x else row for row, x in zip(inverse, line)]
 
 
-def fit_screen(settings, data):
+def screen_weights(settings, rounds):
+    """What each figure of a match counts for in the screen: the weights with the least error for an option's matches so far."""
+    groups, measure = factor_groups(settings['options']), points.stored(settings)
+    cost = option_cost(sorted(map(len, groups))[len(groups) // 2], settings['interactions'] == 'size')
+    return measure.weights(cost / sum(size for _, size, *_ in rounds), 2, settings.get('kind'))
+
+
+def fit_screen(settings, data, weight=(1.,)):
     """Regression of every screen match on its active options and context.
 
     ``data`` lists (active options, context, matches, sum, sum of squares) per
-    distinct tactic. The other options are treated as small random effects
+    distinct tactic, of the figures weighted by ``weight``. The other options are treated as small random effects
     unless they look large. That costs far less precision than estimating all
     of them freely, and each option's own estimate is still not shrunk.
     """
@@ -879,7 +960,9 @@ def fit_screen(settings, data):
     n = sum(item[2] for item in data)
     if n < 10 + contexts:
         return None
-    sd2 = settings['sd'] ** 2
+    measure, kind = points.stored(settings), settings.get('kind')
+    expected = measure.luck_of(weight)
+    sd2 = luck(settings) * expected
     small, large = sd2 / (SMALL * settings['target']) ** 2, sd2 / (LARGE * settings['target']) ** 2
     ridge = [1e-3] * contexts + [small] * m
     gram, right = [[0.] * width for _ in range(width)], [0.] * width
@@ -929,10 +1012,20 @@ def fit_screen(settings, data):
         if matches[place] < 2 or info < .5:
             effects.append(None)
             continue
-        error = math.sqrt(variance / info)
-        effects.append(dict(delta=estimate, error=error, z=student_to_z(estimate / error, df), matches=int(matches[place])))
+        error, free = screen_error(measure, variance / info, df, measure.misfit_of(weight, 2, kind))
+        effects.append(dict(delta=estimate, error=error, z=student_to_z(estimate / error, free), df=free, matches=int(matches[place])))
+    # ``sd2``: the spread of a match on the scale of settings['sd'], squared.
     return dict(actives=actives, residual=residual, inverse=inverse, variance=variance, df=df, effects=effects,
+                sd2=variance / expected * measure.spread ** 2, pair_misfit=measure.misfit_of(weight, 4, kind),
                 contexts=contexts, matches=n, counts=[item[2] for item in data])
+
+
+def screen_error(measure, variance, df, misfit):
+    """(standard error, degrees of freedom) of an effect in the screen with what the figures miss."""
+    if not misfit:
+        return math.sqrt(variance), df
+    total = variance + misfit
+    return math.sqrt(total), total * total / (variance * variance / df + misfit * misfit / measure.freedom)
 
 
 def chance(z, one_sided):
@@ -940,7 +1033,7 @@ def chance(z, one_sided):
 
 
 def pair_effects(settings, fit, wanted=None, least=0., exact=200):
-    """{pair: (estimate, error, matches)} of two-factor interactions.
+    """{pair: (estimate, error, matches, degrees of freedom)} of two-factor interactions.
 
     A pair's information is computed exactly for the ``exact`` strongest pairs.
     For the rest it is taken from the pair's own two options, corrected by the
@@ -1000,7 +1093,8 @@ def pair_effects(settings, fit, wanted=None, least=0., exact=200):
     for pair, (total, left, matches) in rough.items():
         left = precise.get(pair, left * ratio)
         if left >= 2:
-            result[pair] = (total / left, math.sqrt(variance / left), matches)
+            error, free = screen_error(points.stored(settings), variance / left, fit['df'] - 1, fit['pair_misfit'])
+            result[pair] = (total / left, error, matches, free)
     return result
 
 
@@ -1022,8 +1116,8 @@ def find_pairs(settings, fit):
         if effect is None:
             continue
         kind = 0 if parent[a] or parent[b] else 1
-        p = chance(student_to_z(effect[0] / effect[1], fit['df'] - 1), one_sided)
-        if p * kinds[kind] < PAIR_FALSE / 2:
+        p = chance(student_to_z(effect[0] / effect[1], effect[3]), one_sided)
+        if p * kinds[kind] < flag_risk(settings) / 2:
             found.append(dict(pair=(a, b), delta=effect[0], error=effect[1], p=p, matches=effect[2], rank=p * kinds[kind]))
     return sorted(found, key=lambda row: (row['rank'], row['pair'])), sum(kinds)
 
@@ -1042,11 +1136,13 @@ def _adjust(claims):
     than the next one's. That is the step-up at level risk * group / all in each
     group; the false share of all claims is at most the sum of the groups', so
     at most risk * (true nulls) / all whatever the dependence between groups.
+    Options of a screen count with all those screened (``among``): the ones left out have p = 1.
     Sets ``q`` per direction, ``adjusted`` (the smaller) and ``side`` (its direction).
     """
     total = sum(len(claim['tails']) for claim in claims)
     groups = {}
     for number, claim in enumerate(claims):
+        claim['total'] = claim.get('among') or total
         claim['q'] = {}
         for sign, p in claim['tails'].items():
             groups.setdefault((claim['kind'], sign), []).append((p, number, sign))
@@ -1054,7 +1150,7 @@ def _adjust(claims):
         group.sort(reverse=True)
         value = 1.
         for place, (p, number, sign) in enumerate(group):
-            value = min(value, p * total / (len(group) - place))
+            value = min(value, p * claims[number]['total'] / (len(group) - place))
             claims[number]['q'][sign] = value
     for claim in claims:
         claim['side'], claim['adjusted'] = min(claim['q'].items(), key=lambda item: (item[1], -item[0]))
@@ -1067,15 +1163,17 @@ def screen_briefs(settings, fit, found, singles, pairs):
     the screen's estimates.
     """
     _, miss = error_budget(settings)
-    target = settings['target']
-    jobs = [brief('option', miss, target, 1 if fit['effects'][option]['delta'] >= 0 else -1) for option in singles]
+    target, among = settings['target'], judged_among(settings)
+    # Judged among the improvements screened, an option can only be claimed as one.
+    improve = among is not None and settings['direction'] == 'improve'
+    jobs = [brief('option', miss, target, 1 if improve or fit['effects'][option]['delta'] >= 0 else -1, among) for option in singles]
     rows = {row['pair']: row for row in found}
     for pair in pairs:
         row, size = rows[pair], target
         if settings['interactions'] != 'size':
             # An unsized screen only flags large interactions: retest for most of the size it reported.
             size = max(target, min(PAIR_SHRINK * abs(row['delta']), settings['plan']['pair_target']))
-        jobs.append(brief('pair', miss, size, 1 if row['delta'] >= 0 else -1))
+        jobs.append(brief('pair', miss, size, 1 if improve or row['delta'] >= 0 else -1, among if settings['interactions'] == 'size' else None))
     return jobs
 
 
@@ -1114,6 +1212,30 @@ def claim_p(claim, sign, looks):
     return best
 
 
+def uneven_share(settings):
+    """Share of the contexts between unequal teams."""
+    return sum((context.get('matchup') or 'even') != 'even' for context in settings['contexts'] if context) / len(settings['contexts'])
+
+
+def first_matches(cell, count):
+    return [cell[index] for index in range(count)]
+
+
+def cell_means(rows):
+    """The average of each figure."""
+    return [math.fsum(column) / len(rows) for column in (zip(*rows) if isinstance(rows[0], tuple) else (rows,))]
+
+
+def cell_spread(rows, contexts):
+    """(covariances of the figures within the contexts, degrees of freedom) of matches whose context goes round in turn."""
+    total, df = None, 0
+    for context in range(contexts):
+        count, _, squares = points.moments(rows[context::contexts])
+        total = [[x + y for x, y in zip(one, other)] for one, other in zip(total, squares)] if total else squares
+        df += count - 1
+    return [[x / df if df else 0. for x in row] for row in total], df
+
+
 def retest(settings, singles, pairs, cells, briefs=None):
     """Replay every look. Returns claims, matches still needed and the look."""
     if briefs is None:
@@ -1122,18 +1244,18 @@ def retest(settings, singles, pairs, cells, briefs=None):
     for claim in claims:
         claim.update(path=[], estimates=[], tails={sign: 1. for sign in ((claim['sign'],) if claim['sign'] else (1, -1))},
                      p=1., adjusted=1., state='running', look=None, delta=None, error=None)
-        claim.update(side=max(claim['tails']), level=sizes['alpha'], first=1., loose=None, spread=None, short=False, share=math.inf)
+        claim.update(side=max(claim['tails']), level=claim['alpha'], first=1., loose=None, spread=None, short=False, share=math.inf)
     if not claims:
         return claims, [], 0, sizes
+    measure, kind, uneven = points.stored(settings), settings.get('kind'), uneven_share(settings)
     contexts, looks = len(settings['contexts']), sizes['looks']
     risk, _ = error_budget(settings)
-    total = sum(len(claim['tails']) for claim in claims)
     have = {}
     for look in range(looks):
         active = [claim for claim in claims if claim['state'] == 'running']
         if not active:
             return claims, [], look, sizes
-        have, use = allocate([(c, c['information'] * (look + 1) / looks) for c in active], have, contexts)
+        have, use = allocate([(c, c['steps'][look]) for c in active], have, contexts)
         for claim in active:
             claim['used'] = use.get(claim['id'], 0)
         missing = []
@@ -1145,53 +1267,45 @@ def retest(settings, singles, pairs, cells, briefs=None):
             return claims, [(cell, index) for _, cell, index in sorted(missing)], look, dict(sizes, have=have)
         # Each cell has its own spread, within opponent and venue: options may be noisier than the baseline.
         # Cells are independent: a seed shared by different tactics gives unrelated matches in this engine.
-        spread = {}
-        for cell, count in have.items():
-            data, squares, df = cells[cell], 0., 0
-            for context in range(contexts):
-                part = [data[i] for i in range(context, count, contexts)]
-                average = math.fsum(part) / len(part)
-                squares += math.fsum((x - average) ** 2 for x in part)
-                df += len(part) - 1
-            spread[cell] = (squares / df if df else 0., df)
+        spread = {cell: cell_spread(first_matches(cells[cell], count), contexts) for cell, count in have.items()}
         common_df = sum(df for _, df in spread.values())
-        common = sum(value * df for value, df in spread.values()) / max(1, common_df)
+        common = [[sum(value[a][b] * df for value, df in spread.values()) / max(1, common_df) for b in range(measure.count)]
+                  for a in range(measure.count)]
         for claim in active:
-            delta, parts, thin = 0., [], 0.
-            for cell, weight in claim['cells'].items():
+            parts = []
+            for cell, sign in claim['cells'].items():
                 count = claim['used'] if claim['kind'] == 'option' and cell else have[cell]
                 claim.setdefault('counts', {})[cell] = count  # the matches behind the claim's latest estimate, for display
-                delta += weight * math.fsum(cells[cell][i] for i in range(count)) / count
-                parts.append((spread[cell][0] / count, spread[cell][1]))
-                thin += 1 / count
-            variance = sum(part for part, _ in parts)
-            error = math.sqrt(variance)
-            # Welch-Satterthwaite degrees of freedom; no spread at all is no evidence.
-            df = variance ** 2 / sum(part ** 2 / df for part, df in parts if part) if variance > 0 else 0
-            z = student_to_z(delta / error, df) if df > 0 else 0.
-            claim['path'].append(z)
-            # The error that makes estimate / error the normal score the bounds are for.
-            claim['estimates'].append((delta, abs(delta / z) if z else error))
-            # Spread per match that gives this error with these counts. It depends on the spreads
-            # within cells only, not on any average, so letting sizes and rules follow it does not
-            # favour either direction.
-            goal = size_target(settings, claim)
-            claim['spread'] = math.sqrt(variance / thin)
+                parts.append((sign, count, cell_means(first_matches(cells[cell], count)), *spread[cell]))
+            # No spread at all is no evidence.
+            effect = measure.of_cells(parts, kind, uneven)
+            claim['path'].append(effect.score)
+            claim['estimates'].append(effect)
+            # The luck of these matches gives the spread per match behind this error. It depends on the
+            # spreads within cells only, not on any average, so letting sizes and rules follow it does
+            # not favour either direction.
+            scale, tactics = effect.luck, tactics_in(claim)
+            claim['spread'] = measure.spread * math.sqrt(scale)
             claim['short'] = False
-            if df < RESIZE_MINIMUM:
+            if effect.luck_freedom < RESIZE_MINIMUM:
                 # Too few matches for the claim's own spread: size from every cell's together.
-                variance = common * thin if common_df >= RESIZE_MINIMUM else 0.
-            if variance > 0:
+                scale = (math.fsum(x * y * common[a][b] for a, x in enumerate(effect.weight) for b, y in enumerate(effect.weight))
+                         / effect.expected if common_df >= RESIZE_MINIMUM else 0.)
+            if scale > 0:
+                variance = scale * effect.expected * effect.size + effect.misfit
+                sized = min(scale, (SD_LIMITS[1] / measure.spread) ** 2)
                 if look == 0:
                     # The first look's real share of the information replaces the planned one, and
                     # every later bound is worked out again for it (rounded down, the cautious side:
                     # later looks are then taken to add more than they do). The new rule needs
                     # slightly different information, which moves the share again.
                     for _ in range(2):
-                        share = looks * (goal / claim['rule']['drift']) ** 2 / variance
+                        size_claim(settings, claim, looks, sized)
+                        share = looks / claim['known'] / variance
                         claim['first'] = min(FIRST_SHARES[1], max(FIRST_SHARES[0], math.floor(10 * share) / 10))
-                        claim['rule'] = stopping_rule(sizes['alpha'], claim['miss'], looks, claim['first'])
-                share = (goal / claim['rule']['drift']) ** 2 / variance / look_times(looks, claim['first'])[look]
+                        claim['rule'] = stopping_rule(claim['alpha'], claim['miss'], looks, claim['first'])
+                    size_claim(settings, claim, looks, sized)
+                share = 1 / claim['known'] / variance / look_times(looks, claim['first'])[look]
                 if look:
                     # The bounds stay valid while no look has a larger share of its planned
                     # information than an earlier one had: the looks then overlap more than
@@ -1201,11 +1315,11 @@ def retest(settings, singles, pairs, cells, briefs=None):
                         claim['loose'] = look
                 claim['share'] = min(claim['share'], share)
                 # Later looks are sized for the spread measured so far, up or down.
-                claim['information'] = min(variance / thin, SD_LIMITS[1] ** 2) * (claim['rule']['drift'] / goal) ** 2
+                size_claim(settings, claim, looks, sized, claim['known'])
             for sign in claim['tails']:
                 claim['tails'][sign] = claim_p(claim, sign, looks)
             claim['p'] = min(1., len(claim['tails']) * min(claim['tails'].values()))
-            claim.update(delta=delta, error=error, look=look)
+            claim.update(delta=effect.gap, error=effect.error, look=look)
         _adjust(claims)
         for claim in active:
             z = claim['path'][-1]
@@ -1225,32 +1339,30 @@ def retest(settings, singles, pairs, cells, briefs=None):
                 claim['state'] = 'real'
         for claim in claims:
             # The level this claim's group is tested at, given how many of it are real.
-            claim['level'] = risk * max(1, real.get((claim['kind'], claim['side']), 0)) / total
+            claim['level'] = risk * max(1, real.get((claim['kind'], claim['side']), 0)) / claim['total']
     return claims, [], looks, sizes
 
 
-def running_estimate(claim, cells, sd, contexts=1):
-    """Estimate from every match so far, with the spread measured in those matches
-    (``sd`` until a cell has enough of them). For display: decisions use the looks only."""
-    counts = {cell: len(cells.get(cell, {})) for cell in claim['cells']}
-    if min(counts.values()) < LIVE_MINIMUM:
+def running_estimate(settings, claim, cells):
+    """Estimate from every match so far, with the spread measured in those matches (the planned one
+    until a cell has enough of them). For display: decisions use the looks only."""
+    measure, contexts = points.stored(settings), len(settings['contexts'])
+    if min(len(cells.get(cell, {})) for cell in claim['cells']) < LIVE_MINIMUM:
         return None
-    delta, variance = 0., 0.
-    for cell, weight in claim['cells'].items():
-        values, squares, df = list(cells[cell].values()), 0., 0
-        delta += weight * math.fsum(values) / counts[cell]
-        for context in range(contexts):
-            part = values[context::contexts]
-            if len(part) > 1:
-                average = math.fsum(part) / len(part)
-                squares += math.fsum((x - average) ** 2 for x in part)
-                df += len(part) - 1
-        variance += (squares / df if df >= LIVE_MINIMUM - contexts else sd ** 2) / counts[cell]
-    error = math.sqrt(variance)
-    if not error:
+    parts = []
+    for cell, sign in claim['cells'].items():
+        values = list(cells[cell].values())
+        spread, df = cell_spread(values, min(contexts, len(values)))
+        if df < LIVE_MINIMUM - contexts or not df:
+            spread, df = [[luck(settings) * value for value in row] for row in measure.luck], 1e6
+        parts.append((sign, len(values), cell_means(values), spread, df))
+    effect = measure.of_cells(parts, settings.get('kind'), uneven_share(settings))
+    if not effect.error:
         return None
-    return dict(delta=delta, error=error, low=delta - RANGE_Z * error, high=delta + RANGE_Z * error,
-                p=chance(delta / error * claim['sign'], True) if claim['sign'] else chance(delta / error, False))
+    score = effect.score if measure.errs else effect.gap / effect.error
+    unit = effect.unit if measure.errs else effect.error
+    return dict(delta=effect.gap, error=effect.error, low=effect.gap - RANGE_Z * unit, high=effect.gap + RANGE_Z * unit,
+                p=chance(score * claim['sign'], True) if claim['sign'] else chance(score, False))
 
 
 def _average(upper, lower, drift, first=1.):
@@ -1316,7 +1428,7 @@ def claim_entry(settings, claim, sizes, cells):
     entry = dict(state=claim['state'], look=claim['look'], p=claim['p'], adjusted=claim['adjusted'],
                  side=claim['side'], matches=len(cells.get(claim['id'], {})))
     if claim['state'] == 'running':
-        entry['live'] = running_estimate(claim, cells, settings['sd'], len(settings['contexts']))
+        entry['live'] = running_estimate(settings, claim, cells)
     if claim['delta'] is None:
         return entry
     # The tests use the spread measured in the claim's own matches at every look; the sizes were
@@ -1324,42 +1436,24 @@ def claim_entry(settings, claim, sizes, cells):
     entry.update(spread=claim['spread'], spread_changed=abs(claim['spread'] / settings['sd'] - 1) > SPREAD_CHANGE,
                  spread_problem=claim['spread'] > SD_LIMITS[1])
     looks, sign, level, look = sizes['looks'], claim['side'], round(claim['level'], 9), claim['look']
-    delta, error = claim['estimates'][-1]
-    entry.update(raw=delta, delta=delta, low=delta - RANGE_Z * error, high=delta + RANGE_Z * error)
+    effect = claim['estimates'][-1]
+    entry.update(raw=effect.gap, delta=effect.gap, low=effect.low, high=effect.high)
     # With no spread at all there is no error to scale by: the plain estimate stays.
-    if claim['state'] != 'running' and claim['loose'] is None and error:
+    if claim['state'] != 'running' and claim['loose'] is None and effect.error:
         z = sign * claim['path'][-1]
-        full = error * math.sqrt(look_times(looks, claim['first'])[look])
-        middle, low, high = (sign * full * x for x in shown_estimate(
+        # How far each lies from the plain estimate, in standard errors.
+        middle, low, high = (sign * (math.sqrt(look_times(looks, claim['first'])[look]) * x - z) for x in shown_estimate(
             round(z, 3), look, level, claim['miss'], looks, claim['first']))
-        entry.update(delta=middle, low=min(low, high), high=max(low, high))
+        low, high = (effect.gap + effect.unit * off for off in sorted((low, high)))
+        entry.update(delta=min(high, max(low, effect.gap + effect.step * middle)), low=low, high=high)
     return entry
 
 
 # Whole experiment ----------------------------------------------------------
 
-@functools.lru_cache(1 << 17)
-def _calm(*figures):
-    return points.measures(*figures)[2]
-
-
-def calm_score(run, side, matchup=None):
-    """One match in estimated points, by the figure with the least luck (see desktop_points).
-
-    Between unequal teams the same gap in play brings fewer points, so it is scaled down there.
-    """
-    score, (own, other) = run['result']['score'], (run['statistics']['teams'][i] for i in (side, 1 - side))
-    return points.QUALITY[matchup or 'even'] * _calm(
-        score[side], score[1 - side], own['xg'], other['xg'], own['shots'], other['shots'],
-        own['shots_on_target'], other['shots_on_target'])
-
-
 def outcome(settings, run, side, matchup=None):
-    """The figure of one match that every decision of the experiment rests on."""
-    if settings.get('measure') == MEASURE:
-        return calm_score(run, side, matchup)
-    teams = run['statistics']['teams']
-    return teams[side]['xg'] - teams[1 - side]['xg']
+    """The figures of one match that every decision of the experiment rests on."""
+    return points.stored(settings).match(run, side, matchup)
 
 
 def split_runs(settings, runs):
@@ -1368,13 +1462,14 @@ def split_runs(settings, runs):
     screen, cells = {}, {}
     first = settings['plan']['screen']
     places = [(context['side'], context.get('matchup')) for context in settings['contexts']]
+    figures = points.stored(settings).match
     for run in runs:
         if not run.get('verified'):
             continue
         index = ((run['seed'] - settings['seed_start']) * inverse_step) % (1 << 32)
         label = run['variant']
         cell, context = parse_label(settings, label)
-        value = outcome(settings, run, *places[context])
+        value = figures(run, *places[context])
         if label[0] == 'P':
             screen[index] = value
         else:
@@ -1397,7 +1492,14 @@ def start_state(settings):
                 active=tuple(range(len(options))))
 
 
-def _collect(settings, rounds, values):
+def screen_fit(settings, rounds, values, wanted=lambda context: True):
+    """fit_screen of the matches of all rounds, or of those in the ``wanted`` contexts."""
+    weight = screen_weights(settings, rounds)
+    data = [row for row in _collect(settings, rounds, values, weight) if wanted(row[1])]
+    return fit_screen(settings, data, weight)
+
+
+def _collect(settings, rounds, values, weight=(1.,)):
     """Matches per distinct tactic over all rounds, for the regression."""
     data = []
     for number, (offset, size, count, active) in enumerate(rounds):
@@ -1406,6 +1508,8 @@ def _collect(settings, rounds, values):
         for i in range(size):
             value = values.get(offset + i)
             if value is not None:
+                if len(weight) > 1:
+                    value = math.fsum(w * x for w, x in zip(weight, value))
                 cell = cells[i % count]
                 cell[0] += 1
                 cell[1] += value
@@ -1418,13 +1522,13 @@ def _collect(settings, rounds, values):
 def _after_round(key):
     """Decision after the last of these rounds; computed once per process."""
     settings, rounds, values, state = _PENDING[key]
-    fit = fit_screen(settings, _collect(settings, rounds, values))
+    fit = screen_fit(settings, rounds, values)
     stats = {(o,): (e['delta'], e['error']) for o, e in enumerate(fit['effects']) if e}
     if settings['interactions'] == 'size':
         wanted = sorted({who for who, _ in state['alive'] if len(who) == 2})
         stats.update(pair_effects(settings, fit, wanted))
     # ``used`` counts the round just played, so the screen cannot outgrow its seeds.
-    step = next_step(settings, {**state, 'sd2': fit['variance'], 'used': rounds[-1][0] + rounds[-1][1]}, stats)
+    step = next_step(settings, {**state, 'sd2': fit['sd2'], 'used': rounds[-1][0] + rounds[-1][1]}, stats)
     return fit, stats, step
 
 
@@ -1439,7 +1543,8 @@ def _finish(settings, fit, stats, step):
         one_sided = settings['direction'] == 'improve'
         pairs = list(dict.fromkeys(who for who, _ in order if len(who) == 2))[:MAX_SIZED_PAIRS]
         found = [dict(pair=who, delta=stats[who][0], error=stats[who][1], matches=stats[who][2],
-                      p=chance(stats[who][0] / stats[who][1], one_sided)) for who in pairs if who in stats]
+                      p=chance(student_to_z(stats[who][0] / stats[who][1], stats[who][3]) if fit['pair_misfit'] else
+                               stats[who][0] / stats[who][1], one_sided)) for who in pairs if who in stats]
         tested = pair_counts(settings)[0]
     else:
         found, tested = find_pairs(settings, fit)
@@ -1469,7 +1574,7 @@ def replay_screen(settings, values):
         if missing:
             needs = [(round_label(number, (i - offset) % count, count, active), seed_at(settings, i)) for i in missing]
             if len(missing) < size or fit is None:
-                fit = fit_screen(settings, _collect(settings, rounds, values)) or fit
+                fit = screen_fit(settings, rounds, values) or fit
             return dict(fit=fit, needs=needs, rounds=rounds, left=left)
         done = tuple(values[i] for i in range(offset + size))
         key = hashlib.sha256(repr((base, rounds, done)).encode()).hexdigest()
@@ -1483,7 +1588,7 @@ def replay_screen(settings, values):
                         final=sorted(step['final']), left=left)
         for option in set(active) - set(step['active']):
             left[option] = fit['effects'][option]
-        state = dict(alive=step['alive'], spent=step['spent'], used=offset + size, sd2=fit['variance'])
+        state = dict(alive=step['alive'], spent=step['spent'], used=offset + size, sd2=fit['sd2'])
         active, size = step['active'], step['size']
 
 
@@ -1511,8 +1616,8 @@ def evaluate(settings, screen, cells, progress=None):
         if progress['needs']:
             result['needs'] = progress['needs']
             # The plan assumed typical noise; the matches needed grow with the measured variance.
-            usual = (SD if settings.get('measure') == MEASURE else SD_XG) / SD_XG
-            noise = min(2. * usual, max(.8 * usual, math.sqrt(fit['variance']))) ** 2 / settings['sd'] ** 2 if fit else 1.
+            usual = points.stored(settings).spread / SD_XG
+            noise = min(2. * usual, max(.8 * usual, math.sqrt(fit['sd2']))) ** 2 / settings['sd'] ** 2 if fit else 1.
             result['typical'] = round(plan['typical'] * noise)
             result['remaining'] = max(len(progress['needs']), result['typical'] - len(screen))
             return result
@@ -1525,7 +1630,7 @@ def evaluate(settings, screen, cells, progress=None):
             if option not in singles and row.get('screen', {}).get('p', 1.) < risk:
                 row['screen']['skipped'] = 'limit' if option in chosen else 'weak'
         pairs = [row['pair'] for row in found]
-        result['screen_sd'] = math.sqrt(fit['variance'])
+        result['screen_sd'] = math.sqrt(fit['sd2'])
         # Sized from the screen, which the retest does not reuse.
         settings = {**settings, 'sd': min(SD_LIMITS[1], max(SD_LIMITS[0], result['screen_sd']))}
         briefs = screen_briefs(settings, fit, found, singles, pairs)

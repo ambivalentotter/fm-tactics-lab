@@ -228,10 +228,10 @@ With home matches only, xP is the gap per home match, and the page says "per hom
 | Three or more tactics | the ranking, which tactics are behind and which are dropped early |
 | Two tactics, A/B | the verdict |
 | Find best tactic | the search learns from the calm score; the proof and the final round are judged by xP |
-| Role, position, instruction and attribute tests | the verdict, by the calm score alone |
+| Role, position, instruction and attribute tests | the verdict |
 | Number of matches | the expected range shown before a run and the target of the automatic plan |
 
-The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
+The one-change tests use the same weights and the same error, and show a running estimate below 100 matches too. Their confidence allows for the luck of the matches and for what xP misses about a tactic.
 
 The xG difference stands beside xP in these results. It alone fills the table of opponents, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
 
@@ -260,7 +260,7 @@ It rests on 148 tactics of eight kinds with 90,533 matches between even teams, c
 
 The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list.
 
-- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes.
+- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes: at 95%, one change takes about 490 matches for a gap of 0.22, 2,600 for 0.11 and 16,800 for 0.05. If a gap needs more than 100,000, the form says so beside it and names the smallest one that fits.
 - **Set match counts manually** keeps fixed counts: every option is played, then by default the two best of each setting are played again on new seeds.
 
 In the results of the automatic plan, **Real signal** means that the change was proven at the chosen confidence. **Not proven** means that no gain was shown, not that the change does nothing. A change is tested alone, in your tactic. Two proven changes together need not bring the sum of both, so compare the finished tactic with the old one.
@@ -290,6 +290,8 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 - **Proven worse: keep your tactic.**
 - **Ahead so far** or **behind so far:** the proof is still being played, and this can change.
 - **Nothing found in this search.** No proof was played. This does not show that your tactic is already the best.
+
+**Results by opponent** gives the xG difference against each opponent, and the estimated points gap once each tactic has 100 matches against it. Home and away count together.
 
 If the points really won speak against the estimate by more than luck explains, the page says so. Be careful with such a result. Matches without figures for goals, shots or shots on target are left out, and the page counts them.
 
@@ -357,7 +359,7 @@ This can be combined with opponents from the tactic list. The values of each tea
 - **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls, for one routine or all of them. A file with all set pieces has been checked by reading it back in this app, not by opening it in the game.
 - **CSV:** the results page exports single matches, or the table of a comparison.
 - **Compressed match logs:** the app compresses each experiment's match logs in the background, 64 matches to a file, in the `packs` folder of the experiment. This is lossless: every log comes back byte for byte, and a loose file is deleted only after it has been compared with the compressed copy read back from disk. Downloading a log, continuing an experiment and checking its matches work as before. Experiments of earlier versions stay as they are until you choose **Compress the match logs of finished experiments** under **Data folder**; running and paused ones are never included. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them. Do not continue a paused experiment in an older version: it would be marked as failed. To restore an experiment's loose files, run `python src/match_packs.py unpack <experiment folder>` from the source code.
-- **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs.
+- **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs. An experiment that ends without one finished match is not kept; the page says why it ended.
 - **Detailed match events:** on Steam FM27 27.1.1, 27.2.0 and 27.2.1, with fast mode off, **Export detailed match events** adds a JSONL file to every match (off by default). It holds shots with xG and coordinates, passes, changes of possession, and cards. Each event has a match identifier and, when available, an engine tick. Unknown fields are left empty. The separate season window offers the same option and links the compressed match files from its report.
 - **Without the game's reader:** open tactic files (.fmf) can be imported when the engine is not available, for example right after a game update. What cannot be read safely is refused with the reason. Files that the game itself saved and exporting need the engine.
 - **Data folder:** in the **File** menu choose **Game folder and engine check**. The page shows the data folder and can change it; "Open folder" shows it in Explorer. "Remove leftover files" deletes old errors and temporary files left by interrupted work; experiments, saves, imported and exported files stay.

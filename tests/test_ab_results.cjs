@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const select=(options,value,attributes)=>`<select ${attributes}>${options.map(o=>`<option>${o.label}</option>`).join('')}</select>`;
-const c=vm.createContext({select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
+const c=vm.createContext({catalog:{points:{least:100}},select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
  +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality;globalThis.abFilters=abFilters',c);
@@ -215,7 +215,7 @@ assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/l
 console.log('A/B summary, opponent table and ranges verified');
 // The combined range when some qualities have few finished matches. The old size is the number of seeds.
 {
- const old=vm.createContext({comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,esc:String,fmt:String,pct:String,FM27I18n:{language:'en',translate:x=>x}});
+ const old=vm.createContext({catalog:{points:{least:100}},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,esc:String,fmt:String,pct:String,FM27I18n:{language:'en',translate:x=>x}});
  const part=source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'));
  const changed=part.replace('const n=Math.min(...[...parts.values()].map(part=>part.length));','const n=blocks.size;');
  assert.notEqual(changed,part);vm.runInContext(changed,old);
