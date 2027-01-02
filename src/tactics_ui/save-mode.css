@@ -196,7 +196,7 @@
 .combined-tools :is(select,input[type="number"]){width:auto;margin:0}.combined-tools input[type="number"]{width:72px}
 .combined-tactics .card-body{display:grid;gap:10px}.combined-tactics input[type="search"]{width:100%;margin:0}
 /* One line for each tactic under one line of headings; the headings sort. */
-.pick-columns,.pick-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 90px 130px 120px 110px;gap:12px;align-items:baseline;padding:0 12px}
+.pick-columns,.pick-row{display:grid;grid-template-columns:minmax(0,1fr) 130px 70px 130px 90px 90px;gap:12px;align-items:baseline;padding:0 12px}
 .pick-columns{overflow:hidden;color:var(--muted);font-size:12px;scrollbar-gutter:stable}
 .pick-columns>:nth-child(n+3),.pick-row>:nth-child(n+3){text-align:end;font-variant-numeric:tabular-nums}
 .pick-columns button{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
@@ -208,7 +208,7 @@
 .pick-row.under .pick-name{padding-inline-start:38px}
 .group-arrow{display:inline-block;width:20px;color:var(--muted);font-size:17px;line-height:1;vertical-align:-1px;font-style:normal;text-align:center}button:hover>.group-arrow{color:var(--text)}
 .pick-name>button{margin-inline-start:-20px;padding:0;line-height:1;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.pick-columns>span:first-child{text-align:start}
-.pick-versions{margin-inline-start:8px;color:#d9b8ff;font-size:12px}.pick-versions:hover{text-decoration:underline}
+.pick-versions{margin-inline-start:8px;color:#d9b8ff;font-size:12px}.pick-versions:hover{text-decoration:underline}.pick-versions>span:first-child{white-space:nowrap}
 .pick-name{padding-block:5px;padding-inline-start:20px;overflow-wrap:anywhere;font-size:13px}.pick-row b{font-weight:500}.pick-row .tactic-note{padding:0}
 .pick-heading{padding:14px 12px 4px;color:var(--muted);font-size:12px}
 .pick-more{display:block;padding:6px 12px 6px 30px;border:0;background:none;color:#d9b8ff;font:inherit;font-size:12px;cursor:pointer}.pick-more:hover{text-decoration:underline}

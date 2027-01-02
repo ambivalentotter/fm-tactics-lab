@@ -45,6 +45,9 @@ async function environment(system,browser){
  assert.equal(translate('主队已加载比赛战术：Counter 4231'),'Home match tactic loaded: Counter 4231');
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(en.context.window.FM27I18n.label('Lions · 客场复测 · 10场'),'Lions · Away retest · 10 matches');assert.equal(en.context.window.FM27I18n.label('客场复测'),'客场复测');
+ // The app names a manager preset itself; the name is also part of the names of experiments.
+ assert.equal(en.context.window.FM27I18n.label('教练偏好预设 · Custom Wing Play'),'Manager-preferred preset · Custom Wing Play');
+ assert.equal(en.context.window.FM27I18n.label('Match-test v 教练偏好预设 · 我的战术 #01'),'Match-test v Manager-preferred preset · 我的战术 #01');
  assert.equal(en.context.window.FM27I18n.label('未入比赛名单'),'Not in the matchday squad');
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 2 次'),'2 engines restarted');
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 1 次'),'1 engine restarted');
