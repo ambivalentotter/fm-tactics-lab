@@ -45,6 +45,23 @@ class StoppingTests(unittest.TestCase):
                 rule = plan.stopping_rule(alpha, .025, looks)
                 self.assertAlmostEqual(sum(plan._path(bounds, rule['drift'], lower=rule['lower'])[0]), .975, places=3)
 
+    def test_a_useless_option_tested_both_ways_plays_as_long_as_planned(self):
+        rng, repeats = random.Random(3), 20000
+        for alpha, miss, looks, first in ((.1 / 12, .2, 4, 1.), (.025, .05, 3, .7), (.004, .01, 2, 1.)):
+            rule, times = plan.stopping_rule(alpha, miss, looks, first), plan.look_times(looks, first)
+            reached = [0] * looks
+            for _ in range(repeats):
+                total = before = 0.
+                for look, time in enumerate(times):
+                    reached[look] += 1
+                    total += rng.gauss(0, (time - before) ** .5)
+                    before, score = time, abs(total) / time ** .5
+                    if score >= rule['upper'][look] or score < rule['lower'][look]:
+                        break
+            for share, planned in zip(reached, rule['played_both']):
+                self.assertAlmostEqual(share / repeats, planned, delta=.015)
+            self.assertGreater(rule['played_both'][1], 1.2 * rule['played_null'][1])
+
     def test_bounds_for_a_small_first_look_spend_the_same_budget(self):
         for looks, first in ((2, .43), (3, .7), (8, .31)):
             for alpha in (.2, .05, .001):
