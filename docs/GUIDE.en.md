@@ -189,18 +189,18 @@ All numbers are made up; the results were worked out with the app's own formula.
 | Goal score | 1.756 | 1.934 | +0.178 | 8.4% |
 | Calm score | 1.811 | 1.910 | +0.099 | 91.6% |
 
-xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match, 95% range −0.027 to +0.238. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.031 to +0.189.
+xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match. With the usual luck of matches its 95% range is −0.05 to +0.26. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.05 to +0.21.
 
 ### At least 100 matches per tactic
 
 With fewer matches the formula has not been checked, and luck is larger than most gaps between tactics. Below 100 matches per tactic the xG difference decides, and the page says "Estimated points need 100 matches each". With three or more tactics, xP takes over once every one of them has 100 matches. The labs are an exception, see [below](#where-it-is-used).
 
-100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500.
+100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500. At home only the same numbers found it in 76% to 80%.
 
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
-- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations.
+- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations, and between matches 100 and 500 in about 20%.
 - The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
 - The middle is the best estimate, but every value in the range is possible.
 - With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.
@@ -230,10 +230,10 @@ With home matches only, xP is the gap per home match, and the page says "per hom
 | Three or more tactics | the ranking, which tactics are behind and which are dropped early |
 | Two tactics, A/B | the verdict |
 | Find best tactic | the search learns from the calm score; the proof and the final round are judged by xP |
-| Role, position, instruction and attribute tests | the verdict, by the calm score alone |
+| Role, position, instruction and attribute tests | the verdict |
 | Number of matches | the expected range shown before a run and the target of the automatic plan |
 
-The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
+The one-change tests use the same weights and the same error, and show a running estimate below 100 matches too. Their confidence allows for the luck of the matches and for what xP misses about a tactic.
 
 The xG difference stands beside xP in these results. It alone fills the table of opponents, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
 
@@ -262,7 +262,7 @@ It rests on 148 tactics of eight kinds with 90,533 matches between even teams, c
 
 The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list.
 
-- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes.
+- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes: at 95%, one change takes about 490 matches for a gap of 0.22, 2,600 for 0.11 and 16,800 for 0.05. If a gap needs more than 100,000, the form says so beside it and names the smallest one that fits.
 - **Set match counts manually** keeps fixed counts: every option is played, then by default the two best of each setting are played again on new seeds.
 
 In the results of the automatic plan, **Real signal** means that the change was proven at the chosen confidence. **Not proven** means that no gain was shown, not that the change does nothing. A change is tested alone, in your tactic. Two proven changes together need not bring the sum of both, so compare the finished tactic with the old one.

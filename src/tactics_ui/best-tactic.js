@@ -5,7 +5,7 @@ const bestKinds=[['role','角色'],['position','位置'],['player','个人指令
 const bestPhases=['有球','无球'];
 const bestDepths=[2500,5000,10000];
 const bestCount=value=>Number(value).toLocaleString('en-US');
-const bestSigned=value=>(value>0?'+':'')+value.toFixed(2);
+const bestSigned=value=>{const text=value.toFixed(2);return Number(text)>0?'+'+text:text.replace('-0.00','0.00');};
 
 // One change is one row; two players who swap places are one change of two options.
 function bestChange(...options){
@@ -56,7 +56,7 @@ function bestReport(job){
  const live=abPlaying(job)&&(!done||/rest$/.test(settings.more?.at(-1))),proven=proof?.verdict==='better'&&!live;
  const checking=table.stage==='again'?again:proof;
  // A finished table on a run that is queued or running: matches were added and the finished ones are being checked again.
- const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
+ const progress=resumeNote(job)||(done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`);
  const firstLine=again&&first.won?`<p class="tiny muted">第一次验证没有得出结论：估计积分差 ${bestSigned(first.gain)}（95% 区间 ${bestSigned(first.low)} ～ ${bestSigned(first.high)}），各 ${bestCount(first.matches.own)} 场。只有追加的验证决定结果，两次验证不合并。</p>`:'';
  let verdict='';
  // Nothing found: no figures, only the offer to search further.

@@ -225,6 +225,8 @@ def initialize(root, installation=None):
     global CHECK
     if CHECK is None or not CHECK.is_alive():
         CHECK = Check(root, installation)
+    elif installation is not None and str(installation) != str(CHECK.installation or os.environ.get('FM27_GAME_ROOT')):
+        raise ValueError('正在检查比赛引擎')    # its answer is for the other folder
     return CHECK.result(PATIENCE)
 
 

@@ -44,6 +44,16 @@ class SlowEngine(stores.StoreInstallations):
         self.assertTrue(engine.initialize(self.root, self.game)['can_simulate'])
         self.assertEqual(len(self.asked), 2)
 
+    def test_another_folder_waits_until_the_check_has_ended(self):
+        engine.initialize(self.root, self.game)
+        other = self.install('other', 'steam', stores.reference('steam_27_2_1_')['reference_sha256'])
+        with self.assertRaisesRegex(ValueError, '正在检查比赛引擎'):
+            engine.initialize(self.root, other)
+        self.answer.set()
+        engine.settled()
+        with patch.object(engine, 'PATIENCE', 20):
+            self.assertEqual(engine.initialize(self.root, other)['selected_game_root'], str(other.resolve()))
+
     def test_a_check_that_never_ends_is_named_and_can_be_repeated(self):
         with patch.object(engine, 'CHECK_LIMIT', .1), patch.object(engine, 'CHECK_WAIT', 0), patch.object(engine, 'PATIENCE', 20):
             status = engine.initialize(self.root, self.game)

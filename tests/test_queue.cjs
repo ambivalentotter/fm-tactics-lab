@@ -176,6 +176,14 @@ test('an experiment that ended without a match leaves the history and says once 
  p.server.ended.push({id:'c',name:'C',status:'cancelled',unkept:true});await p.run('readQueue()');await p.run('readQueue()');
  assert.equal(p.errors.length,1);assert.equal(p.toasts.filter(text=>text==='实验“C”已取消。没有完成的比赛，因此没有保留。').length,1);
 });
+test('the queue says what an experiment being continued is busy with',()=>{
+ const p=page(),figures=row=>p.run(`queueFigures(${JSON.stringify({completed:60,total:400,...row})})`).slice(1).join();
+ assert.equal(figures(paused('a')),'已暂停');assert.equal(figures(paused('a',{resuming:{done:0,total:null}})),'正在继续：正在读取已完成的比赛');
+ assert.equal(figures(playing('a',{resuming:{done:200,total:3860},idle:true,stage:'x'})),'正在核对已完成比赛：200 / 3,860');
+ assert.equal(figures(playing('a',{idle:true,stage:'正在选择下一轮的战术',matches_per_minute:50})),'正在选择下一轮的战术');
+ assert.match(figures(playing('a',{stage:'x',matches_per_minute:50})),/50 场/);
+ assert.equal(figures(waiting('a')),'等待继续');assert.equal(figures(waiting('a',{completed:0})),'');
+});
 test('the workers field reads right with one worker too',()=>{
  assert.match(read('queue.js'),/<label>进行中的并行数<input id="queue-workers"[^>]*><\/label>/);assert.match(read('i18n-messages.js'),/"进行中的并行数": "Running workers"/);
 });

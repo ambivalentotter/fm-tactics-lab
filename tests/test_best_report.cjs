@@ -7,7 +7,7 @@ const ui = path.join(__dirname, '../src/tactics_ui');
 const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
 (async()=>{
  const context={window:{},navigator:{language:'en'},document:{addEventListener(){},documentElement:{nodeType:1,childNodes:[],matches:()=>false,hasAttribute:()=>false}},
-  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},
+  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},resumeNote:j=>j.resuming?'正在继续：正在读取已完成的比赛':'',
   esc:s=>String(s),desktopPositionNames:{AMC:'前腰',MC:'中场'},labMatchupNames:{},labConditionsSummary:()=>'',selectedJob:null};
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
@@ -40,6 +40,8 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   const html=context.tacticalReport({id:'j1',status,tactical_screen:settings,tactical_report:table});
   return {html,text:english(html)};
  };
+ // What rounds to nothing has no sign.
+ assert.equal(vm.runInContext('[.004,-.004,0,.005,-.006].map(bestSigned).join()',context),'0.00,0.00,0.00,+0.01,-0.01');
  // A mentality change belongs to neither phase.
  {
   const row=vm.runInContext('bestChange',context)({kind:'team',phase:null,slot:null,player:null,position:null,group:'Mentality',option:'Attacking',baseline_option:'Positive',adjustments:[],factor:2});
@@ -83,7 +85,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.doesNotMatch(view.text,/support|chance/i);
  // Stopped during the search: nothing was measured, and the page says so.
  view=show('cancelled',{stage:'search',round:3,rounds:6,best,history:[],proof:null});
- assert.match(view.text,/Stopped before the check matches gave a result, so no gain was measured\./);assert.match(view.text,/Search estimate, not yet proven/);
+ assert.match(view.text,/Stopped before the proof matches gave a result, so no gain was measured\./);assert.match(view.text,/Search estimate, not yet proven/);
  // Proof before its first check: playing, nothing measured.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)});
  assert.match(view.text,/Step 2 of 2 · Proof · Check 1 of 4/);
@@ -147,7 +149,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  // Nothing found: the result as the planner gives it, with every figure empty and only the search matches played.
  view=show('complete',{stage:'done',round:6,rounds:6,matches:4040,total:4040,best:{options:[],gain:0,low:0,high:0},history:[],proof:null,
   result:{verdict:'none',options:[],gain:null,low:null,high:null,own:null,new:null,matches:null,look:0,looks:4}});
- assert.match(view.text,/Nothing found in this search\. This does not show your tactic is already the best\.\nNo check matches were played, so no gain was measured\.\n4,040 matches played; 960 of the 5,000 planned were not used\./);
+ assert.match(view.text,/Nothing found in this search\. This does not show your tactic is already the best\.\nNo proof matches were played, so no gain was measured\.\n4,040 matches played; 960 of the 5,000 planned were not used\./);
  assert.doesNotMatch(view.html,/data-best-more/);
  assert.doesNotMatch(view.html,/data-best-save/);assert.doesNotMatch(view.text,/Predicted|[+-]0\.\d\d|NaN|null|undefined|to prove/);
  assert.match(view.text,/\n2 changes to search$/);

@@ -132,17 +132,27 @@ def resume(app, key, workers):
     everything = searches + [last] * bool(last)
     jobs = [job for job in everything if job['status'] in STOPPED]
     waiting = [job for job in everything if job['status'] == 'queued']
+    # Reading them can take a while; the page shows it for each of them.
     for job in jobs:
-        app.load_runs(job)
-    with app.LOCK:
-        app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
-        if any('_runner' in job or app.POOL.entry(job) for job in jobs):
-            raise ValueError('该实验正在运行或已在队列中')
-    read = [app.read_inputs(job) for job in jobs]
-    with app.LOCK:
-        for job, inputs in zip(jobs, read):
-            app.resume_job(job, desktop_queue.own_workers(job, workers), inputs)
-        app.POOL.release(waiting)
+        app.resuming(job, 0)
+    try:
+        for job in jobs:
+            app.load_runs(job)
+        with app.LOCK:
+            app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
+            if any('_runner' in job or app.POOL.entry(job) for job in jobs):
+                raise ValueError('该实验正在运行或已在队列中')
+        read = [app.read_inputs(job) for job in jobs]
+        with app.LOCK:
+            for job, inputs in zip(jobs, read):
+                app.resume_job(job, desktop_queue.own_workers(job, workers), inputs)
+            app.POOL.release(waiting)
+    finally:
+        with app.LOCK:
+            for job in jobs:
+                # The turn of the first may have come already.
+                if (job.get('resuming') or {}).get('total') is None:
+                    app.resuming(job)
     if jobs or waiting:
         return (jobs + waiting)[0]
     return play_final(app, key, workers)
@@ -269,7 +279,7 @@ def row(job):
         estimate = dict({key: best[key] for key in ('gain', 'low', 'high')}, measure=job['tactical_screen'].get('measure', 'xg'))
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
     return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
-                open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
+                resuming=job.get('resuming'), stage=None if job.get('active') else job.get('stage'), open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
                 changes=0 if nothing or not (result or estimate) else len(best.get('changes') or best.get('options') or ()))
 
 
@@ -281,7 +291,7 @@ def overview(app, key):
                      problem=next((job['series']['problem'] for job in searches if 'problem' in job['series']), None), last=None)
         if last:
             table = last.get('tactical_report')
-            value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
+            value['last'] = dict(id=last['id'], resuming=last.get('resuming'), status=last['status'], completed=last['completed'], total=last['total'],
                                  tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
                                  home=not any(row['reverse'] for row in last['tactical_screen']['contexts']),
                                  table={name: value for name, value in table.items() if name not in ('needs', 'groups')}

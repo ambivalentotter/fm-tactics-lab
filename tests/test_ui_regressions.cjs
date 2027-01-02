@@ -87,7 +87,7 @@ test('the experiment history gives the same progress as the page of the experime
 });
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});
- vm.runInContext(fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
+ vm.runInContext('const resumeNote=()=>"";'+fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
  for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
  assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
  assert.match(c.notice({status:'error',stage:'stopped early'}),/stopped early/);
