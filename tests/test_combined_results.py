@@ -727,6 +727,16 @@ class Reading(Case):
                 return answer
             time.sleep(.02)
 
+    def test_the_list_agrees_with_the_record_when_the_quality_of_some_matches_is_unknown(self):
+        self.add({'B': scenario()}, [match('B', seed, 2.0) for seed in range(60)])
+        self.add({'B': scenario()}, [match('B', seed, 1.0, score=(0, 1)) for seed in range(60, 180)], run_conditions={'matchup': {'id': 'even'}})
+        answer = self.ask()
+        total, item = answer['record']['total'], next(item for item in answer['tactics'] if item['name'])
+        self.assertEqual((item['qualities'], item['counted'], total['n']), ({'even': 120}, 180, 180))
+        for field in ('points', 'net', 'xp'):
+            self.assertAlmostEqual(item[field], total[field])
+        self.assertTrue(item['xp_range'][0] < item['xp'] < item['xp_range'][1])
+
     def test_an_experiment_that_ends_is_taken_in_without_being_asked(self):
         kept = combined._store(app)
         self.add({'B': scenario()}, [match('B', 1, 1.0)])

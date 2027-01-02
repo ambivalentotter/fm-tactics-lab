@@ -747,8 +747,8 @@ def _points(match):
 
 
 def _judged(by_quality, quality):
-    """The figures of the list from the sums of each team quality."""
-    sums = [by_quality[quality]] if quality in by_quality else [] if quality else list(by_quality.values())
+    """The figures of the list from the sums of each team quality. ``quality`` '' means all, also those of unknown quality."""
+    sums = [by_quality[quality]] if quality and quality in by_quality else [] if quality else list(by_quality.values())
     if not sums:
         return {'counted': 0, 'points': None, 'net': None, 'xp': None}
     count, won, drawn, level, net = map(sum, zip(*sums))
