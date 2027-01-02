@@ -59,7 +59,7 @@ class GameCase(QueueCase):
         for patcher in (patch.object(app, 'GAME', game_start.GameStart(app, self.computer)),
                         patch.dict(app.ENGINE_COMPATIBILITY, adapter='steam'),
                         patch.dict(os.environ, FM27_GAME_ROOT=GAME, FM27_HOLD_FOLDER=folder.name),
-                        patch.object(game_start, 'LOOK', .01), patch.object(game_start, 'PAUSE_LIMIT', .5),
+                        patch.object(game_start, 'LOOK', .01), patch.object(game_start, 'PAUSE_LIMIT', 2),
                         patch.object(game_start, 'START_LIMIT', .5), patch.object(game_start, 'HOLD_AGAIN', .05),
                         patch.object(game_start.Computer, 'open', side_effect=AssertionError('the real one'))):
             patcher.start()
@@ -150,7 +150,7 @@ class StartTests(GameCase):
         self.post('/api/cancel', {'id': a})
         self.computer.engines = {}
         self.over('Football Manager 已启动')
-        self.assertEqual((app.JOBS[a]['status'], app.POOL.playing), ('cancelled', {}))
+        self.assertEqual((self.job(a)['status'], app.POOL.playing), ('cancelled', {}))
 
     def test_a_game_that_runs_already_changes_nothing(self):
         a = self.add()

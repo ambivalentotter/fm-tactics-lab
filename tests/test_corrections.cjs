@@ -111,6 +111,6 @@ test('every new text has an English one',async()=>{
 test('the corrections are asked about before every start from the board',()=>{
  const server=fs.readFileSync(path.join(__dirname,'../src/fm27_tactics_server.py'),'utf8');
  const starts=new Set([...server.matchAll(/'(\/api\/(?:[a-z-]+\/)*(?:run[a-z-]*|resume|retest|best-more))'/g)].map(found=>found[1]));
- const saved=['/api/resume','/api/series/resume','/api/jobs/retest','/api/jobs/best-more']; // they play the tactics of a saved experiment
+ const saved=['/api/resume','/api/series/resume','/api/jobs/retest','/api/jobs/best-more','/api/game/resume']; // they play the tactics of a saved experiment
  assert.deepEqual([...page().run('boardStarts'),...saved].sort(),[...starts].sort());
 });
