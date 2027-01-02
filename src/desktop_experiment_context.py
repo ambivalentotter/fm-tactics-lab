@@ -3,36 +3,7 @@ import hashlib
 import json
 import re
 
-import desktop_locale
 from desktop_lab_conditions import strength
-
-
-def numbered_name(base, jobs):
-    manual = desktop_locale.localize('手动战术')
-    base = (base or manual).strip()[:84].rstrip() or manual
-    numbers = [job['auto_name_number'] for job in jobs
-               if job.get('auto_name_base') == base and type(job.get('auto_name_number')) is int]
-    number = max(numbers, default=0) + 1
-    occupied = {job.get('name') for job in jobs}
-    while f'{base} #{number:02d}' in occupied:
-        number += 1
-    return {'name': f'{base} #{number:02d}', 'auto_name_base': base, 'auto_name_number': number}
-
-
-def run_name(reference, scenario, setups, side=0):
-    """What a run without a name of its own is called: its tactic, both tactics, or the A/B comparison."""
-    name = scenario['teams'][side].get('tactic_name')
-    if reference is None:
-        return name
-    if setups:
-        return f"A/B: {name or desktop_locale.localize('主队')}"
-    return ' v '.join((given or desktop_locale.localize('手动战术')).strip()[:40].rstrip()
-                      for given in (reference['teams'][side].get('tactic_name'), name))
-
-
-def league_name(kind, club):
-    """What a season or a run against the whole league is called: after the club, not after its tactic."""
-    return f"{desktop_locale.localize(kind)} · {(club or desktop_locale.localize('主队')).strip()[:60].rstrip()}"
 
 
 def tactic_description(scenario, tested_side=0, include_opponent=False):

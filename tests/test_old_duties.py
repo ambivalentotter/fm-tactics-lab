@@ -187,7 +187,7 @@ class OldDuties(HistoryCase):
             reply = self.run_old()
         job = app.JOBS[reply['id']]
         folder = job['_dir']
-        job.update(status='interrupted')
+        job.update(status='paused')
         app.persist(job)
         saved = ('summary', 'experiment', 'matches')
         inputs = {path.name: path.read_bytes() for path in folder.iterdir() if not path.name.startswith(saved)}

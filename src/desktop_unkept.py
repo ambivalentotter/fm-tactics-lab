@@ -146,11 +146,11 @@ def remember(app, job, save=True):
 
 
 def named(app):
-    """These numbers in the form numbered_name() reads from experiments."""
+    """These numbers in the form desktop_experiment_names.numbered() reads from experiments."""
     known = _names(app)
     for name, number in HIDDEN.items():
         known[name] = max(number, known.get(name, 0))
-    return [{'name': f'{name} #{number:02d}', 'auto_name_base': name, 'auto_name_number': number} for name, number in known.items()]
+    return [{'name': f'{name}{number:02d}', 'auto_name_base': name, 'auto_name_number': number} for name, number in known.items()]
 
 
 # For the page -----------------------------------------------------------------

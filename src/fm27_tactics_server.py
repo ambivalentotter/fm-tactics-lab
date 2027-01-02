@@ -54,6 +54,7 @@ import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_queue
 import desktop_match_files as match_files
+import desktop_experiment_names
 import desktop_generation_catalog
 import desktop_legality as legality
 import desktop_storage
@@ -639,10 +640,12 @@ def experiment_name(value, fallback):
     return value.strip()
 
 def new_experiment_name(data, base):
+    """The name the user typed, or the next number of one from desktop_experiment_names. Needs LOCK until the experiment is in JOBS."""
     name = data.get('name')
     if name is not None:
         return {'name': experiment_name(name, base)}
-    return experiment_context.numbered_name(base, [*JOBS.values(), *desktop_unkept.named(sys.modules[__name__])])
+    app = sys.modules[__name__]
+    return desktop_experiment_names.numbered(app, base, [*JOBS.values(), *desktop_unkept.named(app)])
 
 
 def experiment_workers(data, default=None):
@@ -712,8 +715,8 @@ def create_save_job(data):
              'workers':workers,'completed':0,'total':len(selected)*match_count*(2 if reference else 1),
              'runs':[],'metrics':{},'failures':[],'active':[],'created':time.time(),
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
-             **new_experiment_name(data, experiment_context.league_name('联赛',scenario['teams'][0]['name']) if data.get('whole_league')
-                                   else experiment_context.run_name(reference,scenario,setups)),
+             **new_experiment_name(data, desktop_experiment_names.for_run(sys.modules[__name__],scenario,reference,setups,
+                                                                          teams=len(selected) if len(selected)>1 else selected[0].get('name') or '1 team')),
              'experiment_type':'save_opponents','schedule':{},'variant_names':{},'team_names':{},
              'mode':'comparison'if reference else'single','figures':desktop_points.saved(),'event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
              'match_conditions':experiment_conditions(scenario,reference),
@@ -976,6 +979,7 @@ def read_tactic(data):
 
 TACTIC_LIST = RUNS.parent / 'tactic-list.json'
 TACTIC_LIST_LOCK = threading.Lock()
+NAMES_WAIT = 8  # seconds that the first start after an update waits for the new names of experiments
 
 
 def listed_findings(rows):
@@ -996,6 +1000,7 @@ def tactic_list():
     with TACTIC_LIST_LOCK:
         try:
             rows = json.loads(TACTIC_LIST.read_text(encoding='utf8'))['rows']
+            desktop_experiment_names.rename_listed(sys.modules[__name__], rows, write_tactic_list)
             return {'rows': rows, 'findings': listed_findings(rows)}
         except FileNotFoundError:
             return {'rows': None}
@@ -1005,13 +1010,17 @@ def tactic_list():
             return {'rows': None, 'damaged': True}
 
 
-def save_tactic_list(data):
+def write_tactic_list(rows):
     from desktop_storage import write_text_atomic
+    write_text_atomic(TACTIC_LIST, [json.dumps({'version': 1, 'rows': rows}, ensure_ascii=False, separators=(',', ':'))], flush=True)
+
+
+def save_tactic_list(data):
     rows = data.get('rows')
     if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get('tactic'), dict) for row in rows):
         raise ValueError('战术列表格式无效')
     with TACTIC_LIST_LOCK:
-        write_text_atomic(TACTIC_LIST, [json.dumps({'version': 1, 'rows': rows}, ensure_ascii=False, separators=(',', ':'))], flush=True)
+        write_tactic_list(rows)
     return {'saved': len(rows), 'findings': listed_findings(rows)}
 
 
@@ -2542,7 +2551,7 @@ class TacticsApi:
                 with LOCK:
                     job=JOBS.get(data.get('id'))
                     if not job: raise ValueError('实验不存在')
-                    job['name']=experiment_name(data.get('name'),desktop_locale.localize('未命名实验'));persist(job)
+                    job['name']=experiment_name(data.get('name'),desktop_locale.localize('未命名实验'));persist(job);desktop_experiment_names.typed(job)
                     return self.send({'id':job['id'],'name':job['name']})
             if path=='/api/jobs/best-tactic':
                 with LOCK:
@@ -2817,11 +2826,12 @@ class TacticsApi:
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
                     job={'batch_schema':1,'fork_version':FORK_VERSION,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode,'figures':desktop_points.saved()}
                     tested_side=episode['tested_side'] if episode else (retest_fixture['tested_side'] if retest_fixture else 0)
-                    name_base=experiment_context.run_name(reference,scenario,setups,tested_side)
-                    if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
-                    if screen_details is not None:name_base='属性实验室'
-                    if self.series:name_base+=' · '+self.series['tactic'];job['series']=self.series
+                    if self.series:job['series']=self.series
+                    if tactical_details is not None or screen_details is not None:
+                        name_base=desktop_experiment_names.for_screen(sys.modules[__name__],scenario,tactical_details,screen_details,self.series)
+                    else:name_base=desktop_experiment_names.for_run(sys.modules[__name__],scenario,reference,setups,tested_side,pool,kind='episode' if episode else 'match')
                     job.update(new_experiment_name(data, name_base))
+                    if (tactical_details or {}).get('kind')=='best':job['started_from']=desktop_experiment_names.start_of(sys.modules[__name__],scenario,tactical_details)
                     job['event_details']=event_details
                     job['event_telemetry']=event_telemetry
                     # A lab can set the match conditions itself, equally in every variant.
@@ -3068,7 +3078,7 @@ def initialize_service():
                     stamp=summary_stamp(folder) if not unpublished else None
                     job=read_summary(pending if unpublished else folder/'summary.json')
                     if stamp:write_history_files(folder,job,stamp);del job['runs']
-                job['_one_file']=True
+                job['_one_file']=True;desktop_experiment_names.read_beside(folder,job)
             job['_dir']=folder
             job['output_dir']=str(folder);job.pop('resuming',None)
             with LOCK:
@@ -3086,7 +3096,12 @@ def initialize_service():
     with LOCK:unfinished=[job['_dir'] for job in JOBS.values() if job.get('pack_logs') and packing_allowed(job)]
     if unfinished:PACKING.finish_later(unfinished)
     threading.Thread(target=desktop_series.restored,args=(sys.modules[__name__],),name='fm27-series',daemon=True).start()
-    if late:threading.Thread(target=lambda:[load(folder) for folder in late],name='fm27-history',daemon=True).start()
+    def history():
+        for folder in late:load(folder)
+        desktop_experiment_names.rename_all(sys.modules[__name__])
+    reading=threading.Thread(target=history,name='fm27-history',daemon=True);reading.start()
+    # Usually the experiments have their new names before the page asks for them.
+    if not late:reading.join(NAMES_WAIT)
 
 
 def main():

@@ -112,7 +112,8 @@ function bestReport(job){
   unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据，或双方种子不同。</p>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
- return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
+ const start=job.started_from||job.series?.tactic||Object.values(job.variant_names||{})[0];
+ return head(progress)+`${start?`<p class="best-start"><span>原战术：</span><b translate="no">${esc(start)}</b></p>`:''}${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
  <p>${size}</p>${left}${unproved}
  ${labConditionsSummary(settings)}${blocks}${history}</div></section>`;
 }

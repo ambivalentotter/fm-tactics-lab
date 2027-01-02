@@ -256,9 +256,6 @@ class Seasons(SeasonCase):
         self.post('/api/jobs/delete', {'id': self.id})
         self.assertFalse(job['_dir'].exists())
 
-    def test_it_is_named_after_the_club(self):
-        self.assertIn(self.begin()['name'], ('Season · Our club #01', '赛季 · Our club #01'))
-
     def test_every_opponent_twice_once_at_home(self):
         job = self.play()
         notes = [run['season'] for run in job['runs']]

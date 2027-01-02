@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from desktop_experiment_context import comparison_context, league_name, numbered_name, old_tactics, run_name, setup_differences, tactic_description
+from desktop_experiment_context import comparison_context, old_tactics, setup_differences, tactic_description
 
 
 class ExperimentContextTests(unittest.TestCase):
@@ -54,26 +54,6 @@ class ExperimentContextTests(unittest.TestCase):
                                     save='source', opponents=['b', 'a'],
                                     rounds=[{'seeds': [7, 8]}, rounds[-1]])
         self.assertEqual(first, second)
-
-    def test_auto_name_reserves_number_after_manual_rename(self):
-        first = numbered_name('Tactic', [])
-        first['name'] = 'My first test'
-        next_name = numbered_name('Tactic', [first, {'name': 'Tactic #02'}])
-        self.assertEqual(next_name['name'], 'Tactic #03')
-
-    def test_a_run_is_named_after_what_it_compares(self):
-        other = copy.deepcopy(self.scenario)
-        other['teams'][0]['tactic_name'] = 'Press ' + 'x' * 60
-        self.assertEqual(run_name(None, self.scenario, None), 'Tactic')
-        self.assertEqual(run_name(self.scenario, other, None), 'Tactic v Press ' + 'x' * 34)
-        self.assertEqual(run_name(self.scenario, other, {'kind': 'saved'}), 'A/B: ' + other['teams'][0]['tactic_name'])
-        del other['teams'][0]['tactic_name']
-        self.assertIn(run_name(self.scenario, other, {'kind': 'saved'}), ('A/B: Home', 'A/B: 主队'))
-
-    def test_a_season_and_a_whole_league_are_named_after_the_club(self):
-        self.assertIn(league_name('赛季', 'Adelaide'), ('Season · Adelaide', '赛季 · Adelaide'))
-        self.assertIn(league_name('联赛', 'Adelaide'), ('League · Adelaide', '联赛 · Adelaide'))
-        self.assertEqual(numbered_name(league_name('赛季', 'Adelaide'), [])['name'], league_name('赛季', 'Adelaide') + ' #01')
 
     def test_old_away_fixture_displays_the_tested_tactic(self):
         with tempfile.TemporaryDirectory() as folder:

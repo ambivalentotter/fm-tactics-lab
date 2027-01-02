@@ -36,6 +36,11 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  const proof=(look,verdict,gain,low,high)=>({look,looks:4,total:960,won:{own:1.3,new:1.5,against:false},matches:{own:120*look,new:120*look},gain,low,high,own:.2,new:.2+(gain??0),verdict,
   blocks:[{context:0,own:.1,new:.5,gain:.4,matches:120},{context:1,own:.3,new:.6,gain:.3,matches:120},
    {context:2,own:-.1,new:0,gain:.1,matches:90},{context:3,own:.2,new:.5,gain:.3,matches:30}]});
+ // The page names the tactic that a search started from, whatever the search itself is called.
+ const started=more=>english(context.tacticalReport({id:'s',status:'running',tactical_screen:settings,tactical_report:null,...more})).replace(/\n/g,' ');
+ assert.match(started({started_from:'Optimizer-Press-01',series:{id:'x',tactic:'Find best tactic #01'}}),/Started from: Optimizer-Press-01/);
+ assert.match(started({variant_names:{'T0-0':'Press'}}),/Started from: Press/);
+ assert.doesNotMatch(started({}),/Started from/);
  const show=(status,table)=>{
   const html=context.tacticalReport({id:'j1',status,tactical_screen:settings,tactical_report:table});
   return {html,text:english(html)};

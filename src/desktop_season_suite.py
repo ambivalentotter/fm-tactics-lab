@@ -566,7 +566,8 @@ def start(app, data):
     workers = app.experiment_workers(data)
     with app.LOCK:
         require_free(library)
-        name = app.new_experiment_name(data, app.experiment_context.league_name('赛季', own['name']))
+        name = app.new_experiment_name(data, app.desktop_experiment_names.base(
+            app, 'season', [(own.get('tactic_name'), app.desktop_experiment_names.words.content(own))], club=own['name']))
         key = secrets.token_hex(6)
         directory = app.RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}'
         directory.mkdir()

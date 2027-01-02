@@ -417,7 +417,7 @@ function openExperimentPicker(baseline){
   ${baseline?`<div class="experiment-picker-options">
    <button type="button" class="button small ${choice==='auto'?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
    <button type="button" class="button small ${choice?'':'active'}" data-baseline="off">关闭历史对照</button></div>`:''}
-  ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
+  ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}" data-old-name="${esc(job.old_name||'')}">
    <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${job.status==='complete'||!historyState[job.status]?'':`<b>${historyState[job.status]}</b> · `}${esc(FM27I18n.translate(jobProgress(job)))} · ${[historyTime(job.created),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}<p class="muted" data-no-match hidden>没有符合的实验</p></div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
  const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
@@ -425,7 +425,7 @@ function openExperimentPicker(baseline){
   search=event.target.value.trim().toLocaleLowerCase();narrow();
  };
  const narrow=()=>{
-  entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
+  entries.forEach((button,index)=>button.hidden=!(button.textContent+' '+(button.dataset.oldName||'')).toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
   dialog.querySelector('[data-no-match]').hidden=!entries.length||entries.some(button=>!button.hidden);
  };
  if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
