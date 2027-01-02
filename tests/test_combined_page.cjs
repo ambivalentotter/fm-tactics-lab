@@ -185,7 +185,7 @@ record.chosen=[];assert.match(c.resultsView(),/没有勾选实验/);
  for(const name of ['i18n-en.js','i18n-messages.js'])vm.runInContext(read(name),source);
  const messages=source.window.FM27EnglishMessages,words=source.window.FM27English;
  state.record=record;record.total={...figures(40,18,8,.3),mix:[quality]};record.chosen=['a'];state.progress={done:1,total:3,name:'x',matches:9,match:1,unit:'tactics'};
- state.tactics=long;state.left={record:1,inputs:1,version:1,unverified:1,noxg:1,unreadable:1};
+ state.tactics=long;state.left={record:1,inputs:1,version:1,unverified:1,noxg:1,uneven:1,unreadable:1};
  // A tactic that the limit hides stays chosen.
  state.choosing=true;
  state.above=200;assert.match(c.resultsView(),/正在读取…[^]*对每套战术的战绩/);state.progress=null;assert.match(c.resultsView(),/没有至少 200 场的战术[^]*对每套战术的战绩/);

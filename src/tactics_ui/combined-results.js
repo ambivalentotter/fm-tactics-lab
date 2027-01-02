@@ -22,7 +22,7 @@ function combinedKeep(){
 const combinedParts={mentality:'心态',team:'球队指令',positions:'位置与角色',player:'球员指令',opposition:'针对对手'};
 const combinedAbout={players:'球员或首发',rival_players:'对手的球员或首发',setpieces:'定位球与队长',rival_setpieces:'对手的定位球与队长',engine:'引擎或比赛设置'};
 const combinedLeft={record:'没有引擎记录',inputs:'保存的比赛输入缺失或已改变',version:'此版本无法还原当时发给引擎的输入',
- unverified:'未通过校验',noxg:'没有 xG 记录',unreadable:'实验无法读取'};
+ unverified:'未通过校验',noxg:'没有 xG 记录',uneven:'一方球队更强，但未选择球队实力',unreadable:'实验无法读取'};
 const combinedFields={quality:'球队实力',familiarity:'战术熟悉度',importance:'比赛重要性',setup:'球员、定位球或引擎',source:'比赛来源',experiment:'实验'};
 const combinedColumns=[['n','场数'],['won','胜'],['drawn','平'],['lost','负'],['xp','场均估计积分'],['xp_range','95% 区间'],
  ['net','场均净 xG'],['net_range','95% 区间'],['points','场均实得积分'],['xg','xG'],['xga','对手 xG']];

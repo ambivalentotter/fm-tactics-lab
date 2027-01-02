@@ -1384,6 +1384,7 @@ window.FM27EnglishMessages = {
  "此版本无法还原当时发给引擎的输入": "This version cannot rebuild what was sent to the engine",
  "未通过校验": "Failed the checks",
  "没有 xG 记录": "No xG recorded",
+ "一方球队更强，但未选择球队实力": "One team was better, with no team quality chosen",
  "实验无法读取": "Experiment cannot be read",
  "与同名第一套不同：{}": "Differs from the first of this name: {}",
  "另用名称：": "Also saved as: ",
