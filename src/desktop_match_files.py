@@ -53,6 +53,15 @@ def contents(pack):
     return _known(CONTENTS, key) or _keep(CONTENTS, key, match_packs.read_all(pack), KEPT_PACKS)
 
 
+def release(directory):
+    """Keep nothing of an experiment in memory that was read through for once."""
+    with LOCK:
+        INDEXES.pop(str(directory), None)
+        folder = Path(directory) / match_packs.FOLDER
+        for key in [key for key in CONTENTS if Path(key[0]).parent == folder]:
+            del CONTENTS[key]
+
+
 def exists(directory, name):
     return (Path(directory) / name).exists() or name in packed_in(directory).files
 
