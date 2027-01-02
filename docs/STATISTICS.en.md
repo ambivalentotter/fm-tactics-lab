@@ -126,7 +126,7 @@ A check only uses matches assigned to it in advance, so an interrupted experimen
 ### 4. Numbers shown
 
 - **Between checks:** the estimate from all matches so far, once every tactic compared has 30. It is not used for decisions.
-- **After a claim has stopped:** the estimate is corrected for the optimism of early stopping, and the 95% range follows the stagewise ordering of outcomes [5].
+- **After a claim has stopped:** the estimate is corrected for the optimism of early stopping, and the 95% range follows the stagewise ordering of outcomes [5]. It uses the retest matches alone. The screen favours options that the estimate rates too high, and fresh matches do not remove that: in simulations about 94% of the ranges of retested options with no effect contained 0.
 - **Spread:** the plan starts from an SD of 0.7 estimated points per match. The run then uses its own.
 
 ### 5. Size
