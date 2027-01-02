@@ -402,6 +402,10 @@ class RunTests(unittest.TestCase):
         self.assertTrue(0 < low < gap < high)
         # Home and away count together.
         self.assertEqual(job['points_gaps'], {'': [gap, low, high]})
+        # A match that had to be played with another seed has no partner: the pair counts on neither side.
+        job['runs'] = [{**run, **({'played_seed': 7777} if run['seed'] == 50 and run['variant'][0] == 'A' else {})} for run in runs(51)]
+        app.update_metrics(job, list(self.variants.items()))
+        self.assertEqual((job['points_gap'], job['paired']['n']), ([gap, low, high], 100))
         job['runs'] = [run for run in runs(100) if run['variant'].endswith('H')]
         app.update_metrics(job, list(self.variants.items()))
         home = job['points_gap']

@@ -16,6 +16,7 @@ Based on v1216 of the original project.
 - 战术列表：一键加入战术板上的两套战术，拖动即可同时移动多行。无法读取的文件会留在列表中并注明原因。
 - 统计数据分为进攻、防守和球权三组。
 - 在第一场比赛完成前就结束的实验不会保留，页面会说明结束的原因。
+- 引擎崩溃或没有进展时，程序会自动换用新引擎并重赛该场比赛，实验继续进行。只有再也无法推进时实验才会停止，并说明原因。
 - 运行开始时，程序会为较慢的引擎等待更长时间。已完成的比赛占用更少内存。
 - 球队每赛季交手超过两次的联赛，现在也能找到真实 AI 战术。
 - 窗口标题显示版本号，新实验会保存该版本号。
@@ -32,6 +33,7 @@ v1216 和本分支早期版本的实验可以在本版本打开。第 16、17 �
 - Tactic list: add both tactics on the board with one button and move several rows at once by dragging. A file that cannot be read stays in the list with the reason.
 - Statistics are grouped into attack, defence and ball.
 - A run that ends before its first finished match is not kept, and the page says why it ended.
+- When an engine crashes or stands still, the app replaces it by itself, plays the match again and goes on. A run stops only when nothing moves forward any more, and then names the cause.
 - The app waits longer for a slow engine at the start of a run. Finished matches take less memory.
 - Real AI tactics are also found in leagues whose clubs meet more than twice a season.
 - The window title shows the version, and new experiments save it.
