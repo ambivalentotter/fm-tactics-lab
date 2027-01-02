@@ -1475,9 +1475,9 @@ def claim_entry(settings, claim, sizes, cells):
 
 # Whole experiment ----------------------------------------------------------
 
-def outcome(settings, run, side, matchup=None):
-    """The figures of one match that every decision of the experiment rests on."""
-    return points.stored(settings).match(run, side, matchup)
+def outcome(settings, run, side, matchup=None, lean=0.):
+    """The figures of one match that every decision of the experiment rests on. ``lean``: that of the change it was played with."""
+    return points.stored(settings).match(run, side, matchup, lean)
 
 
 def split_runs(settings, runs):
@@ -1486,14 +1486,16 @@ def split_runs(settings, runs):
     screen, cells = {}, {}
     first = settings['plan']['screen']
     places = [(context['side'], context.get('matchup')) for context in settings['contexts']]
-    figures = points.stored(settings).match
+    figures, leans = points.stored(settings).match, {}
     for run in runs:
         if not run.get('verified'):
             continue
         index = ((run['seed'] - settings['seed_start']) * inverse_step) % (1 << 32)
         label = run['variant']
         cell, context = parse_label(settings, label)
-        value = figures(run, *places[context])
+        if cell not in leans:
+            leans[cell] = math.fsum(settings['options'][option].get('lean', 0.) for option in cell)
+        value = figures(run, *places[context], leans[cell])
         if label[0] == 'P':
             screen[index] = value
         else:

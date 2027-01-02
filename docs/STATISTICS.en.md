@@ -34,6 +34,8 @@ The estimated points gap of two tactics is a weighted average of their gaps in t
 
 The 95% range is a Student t interval. Its error has two parts: the luck of the matches, measured in the run itself, and what the figures miss about a tactic, which more matches do not remove. The constants were fixed on recorded matches and are not fitted in the app. All of them stand in one place, `FIGURES` in `src/desktop_points.py`; plans, verdicts, ranges and the numbers on the page follow from it. An experiment keeps the figures it was planned with. Below 100 matches per tactic there is no estimate, and the xG difference decides. A match without shots or shots on target counts in the other figures only.
 
+**Long shots.** One team instruction, Shots from Distance, makes the calm score lean in every kind of tactic. One step more (Discourage, Standard, Encourage) brings 2.4 more shots, 0.9 more on target and 0.07 less xG a match. Goals fall by 0.05, as the xG says, but the calm score falls by 0.06 points and the goal score by only 0.02. So the calm score is corrected by 0.034 points for each step from the standard setting (95% range 0.025 to 0.042, from 91,000 matches of 22 searches; the same sign in all 11 families of tactics). In 196 finished tactics on other matches it is 0.040 (0.017 to 0.063). Other weights for shots and shots on target would remove only half of it and make the estimate less exact for all other tactics. An experiment planned without the correction goes on without it.
+
 An estimate describes the matches played: these opponents, venues and team qualities. In a run with home matches only it is a gap per home match, not per match of a season.
 
 ## Whole-match comparison

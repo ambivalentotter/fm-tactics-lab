@@ -281,7 +281,49 @@ class Stored(unittest.TestCase):
     def test_labs_from_before_keep_what_they_were_judged_by(self):
         self.assertEqual(points.stored({'target': .11, 'measure': 'points'}).version, 2)
         self.assertEqual(points.stored({'cases': []}).version, 1)
-        self.assertEqual(points.stored({}).version, points.FIGURES['version'])
+        self.assertEqual(points.stored({}).version, 3)
+        self.assertEqual(points.stored({'figures': points.saved()}).version, points.FIGURES['version'])
+
+
+class LongShots(unittest.TestCase):
+    """More long shots bring more shots for the same goals: a lab takes what the calm score misses of it into account."""
+    less, standard, more = 2021157752, 1951290700, 1799907952
+
+    def changes(self, own, *values):
+        found = [dict(slot=None, edit=dict(cell={}, instructions={'27': value})) for value in values]
+        tactical.add_leans({'instructions': {'27': own, '1': 5}}, found)
+        return [change.get('lean') for change in found]
+
+    def test_every_change_of_it_carries_its_lean(self):
+        self.assertEqual(self.changes(self.standard, self.less, self.more), [-.034, .034])
+        self.assertEqual(self.changes(self.less, self.standard, self.more), [.034, .068])
+        other = [dict(slot=None, edit=dict(cell={}, instructions={'1': 6})), dict(slot=3, edit=dict(cell={'role': 'x'}, instructions={'27': 1}))]
+        tactical.add_leans({'instructions': {'27': self.more, '1': 5}}, other)
+        self.assertFalse(any('lean' in change for change in other))
+
+    def test_manual_lab(self):
+        def report(**lean):
+            value = dict(measure='points', figures=points.saved(), exploration_seeds=list(range(8)), validation_seeds=[],
+                         cases=[dict(phase=0, slot=None, group='g', **lean, entries=[{'baseline': 'B', 'variant': 'V', 'side': 0}])])
+            rng = random.Random(4)
+            return tactical.report([match(rng, label, seed) for label in 'BV' for seed in range(8)], value)[0]['exploration']
+        weight = points.now().weights(2 / 8)[-1]
+        self.assertAlmostEqual(report(lean=.034)['estimated_delta'] - report()['estimated_delta'], .034 * weight)
+
+    def test_automatic_lab(self):
+        found = []
+        for lean in (0., .034):
+            value = settings([1, 1], .32)
+            value['options'][1]['lean'] = lean
+            rng = random.Random(3)
+            runs = [match(rng, plan.cell_label(cell, 0), (value['seed_start'] + (value['plan']['screen'] + index) * value['seed_step']) % (1 << 32))
+                    for cell in ((), (0,), (1,)) for index in range(3)]
+            found.append(plan.split_runs(value, runs)[1])
+        for cell in ((), (0,)):
+            self.assertEqual(found[0][cell], found[1][cell])
+        for before, after in zip(found[0][1,].values(), found[1][1,].values()):
+            self.assertEqual(before[:2], after[:2])
+            self.assertAlmostEqual(after[2] - before[2], .034)
 
 
 class ErrorOfTheEstimate(unittest.TestCase):

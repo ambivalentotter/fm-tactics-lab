@@ -309,6 +309,21 @@ class Plan(unittest.TestCase):
             self.assertEqual((table['leader'], table['behind'], estimates(table)), (0, [2, 3, 4, 5], [None] * 6))
             self.assertEqual(table['critical'], [None, 2.7979, 2.7978, 2.8342, 2.9337, 2.925])
 
+    def test_long_shots_count_for_what_they_are_worth(self):
+        """Also in a match that counts for both of its tactics, and only in a comparison planned with it."""
+        lean = compare.points.now().figures['leans']['27']['1799907952']
+        for shared in (False, True):
+            made, level = settings(3, 3, shared, 20), lambda tactic, context: .1 * tactic
+            made['tactics'][1]['tactic'] = {'instructions': {'27': 1799907952}}
+            runs, _ = play(made, level)
+            values = {}
+            for version in ('before', 'now'):
+                one = dict(made, **({'figures': compare.points.saved()} if version == 'now' else {}))
+                values[version] = compare.Cells(one, compare.split_runs(one, runs)).judged(range(3), range(len(made['contexts'])))[0]
+            weight = compare.points.now().weights(2 / (20 * 6))[-1]
+            for tactic in range(3):
+                self.assertAlmostEqual(values['now'][tactic] - values['before'][tactic], lean * weight * (tactic == 1), 6)
+
     def test_estimated_points_judge_from_100_matches_on(self):
         for shared in (False, True):
             made = settings(4, 4, shared, 13)

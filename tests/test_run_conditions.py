@@ -422,6 +422,13 @@ class RunTests(unittest.TestCase):
         self.assertTrue(0 < low < gap < high)
         # Home and away count together.
         self.assertEqual(job['points_gaps'], {'': [gap, low, high]})
+        # What the calm score misses of B's long shots is added; an experiment that did not keep it goes on without.
+        other = {'A': scenario('Other', 2), 'B': copy.deepcopy(scenario('Mine', 2))}
+        other['B']['teams'][0]['instructions']['27'] = 1799907952
+        self.assertEqual(app.ab_leans(other)['leans']['B'], .034)
+        self.assertEqual(app.ab_leans({'B': other['B']}), {})
+        leant = app.points_gaps({**job, 'leans': {'A': 0., 'B': .034}}, job['runs'])['']
+        self.assertAlmostEqual(leant[0] - gap, .034 * app.desktop_points.now().weights(2 / 100)[-1], 3)
         # A match that had to be played with another seed has no partner: the pair counts on neither side.
         job['runs'] = [{**run, **({'played_seed': 7777} if run['seed'] == 50 and run['variant'][0] == 'A' else {})} for run in runs(51)]
         app.update_metrics(job, list(self.variants.items()))

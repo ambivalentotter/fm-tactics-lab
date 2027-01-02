@@ -151,6 +151,15 @@ def smallest_edit(team, change):
             'instructions': {k: v for k, v in after['instructions'].items() if before['instructions'][k] != v}}
 
 
+def add_leans(team, changes):
+    """Note for each change of a team instruction what it alters in the error of the calm score that the measure knows of."""
+    measure = points.now()
+    for change in changes:
+        lean = measure.lean({**team['instructions'], **change['edit']['instructions']}) - measure.lean(team['instructions']) if change['slot'] is None else 0.
+        if lean:
+            change['lean'] = round(lean, 6)
+
+
 def apply_edit(team, option):
     edit = option['edit']
     if option['slot'] is None:
@@ -625,8 +634,8 @@ def report(runs, settings):
                     changed = indexed.get((context['variant'], seed))
                     if base is not None and changed is not None and points.seed_played(base) == points.seed_played(changed):
                         side = context['side']
-                        block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
-                                      for run in (base, changed)])
+                        block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup'), lean))
+                                      for run, lean in ((base, 0.), (changed, case.get('lean', 0.)))])
                         counted.append((match_figures(base, side), match_figures(changed, side)))
                 # An incomplete opponent or venue block must not change its weight.
                 if len(block) == len(case['entries']):

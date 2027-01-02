@@ -163,6 +163,7 @@ xP uses points, goals and chances together, all measured in points.
 - "Average points" is what a match with these expected goals brings if it is played again and again: 3 × the chance of a win + the chance of a draw. The goals of both sides are taken as independent Poisson counts.
 - A win by five counts a little more than a win by one in the goal score. In the calm score the result hardly counts, so it has the least luck.
 - Only part of the goals and chances counts, which makes gaps too small. The factors 1.327 and 1.454 bring them back to the size of gaps in real points.
+- Long shots: with **Shots from Distance** on Encourage, 0.034 points are added to a tactic's calm score; on Discourage, 0.034 are taken off. More long shots bring about 2.4 more shots a match for a little less xG, and the goals follow the xG. The calm score alone would count these poorer shots twice. Between two tactics with the same setting this changes nothing.
 
 **2. Averages.** With three or more tactics, every combination of opponent, venue and team quality is averaged on its own and counts the same. Two tactics also play the same seeds; every pair of matches of one team quality counts the same, and so does every team quality. Both tactics must have played the same opponents, venues and qualities. Otherwise an easier opponent, more home matches or better players would look like a better tactic.
 
@@ -265,6 +266,7 @@ It rests on 148 tactics of eight kinds with 90,533 matches between even teams, c
 - Few tactics had 500 or 1,000 matches. Those columns are mostly calculated from fewer.
 - The 95% ranges of xP contained the true gap in 96%, 96% and 95% of cases at 100, 200 and 500 matches.
 - For unequal teams this was not tested. The factors 0.75 and 0.85 are less certain, and the range is made wider for that.
+- The table was worked out without the correction for long shots.
 
 ## Lab
 

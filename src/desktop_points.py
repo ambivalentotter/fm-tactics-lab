@@ -8,7 +8,10 @@ on the same scale, points:
    A win by five counts a little more than a win by one, a lucky 1-0 a little less than a clear one.
 3. The calm score: the same from the chances instead of the goals. Chances are the xG, corrected by what the game
    shows in every kind of tactic: many weak shots bring fewer goals than their xG says, shots on target more.
-   It has the least luck, but some tactics earn a little more or less than it says (misfit).
+   It has the least luck, but some tactics earn a little more or less than it says (misfit). One team instruction
+   does so in every kind of tactic, and by a known amount: more long shots bring more shots for a little less xG.
+   The goals follow the xG, but the calm score also takes off the extra shots and so counts them twice. What it takes
+   off too much is given back (leans, lean()).
 
 The estimate is the weighted average of the three gaps with the least error. With few matches it is the calm score
 alone, with more the goal score joins in, with very many the points. The weights depend on the number of matches
@@ -21,6 +24,7 @@ numbers on the page follow. An experiment that is planned by the measure saves t
 on with them (``stored``).
 
 - Another constant, such as a smaller misfit: change it in FIGURES and give ``version`` a new number.
+- Another team instruction with a lean: add it to ``leans``. Everything that judges whole tactics follows (match(), lean()).
 - Another formula: write a function beside ``_three_figures``, add it to FORMULAS under a new name and name it in
   FIGURES. The old function stays, for the experiments saved with it. It can return any number of figures, the one
   with the most luck and the least misfit first; ``luck`` and ``misfit`` have one entry for each.
@@ -32,7 +36,7 @@ import math
 
 # Fixed on 1 January 2027 from all matches played until then; nothing is fitted while the app runs.
 FIGURES = dict(
-    version=3,
+    version=4,
     formula='points, goal score, calm score',
     chances=(1., -.09, .17),           # goals a team's chances are worth: xG, shots, shots on target
     calm=(.4, .1),                     # expected goals of the calm score: share of the chances, share of the goals
@@ -41,6 +45,8 @@ FIGURES = dict(
     quality=dict(even=1., underdog=.75, favourite=.85),    # between unequal teams the same gap in play brings fewer points
     worth_error=(.03, .1),             # standard error of these as a share of a gap: even teams, unequal teams
     misfit=(0., .0001, .00065),        # variance of what points, goal score and calm score miss for one tactic
+    leans={'27': {'2021157752': -.034, '1799907952': .034}},    # added to the calm score of a tactic that plays this team
+                                       # instruction: fewer and more long shots, against the standard, even teams
     kinds=dict(role=1., position=1., player=1., team=1., attribute=1.),    # share of misfit for a single change of a lab
     freedom=12,                        # degrees of freedom behind misfit and worth_error
     luck=((1.552, 1.170, .607),        # covariance of points, goal score and calm score in one match, in points
@@ -49,8 +55,10 @@ FIGURES = dict(
     least=100,                         # matches per tactic; with fewer the method was not checked
     xg_worth=.624)                     # calm score of one xG, for the sizes the search of Find best tactic expects
 
+# Version 3 knew of no leans. Experiments that saved no figures go on with it.
+WITHOUT_LEANS = {**FIGURES, 'version': 3, 'leans': {}}
 # What labs judged by before they used all figures. Saved experiments of these kinds go on with it.
-CALM_ALONE = {**FIGURES, 'version': 2, 'formula': 'calm score', 'misfit': (0.,), 'worth_error': (0., 0.), 'luck': ((.49,),)}
+CALM_ALONE = {**WITHOUT_LEANS, 'version': 2, 'formula': 'calm score', 'misfit': (0.,), 'worth_error': (0., 0.), 'luck': ((.49,),)}
 XG_ALONE = dict(version=1, formula='xG difference', misfit=(0.,), worth_error=(0., 0.), freedom=12, luck=((1.69,),),
                 quality=dict(even=1., underdog=1., favourite=1.), least=0)
 MOST = 1e7                             # matches beyond which no plan looks
@@ -207,9 +215,18 @@ class Measure:
         factor = self.quality.get(quality or 'even', 1.)
         return [factor if scaled else 1. for scaled in self.scaled]
 
-    def match(self, run, side, quality='even'):
+    def lean(self, instructions):
+        """What the calm score of a tactic with these team instructions, {group: value}, falls short by, in points."""
+        return math.fsum(values.get(str(instructions.get(group, instructions.get(int(group)))), 0.)
+                         for group, values in self.figures.get('leans', {}).items())
+
+    def leant(self, row, lean):
+        """The figures of a match with the lean of the tactic that played it."""
+        return (*row[:-1], row[-1] + lean) if lean else row
+
+    def match(self, run, side, quality='even', lean=0.):
         """The figures of one recorded match, scaled for the teams' quality; a plain number where there is one figure only."""
-        row = [factor * value for factor, value in zip(self.factors(quality), self.measures(*inputs(run, side)))]
+        row = [factor * value for factor, value in zip(self.factors(quality), self.leant(self.measures(*inputs(run, side)), lean))]
         return tuple(row) if len(row) > 1 else row[0]
 
     # Weights and errors
@@ -593,7 +610,7 @@ def stored(settings):
         return made(settings['figures'])
     if 'target' in settings or 'cases' in settings:    # a lab: the others have stood on all figures from the start
         return made(CALM_ALONE if settings.get('measure') == 'points' else XG_ALONE)
-    return now()
+    return made(WITHOUT_LEANS)
 
 
 def for_page():
