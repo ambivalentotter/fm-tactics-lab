@@ -3,11 +3,11 @@
 // Results page, tab "Tactic record": the record of one tactic. Choose a tactic; one row for each tactic it
 // played against, with the circumstances under a row. The server finds the matches and works out every
 // figure and range (desktop_combined_results.py).
-const combined={shown:false,choosing:false,tactics:null,left:{},search:'',order:'matches',above:200,variants:false,tests:true,folds:{},searchFolds:{},
+const combined={shown:false,choosing:false,tactics:null,left:{},search:'',order:'matches',level:'',above:200,variants:false,tests:true,folds:{},searchFolds:{},
  active:'',walked:false,tactic:'',jobsShown:false,without:new Set(),changed:false,minimum:0,where:{},open:new Set(),record:null,
  sort:{key:'n',direction:-1},limit:200,listed:200,ready:0,progress:null,error:'',turn:0};
 // The tab stays when the page is loaded again; the tactic, the open groups, its experiments and the filters also in the next session.
-const combinedKept=['tactic','folds','order','above','variants','tests','changed','minimum','where'];
+const combinedKept=['tactic','folds','order','level','above','variants','tests','changed','minimum','where'];
 try{
  const {without=[],...kept}=JSON.parse(localStorage.getItem('fm27-tactic-record')||'{}');
  for(const key of combinedKept)if(key in kept)combined[key]=kept[key];
@@ -53,19 +53,27 @@ function combinedNotes(item){
 
 // Choosing -------------------------------------------------------------------------
 
+// Estimated points come from matches between even teams. As favourite or underdog a tactic has figures of its own,
+// without an estimate: points won and the xG difference.
+const combinedLevels=['favourite','underdog'];
+const combinedAt=item=>{
+ const level=combined.level&&item.levels?.[combined.level];
+ return level?{matches:level.counted,points:level.points,net:level.net}:{matches:combined.level?0:item.matches,points:item.xp};
+};
 // The tactics that fit the search, those of one origin together. A family stands where its first member would.
 // Tactics that were never tested, only played against, come after the others.
 function combinedFound(){
  const words=combined.search.toLocaleLowerCase().split(/\s+/).filter(Boolean);
  return (combined.tactics||[]).filter(item=>{
+  if(combined.level&&!combinedAt(item).matches)return false;
   const text=[combinedLabel(item),item.name,...item.also,...item.shape||[]].join(' ').toLocaleLowerCase();
   return words.every(word=>text.includes(word));
  });
 }
-const combinedOrders={matches:item=>item.matches,xp:item=>item.xp??-1,last:item=>item.last??0,name:null};
+const combinedOrders={matches:item=>combinedAt(item).matches,xp:item=>combinedAt(item).points??-1,last:item=>item.last??0,name:null};
 function combinedOrdered(items){
  const read=combinedOrders[combined.order];
- return [...items].sort((a,b)=>read?read(b)-read(a)||b.matches-a.matches:combinedLabel(a).localeCompare(combinedLabel(b),FM27I18n.language));
+ return [...items].sort((a,b)=>read?read(b)-read(a)||combinedAt(b).matches-combinedAt(a).matches:combinedLabel(a).localeCompare(combinedLabel(b),FM27I18n.language));
 }
 // The name of the tactic that one comes from: through its originals, else through the name an optimizer gave it
 // ("Optimizer-<original, perhaps shortened>-<number>"). Equal names are versions of one tactic.
@@ -103,7 +111,7 @@ const combinedFolds=()=>combined.search?combined.searchFolds:combined.folds;
 const combinedUnfolded=({key,items})=>combinedFolds()[key]??(!!combined.search||items.some(item=>item.id===combined.tactic));
 // What is listed, line by line: the keyboard goes through the same lines. The first version of a group stands for it.
 function combinedRows(){
- const named=combinedFound(),enough=named.filter(item=>item.matches>=combined.above),lines=[];
+ const named=combinedFound(),enough=named.filter(item=>combinedAt(item).matches>=combined.above),lines=[];
  let rivals=false,groups=0,folded=0;
  for(const family of combinedFamilies(enough)){
   const {items,rival,key}=family,group=items.length>1?{...family,open:combinedUnfolded(family)}:null;
@@ -129,10 +137,12 @@ function combinedListHtml(){
  const items=group=>`${group.items.length} 个版本${group.name===group.items[0].name?'':'，原版：'}`;
  const rows=lines.map(({heading,group,item,under})=>{
   if(heading)return `<div class="pick-heading">${heading}</div>`;
-  const chosen=item.id===combined.tactic,shape=(item.shape||[]).join(' / ');
+  const chosen=item.id===combined.tactic,shape=(item.shape||[]).join(' / '),at=combinedAt(item);
+  const beside=combined.level?abSigned(at.net):item.xp_range?`${abNumber(item.xp_range[0])} ～ ${abNumber(item.xp_range[1])}`:'';
+  const from=!combined.level&&item.xp!=null&&item.xp_matches<item.matches?` title="势均力敌的比赛：${number(item.xp_matches)} 场"`:'';
   return `<div class="pick-row${under?' under':''}${item.id===combined.active?' active':''}" role="treeitem" aria-level="${under?2:1}"${group?` aria-expanded="${group.open}"`:''} id="pick-${esc(item.id)}" data-combined-tactic="${esc(item.id)}" aria-selected="${chosen}">
-   <span class="pick-name">${group?`<button type="button" tabindex="-1" aria-hidden="true" data-combined-fold="${esc(group.key)}">${combinedArrow(group.open)}</button>`:''}<b translate="no">${combinedLabelHtml(item)}</b>${group?` <small class="pick-versions"><span>${items(group)}</span>${group.name===item.name?'':` <span translate="no">${esc(FM27I18n.label(group.name))}</span>`}</small>`:''}${combinedNotes(item)}</span><span class="pick-shape">${esc(shape)}</span><span>${number(item.matches)}</span>
-   <span><b>${abNumber(item.xp)}</b></span><span class="muted">${item.xp_range?`${abNumber(item.xp_range[0])} ～ ${abNumber(item.xp_range[1])}`:''}</span><span translate="no">${item.last?combinedDay(item.last):''}</span></div>`;
+   <span class="pick-name">${group?`<button type="button" tabindex="-1" aria-hidden="true" data-combined-fold="${esc(group.key)}">${combinedArrow(group.open)}</button>`:''}<b translate="no">${combinedLabelHtml(item)}</b>${group?` <small class="pick-versions"><span>${items(group)}</span>${group.name===item.name?'':` <span translate="no">${esc(FM27I18n.label(group.name))}</span>`}</small>`:''}${combinedNotes(item)}</span><span class="pick-shape">${esc(shape)}</span><span>${number(at.matches)}</span>
+   <span${from}><b>${abNumber(at.points)}</b></span><span class="muted">${beside}</span><span translate="no">${item.last?combinedDay(item.last):''}</span></div>`;
  }).join('');
  const empty=rows?'':`<p>${combined.progress||!combined.tactics?'正在读取…':named?`没有至少 ${combined.above} 场的战术`:combined.tactics.length?'没有符合的战术':'还没有已结束的比赛'}</p>`;
  return rows+empty+(cut?'<button type="button" class="pick-more" id="combined-listed" tabindex="-1">显示更多战术</button>':'')
@@ -149,9 +159,10 @@ function combinedTactics(){
  const order=(key,label)=>`<button type="button" class="sort-button" data-combined-order="${key}" aria-pressed="${combined.order===key}">${label}${combined.order===key?' <i aria-hidden="true">▾</i>':''}</button>`;
  return `<section class="card combined-tactics" data-fold-key="combined-tactics"><div class="card-head"><h3>选择战术</h3>${combined.tactic?'<button type="button" class="button small" id="combined-close">关闭</button>':''}</div><div class="card-body">
   <input type="search" id="combined-search" role="combobox" aria-expanded="true" aria-haspopup="tree" aria-controls="combined-tactic-list" aria-autocomplete="list" aria-label="查找战术" placeholder="按名称或阵型搜索" autocomplete="off" value="${esc(combined.search)}">
-  <div class="pick-columns"><span>${combinedFoldButton()}${order('name','战术')}</span><span>阵型</span>${order('matches','场数')}${order('xp','场均估计积分')}<span>95% 区间</span>${order('last','最近一次')}</div>
+  <div class="pick-columns"><span>${combinedFoldButton()}${order('name','战术')}</span><span>阵型</span>${order('matches','场数')}${order('xp',combined.level?'场均实得积分':'场均估计积分')}<span>${combined.level?'场均净 xG':'95% 区间'}</span>${order('last','最近一次')}</div>
   <div class="pick-list" id="combined-tactic-list" role="tree" aria-label="战术">${combinedListHtml()}</div>
   <div class="combined-tools"><label><span>至少</span> <input type="number" id="combined-above" min="0" step="50" value="${combined.above}" aria-label="只列出至少有此场数的战术"> <span>场</span></label>
+   ${combined.level||combined.tactics?.some(item=>combinedLevels.some(level=>item.levels?.[level]?.counted))?`<label><span>${combinedFields.quality}</span> <select id="combined-level"><option value="">全部</option>${combinedLevels.map(level=>`<option value="${level}"${combined.level===level?' selected':''}>${labMatchupNames[level]}</option>`).join('')}</select></label>`:''}
    <label class="combined-option"><input type="checkbox" id="combined-variants" ${combined.variants?'checked':''}> 也显示搜索只试过的版本</label>
    ${left?`<details class="combined-left tiny muted"><summary>未计入的比赛</summary><ul>${left}</ul></details>`:''}</div></div></section>`;
 }
@@ -224,6 +235,7 @@ function combinedRecord(){
  if(!record)return combined.tactic&&!combined.error?`<section class="card combined-result" data-fold-key="combined-result"><div class="card-head"><h3><span translate="no">${combinedLabelHtml(combined.tactics?.find(item=>item.id===combined.tactic)??{id:'',name:'…'})}</span></h3></div><p class="tiny muted ab-note">正在读取…</p></section>`:'';
  const {rows,total,hidden}=record,sorted=combinedSorted();
  const notes=[
+  total?.mix.some(({field,values})=>field==='quality'&&values.some(({value})=>value!=='even'))?'估计积分只来自势均力敌的比赛。展开合计可查看优势和劣势时的数据。':'',
   hidden.tactics?`已隐藏 ${hidden.tactics} 套少于 ${combined.minimum} 场的对手战术（${hidden.matches} 场），合计不含它们。`:'',
   record.duplicates?`${record.duplicates} 场在多个实验中重复，只计一次。`:'',
   record.conflicts?`${record.conflicts} 份记录属于同一场比赛但结果不同，全部不计。`:''].filter(Boolean);
@@ -350,6 +362,7 @@ function combinedChooseBind(){
  narrow('#combined-above',value=>combined.above=Math.max(0,Math.floor(+value||0)));
  $('#combined-search').onkeydown=combinedKey;
  on('#combined-close','onclick',combinedClose);on('#combined-fold-all','onclick',combinedFoldAll);
+ on('#combined-level','onchange',event=>{combined.level=event.target.value;combined.active='';combinedKeep();combinedDraw('#combined-level');});
  $('#combined-variants').onchange=event=>{combined.variants=event.target.checked;combinedLoad('#combined-variants',{list:true});};
  $$('[data-combined-order]').forEach(button=>button.onclick=()=>{combined.order=button.dataset.combinedOrder;combinedKeep();$('#combined-tactic-list').scrollTop=0;combinedDraw(`[data-combined-order="${combined.order}"]`);});
  $('#combined-tactic-list').onclick=event=>{

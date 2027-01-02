@@ -2120,5 +2120,8 @@ window.FM27EnglishMessages = {
  "{} 个版本": "{} versions",
  "{} 个版本，原版：": "{} versions of",
  "展开所有版本": "Unfold all versions",
- "折叠所有版本": "Fold all versions"
+ "折叠所有版本": "Fold all versions",
+ "实得积分 {} · 净 xG {}": "{} points won · xG difference {}",
+ "势均力敌的比赛：{} 场": "Evenly matched: {} matches",
+ "估计积分只来自势均力敌的比赛。展开合计可查看优势和劣势时的数据。": "Estimated points come from evenly matched teams only. Open the total for the figures as favourite and as underdog."
 };

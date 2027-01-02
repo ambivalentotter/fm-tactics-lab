@@ -60,7 +60,8 @@ function historyResult(job){
  if(kind==='setpiece')return [job.metrics?.B?.goals_per_100!=null?`每 100 次进 ${job.metrics.B.goals_per_100.toFixed(1)} 球`:'',''];
  const known=resultFilters.index?.[job.id];
  if(known?.xp!=null)return [`估计积分 ${abNumber(known.xp)}${known.net==null?'':` · 净 xG ${abSigned(known.net)}`}`,''];
- return [job.metrics?.B?`实得积分 ${abNumber(job.metrics.B.points)}`:'',''];
+ // Against stronger or weaker teams there is no estimate.
+ return [job.metrics?.B?`实得积分 ${abNumber(job.metrics.B.points)}${known?.net==null?'':` · 净 xG ${abSigned(known.net)}`}`:'',''];
 }
 function historyTactics(job){
  const names=job.series?.tactic?[job.series.tactic]:job.tactical_screen?.compare!=null?job.tactical_screen.tactics.map(tactic=>tactic.name)

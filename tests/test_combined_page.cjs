@@ -73,6 +73,18 @@ state.tactic='c1';assert.equal(listed(),'a(2),c6-,+c5,+c4,+c3,+c2,+c1,b,rivals,o
 // What a search hits is unfolded; folding meanwhile is forgotten with the search.
 state.search='gamma';assert.equal(listed(),'c6-,+c5,+c4,+c3,+c2,+c1');
 state.search='found';assert.equal(listed(),'d');
+// As favourite or underdog: points won and the xG difference of those matches, and only tactics that played such.
+state.search='';
+{const before=state.tactics,level=(counted,points,net)=>({counted,points,net,xp:null});
+ assert.doesNotMatch(c.resultsView(),/id="combined-level"/);
+ state.tactics=[{...named('a','Alpha'),matches:1500,xp:1.2,xp_range:[1.1,1.3],xp_matches:900,last:1,shape:null,tested:1,levels:{even:level(900,1.3,.1),favourite:level(600,2.04,.91)}},
+  {...named('b','Beta'),matches:700,xp:null,xp_range:null,xp_matches:0,last:1,shape:null,tested:1,levels:{favourite:level(650,2.3,1.25),underdog:level(50,.5,-.8)}}];
+ assert.match(c.resultsView(),/id="combined-level"[^]*优势[^]*劣势/);
+ assert.match(c.resultsView(),/<span>1,500<\/span>\s*<span title="势均力敌的比赛：900 场"><b>1\.20<[^]*?<span>700<\/span>\s*<span><b>—</);
+ state.level='favourite';html=c.resultsView();assert.equal(listed(),'b,a');
+ assert.match(html,/场均实得积分<[^]*场均净 xG[^]*<span>600<\/span>\s*<span><b>2\.04<\/b><\/span><span class="muted">\+0\.91/);assert.doesNotMatch(html.split('combined-result')[0],/场均估计积分|1\.20/);clean(html);
+ state.level='underdog';assert.equal(listed(),'b');state.above=51;assert.equal(listed(),'');
+ state.above=0;state.level='';state.tactics=before;}
 // An optimizer's names belong to the original, also shortened ones and those made from another optimizer's tactic.
 {const before=state.tactics,found=(id,name,matches)=>({...named(id,name),matches,xp:1,xp_range:[1,1],last:1,shape:null,tested:1});
  state.search='';

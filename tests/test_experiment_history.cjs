@@ -69,6 +69,9 @@ for(const [made,want] of [
 c.resultFilters.index={a:{xp:1.42,net:.3,tactics:[['x','Found Tactic']],opponents:['City']}};
 assert.deepEqual(plain(c.result(job('a'))),['估计积分 1.42 · 净 xG +0.30','']);
 
+c.resultFilters.index.a={xp:null,net:-.4,tactics:[],opponents:[]};assert.deepEqual(plain(c.result(job('a'))),['实得积分 1.50 · 净 xG -0.40','']);
+c.resultFilters.index={a:{xp:1.42,net:.3,tactics:[['x','Found Tactic']],opponents:['City']}};
+
 // Days from the newest, a series as one line, its experiments in playing order.
 const member=(id,place,last,more={})=>job(id,{created:now-86400+place,series:{id:'s',place,count:2,tactic:last?'':'T'+place,last},...more});
 c.history=[job('a'),job('b',{created:now-60,status:'cancelled',completed:80,mode:'comparison',tactic_snapshots:{A:{name:'Press'},B:{name:'Run b'}}}),
