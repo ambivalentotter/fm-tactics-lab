@@ -344,7 +344,7 @@ xP = 0.084 × 0.178 + 0.916 × 0.099 = 每场 **+0.106** 分，按比赛通常�
 原项目的独立赛季窗口仍然可用。在 EXE 所在文件夹打开 PowerShell 并运行：
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-19.exe --season
+.\FM27-Tactics-Lab-v1216-fork-20.exe --season
 ```
 
 它可自动识别英超和西甲，在数据目录的 `seasons` 中生成 HTML 报告，并可用进行中的生涯存档校准。界面为中文。

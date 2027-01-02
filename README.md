@@ -92,7 +92,7 @@ With your team loaded from a save, **Season** in the save area plays its whole l
 The season window of the original project is still included. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-19.exe --season
+.\FM27-Tactics-Lab-v1216-fork-20.exe --season
 ```
 
 ## How it works
