@@ -37,7 +37,7 @@ const vm = require('node:vm');
  assert.deepEqual([...context.attributeCheckedSlots({querySelectorAll:()=>[
   {checked:true,value:'1'},{checked:true,value:'4'}]} )],[1,4]);
  const html=context.attributeScreenReport(job);
- assert(html.includes('暂无独立复测为正的推荐'));
+ assert(html.includes('暂无复测为正的属性'));
  assert(html.includes('候选：复测未转正'));
  // A real 95% range from the seeds' own spread: 40 pairs, t = 2.023. An old report's stored bounds are not used.
  assert(html.includes('<th>95% 区间</th>'));
@@ -57,9 +57,11 @@ const vm = require('node:vm');
  higher.recommended=true;higher.recommendation_tier='preliminary';
  const revised=context.attributeScreenReport(job);
  const overview=revised.slice(0,revised.indexOf('<details>'));
- assert(overview.includes('初步关注'));
+ assert(overview.includes('复测为正'));
  assert(overview.includes('40/40 对'));
- assert(revised.includes('一般推荐：两个阶段的总收益均达到 +0.020'));
+ assert(revised.includes('两次达线：两个阶段的总收益均达到 +0.020'));
+ assert(revised.includes('不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。'));
+ assert(!/一般推荐|初步关注/.test(revised));
  higher.n=1;
  assert(context.attributeScreenReport(job).includes('探索 2 / 2<br>验证 1 / 2'));
  assert(context.attributeScreenReport(job).includes('<td>—</td><td>—</td><td>Finishing</td>'));

@@ -8,8 +8,8 @@ screening on.
 Stage 2 (retest): the surviving options and pairs are played on fresh matches
 against the unchanged tactic, sharing one large baseline, with early stopping.
 
-Only stage 2 makes claims, from matches stage 1 never used, so nothing stage 1
-does, however adaptive, can raise the share of false claims, and the screen may
+Only stage 2 makes claims, from matches stage 1 never used, so the luck of
+stage 1, however adaptive, cannot raise the share of false claims, and the screen may
 set each claim's direction and size. What stage 1 can do is lose a real option,
 so every round spends part of a fixed miss budget.
 

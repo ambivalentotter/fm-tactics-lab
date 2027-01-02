@@ -553,10 +553,10 @@ def for_page():
     between two tactics, and half that of net xG for every smaller number of matches. For the text on the weights: from how
     many matches the calm score counts less than half, and from how many the points join in, to the hundred."""
     measure = now()
-    sizes = range(100, 100000, 100)
+    sizes = range(100, 100000, 10)
     return dict(least=measure.least, ranges=measure.usual_ranges(),
-                half=next((size for size in sizes if measure.weights(2 / size)[-1] < .5), 0),
-                joined=next((size for size in sizes if measure.weights(2 / size)[0] > 0), 0),
+                half=round(next((size for size in sizes if measure.weights(2 / size)[-1] < .5), 0), -2),
+                joined=round(next((size for size in sizes if measure.weights(2 / size)[0] > 0), 0), -2),
                 xg=[round(NORMAL_RANGE * WHOLE_XG * math.sqrt(2 / max(1, count)), 4) for count in range(measure.least)])
 
 
