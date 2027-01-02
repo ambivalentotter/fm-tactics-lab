@@ -39,6 +39,16 @@ class Points(unittest.TestCase):
         row = (1, 1, 1.5, 1.5, 12, 12, 4, 4)
         self.assertLess(points.measures(*row)[1], points.measures(2, *row[1:])[1])
 
+    def test_the_level_of_one_tactic_is_the_same_estimate(self):
+        """Its gap to its opponents is the gap of_pair gives for the two sides of its matches."""
+        for times in (34, 400, 4000):
+            own = [row for row in FIRST + SECOND for _ in range(times)]
+            turned = [tuple(row[place ^ 1] for place in range(8)) for row in own]
+            gap, *_ = points.of_pair(*({('one', 'home', 'even'): points.summary([points.measures(*row) for row in rows])} for rows in (turned, own)))
+            middle, *gaps = (sum(column) / len(own) for column in zip(*((*points.halves(*row[:2]), points.calm_half(*row)) for row in own)))
+            self.assertAlmostEqual(points.of_one(len(own), middle, gaps), middle + gap / 2, 4)
+        self.assertIsNone(points.of_one(99, 1.4, (0., 0., 0.)))
+
     def test_looks_share_the_chance_of_one(self):
         self.assertEqual(points.looks((400,)), (points.looks((1000,))[0],))
         self.assertAlmostEqual(points.looks((400,))[0], .025, 6)

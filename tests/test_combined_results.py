@@ -23,7 +23,7 @@ ENGINE = {'native_dll_sha256': 'dll', 'engine_resource_fingerprint': 'resources'
 
 
 def match(variant, seed, xg, xga=1.0, side=0, score=(1, 0)):
-    teams = [{'xg': xg}, {'xg': xga}]
+    teams = [{'xg': xg, 'shots': 12, 'shots_on_target': 5}, {'xg': xga, 'shots': 9, 'shots_on_target': 3}]
     score = list(score)
     if side:
         teams, score = teams[::-1], score[::-1]
@@ -729,10 +729,11 @@ class Reading(Case):
 
     def test_the_list_agrees_with_the_record_when_the_quality_of_some_matches_is_unknown(self):
         self.add({'B': scenario()}, [match('B', seed, 2.0) for seed in range(60)])
-        self.add({'B': scenario()}, [match('B', seed, 1.0, score=(0, 1)) for seed in range(60, 180)], run_conditions={'matchup': {'id': 'even'}})
+        self.add({'B': scenario()}, [match('B', seed, 1.0, score=(0, 1) if seed % 3 else (2, 1)) for seed in range(60, 180)],
+                 run_conditions={'matchup': {'id': 'even'}})
         answer = self.ask()
         total, item = answer['record']['total'], next(item for item in answer['tactics'] if item['name'])
-        self.assertEqual((item['qualities'], item['counted'], total['n']), ({'even': 120}, 180, 180))
+        self.assertEqual((item['qualities'], item['counted'], total['n'], item['xp_matches']), ({'even': 120}, 180, 180, 120))
         for field in ('points', 'net', 'xp'):
             self.assertAlmostEqual(item[field], total[field])
         self.assertTrue(item['xp_range'][0] < item['xp'] < item['xp_range'][1])
@@ -824,6 +825,7 @@ class Reading(Case):
         data = combined.prepare(app, job, job['runs'])
         for entry in data['inputs']:
             del entry['stem'], entry['start']
+        data['matches'] = [row[:-1] for row in data['matches']]
         for tactic in data['tactics']:
             tactic.pop('shape', None)
         folder = self.runs.parent / combined.CACHE
@@ -876,9 +878,9 @@ class Reading(Case):
 
         def some(variant, win, count):
             won = [source.random() < win for _ in range(count)]
-            return [match(variant, seed, 1. + source.random(), score=source.choice(((1, 0), (2, 1), (2, 0)))[::1 if good else -1])
+            return [match(variant, seed, source.random() + (1.4 if good else .4), .9 if good else 1.9, score=source.choice(((1, 0), (2, 1), (2, 0)))[::1 if good else -1])
                     for seed, good in enumerate(won)]
-        self.add({'B': strong}, some('B', .7, 150), created=10., run_conditions={'matchup': {'id': 'favourite'}})
+        self.add({'B': strong}, some('B', .7, 150), created=10., run_conditions={'matchup': {'id': 'even'}})
         self.add({'B': weak}, some('B', .3, 200), created=20., run_conditions={'matchup': {'id': 'even'}})
 
         def names(**choices):
@@ -887,10 +889,11 @@ class Reading(Case):
         self.assertEqual(names(sort='xp', direction=1, limit=1), ['Weak'])
         self.assertEqual(names(text='stro'), ['Strong'])
         self.assertEqual(names(minimum=160), ['rival', 'Weak'])
-        self.assertEqual(names(quality='favourite'), ['Strong'])
+        self.assertEqual(names(quality='even'), ['rival', 'Weak', 'Strong'])
+        self.assertEqual(names(quality='favourite'), [])
         self.assertEqual(names(source='test'), [])
         item = next(item for item in self.ask(list={})['tactics'] if item['name'] == 'Strong')
-        self.assertEqual((item['last'], item['qualities'], item['origin'], item['counted'], item['tested']), (10., {'favourite': 150}, None, 150, 150))
+        self.assertEqual((item['last'], item['qualities'], item['origin'], item['counted'], item['tested']), (10., {'even': 150}, None, 150, 150))
         rival = next(item for item in self.ask(list={})['tactics'] if not item['name'])
         self.assertEqual((rival['matches'], rival['tested']), (350, 0))
         total = self.ask(tactic=item['id'])['record']['total']
@@ -901,6 +904,31 @@ class Reading(Case):
         self.assertAlmostEqual(item['xp'], item['points'], delta=.15)
         alone = combined.index(app)['jobs']['exp1']
         self.assertAlmostEqual(alone['xp'], item['xp'])
+
+    def test_points_are_estimated_from_matches_between_even_teams_only(self):
+        for quality, goals, first in (('even', (1, 1), 0), ('favourite', (3, 0), 120), ('underdog', (0, 2), 240)):
+            self.add({'B': scenario()}, [match('B', seed, 1.0 + seed % 5 / 10, score=goals if seed % 4 else (1, 0)) for seed in range(first, first + 120)],
+                     run_conditions={'matchup': {'id': quality}})
+        item = next(item for item in self.ask(list={})['tactics'] if item['name'])
+        alone, jobs = self.ask(ids=['exp1'])['record']['total'], combined.index(app)['jobs']
+        self.assertEqual((item['counted'], item['xp_matches'], item['xp'], item['xp_range']), (360, 120, alone['xp'], alone['xp_range']))
+        self.assertEqual([jobs[key]['xp'] for key in ('exp1', 'exp2', 'exp3')], [alone['xp'], None, None])
+        # The others stand apart, with what was really won.
+        self.assertEqual({level: (row['counted'], row['points'], row['xp'] is None) for level, row in item['levels'].items()},
+                         {'even': (120, 1.5, False), 'favourite': (120, 3, True), 'underdog': (120, .75, True)})
+        record = self.ask(open=['total'])['record']['total']
+        self.assertEqual((record['n'], record['xp']), (360, alone['xp']))
+        self.assertEqual([(row['value'], row['xp'] is None) for row in record['lines']['quality']],
+                         [('underdog', True), ('even', False), ('favourite', True)])
+
+    def test_matches_without_shots_have_no_estimate(self):
+        runs = [match('B', seed, 1.0) for seed in range(150)]
+        for run in runs[:60]:
+            for team in run['statistics']['teams']:
+                del team['shots']
+        self.add({'B': scenario()}, runs, run_conditions={'matchup': {'id': 'even'}})
+        item = next(item for item in self.ask(list={})['tactics'] if item['name'])
+        self.assertEqual((item['counted'], item['xp_matches'], item['xp'], item['points']), (150, 90, None, 3))
 
     def test_a_malformed_request_is_refused(self):
         for wrong in ({'ids': 'all'}, {'tactic': 3}, {'minimum': '5'}, {'where': ['even']}, {'open': [1]},
@@ -918,7 +946,7 @@ class Coverage(unittest.TestCase):
         for _ in range(trials):
             luck = [source.random() for _ in range(max(sizes))]
             groups = [[(seed, *draw(source, group, luck[seed])) for seed in range(size)] for group, size in enumerate(sizes)]
-            low, high = store.figures(groups)[name]
+            low, high = store.figures(groups, [])[name]
             hits += low <= truth + 1e-9 and truth - 1e-9 <= high
         return hits / trials
 

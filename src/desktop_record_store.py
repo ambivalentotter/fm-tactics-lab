@@ -18,13 +18,12 @@ from contextlib import closing
 
 import desktop_points as points
 
-FORMAT = 1
+FORMAT = 2
 OWN, ALL = 0, 1
 QUALITIES = ('underdog', 'even', 'favourite', '')
 TURNED = {'underdog': 'favourite', 'favourite': 'underdog'}  # the team quality as the other team sees it
 MOST_SETUPS = 20  # different squads, set pieces or engines that a tactic's record tells apart
 TOTAL = 'total'   # the name under which the total's row is opened
-EVERY = '*'       # all team qualities together
 AT_ONCE = 400     # rows asked for in one statement
 
 TABLES = """
@@ -43,10 +42,10 @@ CREATE TABLE inputs(id INTEGER PRIMARY KEY, experiment INTEGER, stem INTEGER, fi
     n INTEGER DEFAULT 0, twice INTEGER DEFAULT 0, clash INTEGER DEFAULT 0);
 CREATE INDEX inputs_fixture ON inputs(fixture);
 CREATE INDEX inputs_experiment ON inputs(experiment, stem);
-CREATE TABLE matches(input INTEGER, seed INTEGER, copy INTEGER, home INTEGER, away INTEGER, xg REAL, xga REAL,
+CREATE TABLE matches(input INTEGER, seed INTEGER, copy INTEGER, home INTEGER, away INTEGER, xg REAL, xga REAL, calm REAL,
     PRIMARY KEY(input, seed, copy)) WITHOUT ROWID;
 CREATE TABLE played(tactic INTEGER, scope INTEGER, fixture INTEGER, quality TEXT, opponent INTEGER, n INTEGER, won INTEGER, drawn INTEGER,
-    level REAL, net REAL, tested INTEGER, PRIMARY KEY(tactic, scope, fixture, quality)) WITHOUT ROWID;
+    net REAL, judged INTEGER, middle REAL, points REAL, goals REAL, calm REAL, tested INTEGER, PRIMARY KEY(tactic, scope, fixture, quality)) WITHOUT ROWID;
 CREATE INDEX played_fixture ON played(fixture);
 CREATE TABLE catalogue(scope INTEGER, tactic INTEGER, name TEXT, also TEXT, whole INTEGER, jobs TEXT, matches INTEGER DEFAULT 0, tested INTEGER DEFAULT 0,
     variant INTEGER DEFAULT 0, differs TEXT DEFAULT '[]', figures TEXT DEFAULT '{}', ranges TEXT, PRIMARY KEY(scope, tactic)) WITHOUT ROWID;
@@ -216,11 +215,13 @@ class Store:
         rows = []
         for _, _, row, judged in found[offset:None if limit is None else offset + limit]:
             digest, shape, origin, name, also, whole, jobs, matches, variant, differs, sums, ranges, own, tested = row
-            jobs, spans = [played[int(job)] for job in json.loads(jobs) if int(job) in played], json.loads(ranges or '{}')
+            jobs, span = [played[int(job)] for job in json.loads(jobs) if int(job) in played], json.loads(ranges or 'null')
             rows.append({'id': digest, 'name': name, 'also': json.loads(also), 'variant': variant, 'differs': json.loads(differs),
                          'whole': bool(whole), 'matches': matches, 'experiments': len(jobs), 'own': own, 'test': matches - own, 'tested': tested,
-                         **judged, 'xp_range': spans.get(quality or EVERY),
+                         **judged, 'xp_range': span if quality in ('', 'even') else None,
                          'qualities': {level: item[0] for level, item in json.loads(sums).items() if level},
+                         'levels': {level: {field: value for field, value in _judged({level: item}, level).items() if field != 'xp_matches'}
+                                    for level, item in json.loads(sums).items() if level},
                          'shape': json.loads(shape) if shape else None, 'origin': origin,
                          'last': max((created for _, created in jobs if created is not None), default=None),
                          **({'jobs': sorted(uid for uid, _ in jobs)} if variant else {})})
@@ -302,7 +303,7 @@ class Store:
                 'importance': '' if setting['importance'] is None else str(setting['importance']),
                 'source': 'test' if test else 'own', 'setup': setting['setup'], 'about': setting['about'], 'experiment': uid, 'group': part,
                 'cell': (opponent, setting['id'], side),
-                'results': results if side == 0 else [(seed, away, home, xga, xg) for seed, home, away, xg, xga in results]})
+                'results': _turned(results) if side else results})
         return matches, tried, duplicates, conflicts
 
     def record(self, tactic, scope=ALL, ids=None, changed=False, minimum=0, where=None, opened=()):
@@ -333,10 +334,11 @@ class Store:
             return [{'value': value, 'n': counts[value]} for value in circumstances[field] if counts[value]]
 
         def worked_out(some):
-            cells = {}
+            cells, even = {}, {}
             for match in some:
-                cells.setdefault(match['cell'], []).extend(match['results'])
-            return figures(list(cells.values()))
+                for groups in (cells, even) if match['quality'] == 'even' else (cells,):
+                    groups.setdefault(match['cell'], []).extend(match['results'])
+            return figures(list(cells.values()), list(even.values()))
 
         def lines(some):
             """The same figures for each of the circumstances, and for each experiment."""
@@ -379,35 +381,37 @@ class Store:
         """Work out the missing 95% ranges of the list, until ``pause()``. They need every match of a tactic."""
         waiting = [(scope, tactic) for scope, tactic, text in self.read(
             'SELECT scope, tactic, figures FROM catalogue WHERE ranges IS NULL AND matches>=? ORDER BY tactic, scope', (points.LEAST,))
-            if _judged(json.loads(text), '')['counted'] >= points.LEAST]
+            if _judged(json.loads(text), '')['xp'] is not None]
         for done, (scope, tactic) in enumerate(waiting):
             if pause():
                 return
             step(done, len(waiting))
-            stamp, spans = self.stamp(), {}
-            matches, *_ = self._gathered(tactic, scope)
-            for level in (EVERY, *dict.fromkeys(match['quality'] for match in matches)):
-                cells = {}
-                for match in matches:
-                    if level in (EVERY, match['quality']):
-                        cells.setdefault(match['cell'], []).extend(match['results'])
-                spans[level] = estimate(list(cells.values()))[1] if cells else None
+            stamp, cells = self.stamp(), {}
+            for match in self._gathered(tactic, scope)[0]:
+                if match['quality'] == 'even':
+                    cells.setdefault(match['cell'], []).extend(match['results'])
+            span = estimate(list(cells.values()))[1]
             with self.writing:
                 if self.stamp() == stamp:   # Otherwise matches came in meanwhile, and it is worked out the next time.
-                    self._writer.execute('UPDATE catalogue SET ranges=? WHERE scope=? AND tactic=?', (_text(spans), scope, tactic))
+                    self._writer.execute('UPDATE catalogue SET ranges=? WHERE scope=? AND tactic=?', (_text(span), scope, tactic))
         if waiting:
             with self.writing:
                 self._writer.execute("UPDATE meta SET value=value+1 WHERE name='stamp'")
 
 
 def _results(db, inputs):
-    """{input: [(seed, goals at home, goals away, their xG)]}"""
+    """{input: [(seed, goals at home, goals away, their xG, half the gap in the calm score or None)]}"""
     found = {}
     for some in _parts(inputs):
         for number, *result in db.execute(
-                f'SELECT input, seed, home, away, xg, xga FROM matches WHERE input IN ({_marks(some)}) ORDER BY input, seed, copy', some):
+                f'SELECT input, seed, home, away, xg, xga, calm FROM matches WHERE input IN ({_marks(some)}) ORDER BY input, seed, copy', some):
             found.setdefault(number, []).append(tuple(result))
     return found
+
+
+def _turned(results):
+    """Matches as the away team sees them."""
+    return [(seed, away, home, xga, xg, None if calm is None else -calm) for seed, home, away, xg, xga, calm in results]
 
 
 def unique(inputs):
@@ -425,7 +429,7 @@ def unique(inputs):
                 clashes[seed] += 1
             elif seed not in kept:
                 kept[seed] = number, result
-            elif [round(value, 6) for value in kept[seed][1]] == [round(value, 6) for value in result]:
+            elif [round(value, 6) for value in kept[seed][1][:5]] == [round(value, 6) for value in result[:5]]:
                 twice += 1
             else:
                 del kept[seed]
@@ -534,7 +538,7 @@ class _Change:
                 copies[key] = self.db.execute('SELECT COUNT(*) FROM matches WHERE input=? AND seed=?', key).fetchone()[0]
             rows.append((*key, copies[key], *result))
             copies[key] += 1
-        self.db.executemany('INSERT INTO matches VALUES(?, ?, ?, ?, ?, ?, ?)', rows)
+        self.db.executemany('INSERT INTO matches VALUES(?, ?, ?, ?, ?, ?, ?, ?)', rows)
         self.db.executemany('UPDATE inputs SET n=n+? WHERE id=?', [(counts[place], number) for place, number in inputs.items()])
         self.groups.update(data.get('groups') or {entry['group'] for entry in data['inputs']} - {''})
         self.excluded.update(data['excluded'])
@@ -565,18 +569,16 @@ class _Change:
 
     def _alone(self):
         """Estimated points and xG difference of an experiment's only tested tactic."""
-        cells, sides = {}, {number: (fixture, side) for number, fixture, side in self.db.execute(
-            'SELECT id, fixture, tested FROM inputs WHERE experiment=?', (self.number,))}
+        cells, sides = {}, {number: (fixture, side, json.loads(text)['quality'] == 'even') for number, fixture, side, text in self.db.execute(
+            'SELECT i.id, i.fixture, i.tested, s.text FROM inputs i JOIN settings s ON s.id=i.home_setting WHERE i.experiment=?', (self.number,))}
         for some in _parts(sides):
             for number, results in _results(self.db, some).items():
-                side = sides[number][1]
-                cells.setdefault(sides[number], []).extend(
-                    (seed, away, home, xga, xg) if side else (seed, home, away, xg, xga) for seed, home, away, xg, xga in results)
+                cells.setdefault(sides[number], []).extend(_turned(results) if sides[number][1] else results)
         groups = list(cells.values())
         count = sum(map(len, groups))
         if not count:
             return {}
-        value, around = estimate(groups)
+        value, around = estimate([group for (_, _, even), group in cells.items() if even])
         return {'xp': value, 'xp_range': around, 'net': math.fsum(row[3] - row[4] for group in groups for row in group) / count}
 
     # Counting ---------------------------------------------------------------------------
@@ -609,14 +611,13 @@ class _Change:
                         for side in (0, 1) if home != away else (tested,):
                             key = (away if side else home), (TURNED.get(quality, quality) if side else quality), (home if side else away)
                             asked[key] += len(results) * (side == tested)
-                            sums.setdefault(key, []).extend(
-                                [(lost, won, xga - xg) for _, won, lost, xg, xga in results] if side
-                                else [(won, lost, xg - xga) for _, won, lost, xg, xga in results])
+                            sums.setdefault(key, []).extend(_turned(results) if side else results)
                     for (tactic, quality, opponent), results in sums.items():
-                        rows.append((tactic, scope, number, quality, opponent, len(results), sum(row[0] > row[1] for row in results),
-                                     sum(row[0] == row[1] for row in results), math.fsum(points.level(row[0], row[1]) for row in results),
-                                     math.fsum(row[2] for row in results), asked[tactic, quality, opponent]))
-            self.db.executemany(f'INSERT INTO played VALUES({_marks(range(11))})', rows)
+                        judged = [(*points.halves(*row[1:3]), row[5]) for row in results if row[5] is not None] if quality == 'even' else []
+                        rows.append((tactic, scope, number, quality, opponent, len(results), sum(row[1] > row[2] for row in results),
+                                     sum(row[1] == row[2] for row in results), math.fsum(row[3] - row[4] for row in results),
+                                     len(judged), *(map(math.fsum, zip(*judged)) if judged else (0.,) * 4), asked[tactic, quality, opponent]))
+            self.db.executemany(f'INSERT INTO played VALUES({_marks(range(15))})', rows)
             self.db.executemany('UPDATE inputs SET twice=?, clash=? WHERE id=? AND (twice<>? OR clash<>?)', left)
             # Fixtures that are in no experiment any more.
             self.db.execute(f'DELETE FROM fixtures WHERE id IN ({places}) AND NOT EXISTS (SELECT 1 FROM inputs WHERE fixture=fixtures.id)', some)
@@ -671,7 +672,8 @@ class _Change:
         for some in _parts(sorted(wanted)):
             found = {}
             for scope, tactic, quality, entered, *sums, tested in self.db.execute(
-                    'SELECT p.scope, p.tactic, p.quality, o.whole OR p.opponent=p.tactic, SUM(p.n), SUM(p.won), SUM(p.drawn), SUM(p.level), SUM(p.net), SUM(p.tested) '
+                    'SELECT p.scope, p.tactic, p.quality, o.whole OR p.opponent=p.tactic, SUM(p.n), SUM(p.won), SUM(p.drawn), SUM(p.net), '
+                    'SUM(p.judged), SUM(p.middle), SUM(p.points), SUM(p.goals), SUM(p.calm), SUM(p.tested) '
                     f'FROM played p JOIN catalogue o ON o.scope=p.scope AND o.tactic=p.opponent WHERE p.tactic IN ({_marks(some)}) GROUP BY 1, 2, 3, 4', some):
                 item = found.setdefault((scope, tactic), [0, 0, {}])
                 item[0] += sums[0]
@@ -747,35 +749,36 @@ def _points(match):
 
 
 def _judged(by_quality, quality):
-    """The figures of the list from the sums of each team quality. ``quality`` '' means all, also those of unknown quality."""
+    """The figures of the list from the sums of each team quality. ``quality`` '' means all, also those of unknown quality.
+    The estimated points are those between even teams."""
     sums = [by_quality[quality]] if quality and quality in by_quality else [] if quality else list(by_quality.values())
     if not sums:
-        return {'counted': 0, 'points': None, 'net': None, 'xp': None}
-    count, won, drawn, level, net = map(sum, zip(*sums))
-    own = (3 * won + drawn) / count
-    return {'counted': count, 'points': own, 'net': net / count, 'xp': points.of_one(own, level / count, count)}
+        return {'counted': 0, 'points': None, 'net': None, 'xp': None, 'xp_matches': 0}
+    count, won, drawn, net = (sum(column) for column in list(zip(*sums))[:4])
+    judged, *parts = by_quality['even'][4:] if quality in ('', 'even') and 'even' in by_quality else [0]
+    return {'counted': count, 'points': (3 * won + drawn) / count, 'net': net / count, 'xp_matches': judged,
+            'xp': points.of_one(judged, parts[0] / judged, [part / judged for part in parts[1:]]) if judged else None}
 
 
 def estimate(groups):
-    """(estimated points per match, their 95% range) of matches grouped as for spread(); None for too few."""
-    matches = [match for group in groups for match in group]
-    count = len(matches)
-    own = math.fsum(map(_points, matches)) / count
-    level = math.fsum(points.level(match[1], match[2]) for match in matches) / count
-    found = points.of_one(own, level, count)
-    if found is None:
+    """(estimated points per match, their 95% range) of matches between even teams, grouped as for spread(); None for too few."""
+    groups = [[(match[0], *points.halves(*match[1:3]), match[5]) for match in group if match[5] is not None] for group in groups]
+    groups = list(filter(None, groups))
+    count = sum(map(len, groups))
+    if count < points.LEAST:
         return None, None
-    share = points.share_of_points(count)
-    variance, freedom = spread([[(match[0], share * _points(match) + (1 - share) * points.level(match[1], match[2])) for match in group]
+    middle, *gaps = (math.fsum(column) / count for column in list(zip(*(match for group in groups for match in group)))[1:])
+    found, weight = points.of_one(count, middle, gaps), points.weights(2 / count)
+    variance, freedom = spread([[(match[0], match[1] + math.fsum(w * gap for w, gap in zip(weight, match[2:]))) for match in group]
                                 for group in groups])
-    middle = math.fsum(1. if match[1] == match[2] else 1.5 for match in matches) / count
-    variance, freedom = points.error_of_one(variance, freedom, level - middle, share)
+    variance, freedom = points.error_of_one(variance, freedom, found - middle, weight)
     width = critical(freedom) * math.sqrt(variance)
     return found, [max(0., found - width), min(3., found + width)]
 
 
-def figures(groups):
-    """What the page shows of some matches: [[(seed, goals for, against, xG, opponent xG)]], grouped as for spread()."""
+def figures(groups, even):
+    """What the page shows of some matches: [[(seed, goals for, against, xG, opponent xG, ...)]], grouped as for spread().
+    ``even``: those of the groups that were played between even teams."""
     matches = [match for group in groups for match in group]
     count = len(matches)
     won, drawn = (sum(_points(match) == value for match in matches) for value in (3, 1))
@@ -792,7 +795,7 @@ def figures(groups):
     more = count + 3
     least = ((9 * (won + 1) + drawn + 1) / more - ((3 * (won + 1) + drawn + 1) / more) ** 2) / more
     between = bounds(own, _points, least)
-    expected, around = estimate(groups)
+    expected, around = estimate(even)
     return {'n': count, 'won': won, 'drawn': drawn, 'lost': count - won - drawn, 'points': own,
             'points_range': between and [max(0., between[0]), min(3., between[1])], 'xp': expected, 'xp_range': around, 'xg': xg, 'xga': xga,
             'net': xg - xga, 'net_range': bounds(xg - xga, lambda match: match[3] - match[4])}

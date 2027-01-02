@@ -29,13 +29,14 @@ from pathlib import Path
 import desktop_legality as legality
 import desktop_match_files as match_files
 import desktop_match_log as match_log
+import desktop_points as points
 import desktop_record_store as record_store
 
 VERSION = 4
 CACHE = 'combined-cache'  # what is worked out before it is taken in, and the files of earlier versions
 STORE = 'tactic-record.sqlite'
 TESTS = 'record'  # a folder with files of test matches, see _import()
-TESTS_FORMAT = 1
+TESTS_FORMAT = 2
 TEST = 'test:'  # begins the id of an experiment from such a file
 CHUNK = 2000  # matches read at once
 SHARE = 100  # tactics of one experiment from which on separate processes work them out
@@ -531,8 +532,17 @@ def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None
         if len(xg) != 2 or not all(map(math.isfinite, xg)):
             excluded['noxg'] += 1
             continue
-        matches.append([resolved[key], run['seed'], *score, *xg])
+        matches.append([resolved[key], run['seed'], *score, *xg, _calm(score, xg, teams)])
     return data
+
+
+def _calm(score, xg, teams):
+    """What the match says in the program's estimate of points, by its chances. None without shots."""
+    try:
+        shots = [float(team[name]) for name in ('shots', 'shots_on_target') for team in teams]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return points.calm_half(*score, *xg, *shots) if all(map(math.isfinite, shots)) else None
 
 
 # Reading ------------------------------------------------------------------------
@@ -628,36 +638,35 @@ def _solved(app, job, runs, key):
 
 
 def _earlier(app, job):
-    """What an earlier version of the app prepared of an experiment, if it still holds: its slow part is done."""
+    """The fingerprints an earlier version of the app prepared of an experiment, as from _solved(), or None."""
     try:
         data = json.loads((app.RUNS.parent / CACHE / f'{job["id"]}.json').read_text(encoding='utf8'))
         if data['key'][:4] != [VERSION, _digest(app.DEFAULT), job.get('completed'), job.get('finished')]:
             return None
         experiment = _experiment(app, job)
-        place = {}
+        place, solved = {}, _Texts()
         for number, seed, *result in data['matches']:
             key = seed, *result
             place[key] = number if place.get(key, number) == number else None
-        seen = set()
         for run in _finished(app, job):
             pool = run.get('tactic_pool_entry')
             stem = _stem(experiment, run['variant'], pool.get('index') if pool else None)
-            if stem in seen or run.get('verified') is False:
+            if stem in solved or run.get('verified') is False:
                 continue
-            seen.add(stem)
             try:
                 number = place.get((run['seed'], *run['result']['score'], *(float(team['xg']) for team in run['statistics']['teams'])))
             except (KeyError, TypeError, ValueError):
                 number = None
-            # The same result in two inputs: which one it was is not known.
-            if number is None or 'stem' in data['inputs'][number]:
-                continue
-            entry = data['inputs'][number]
-            entry.update(stem=stem, start=experiment.start(run['variant']))
-            for side, (tactic, _, whole) in enumerate(entry['sides']):
-                if whole and 'shape' not in data['tactics'][tactic]:
-                    data['tactics'][tactic]['shape'] = experiment.shape(run['variant'], stem, side)
-        return data
+            if number is None:
+                continue  # The same result in two inputs: which one it was is not known, and it is worked out again.
+            entry, sides = data['inputs'][number], []
+            for tactic, setting, _ in entry['sides']:
+                tactic, setting = data['tactics'][tactic], data['settings'][setting]
+                sides.append({'tactic': tactic['id'], 'name': tactic['name'], 'parts': tactic['parts'],
+                              'setting': setting['id'], 'setup': setting['setup'], 'about': setting['about']})
+            solved.put(stem, {'sides': sides, 'match': entry['match'], 'familiarity': setting['familiarity'][::-1],
+                              'importance': setting['importance']})
+        return solved
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 
@@ -685,27 +694,20 @@ def _take(app, store, job):
         # Finished matches are only added to. If that does not hold, all is read again.
         last = next(_finished(app, job, known[3] - 1), None)
         more = known[3] if last and _mark(last) == known[4] else 0
-    data = solved = None
+    solved = None
     if not more:
-        data = _earlier(app, job)
-        if data is None:
-            solved = _solved(app, job, _finished(app, job), key)
+        solved = _earlier(app, job) or _solved(app, job, _finished(app, job), key)
     count, runs = more, _finished(app, job, more)
     with store.change() as change:
         change.experiment(job['id'], folder=job['_dir'].name, more=bool(more))
-        if data is not None:
-            change.add(data)
-            for last in runs:
-                count += 1
-        else:
-            try:
-                experiment = _experiment(app, job)
-            except (OSError, ValueError, KeyError, TypeError):
-                experiment = None
-            while some := list(islice(runs, CHUNK)):
-                change.add(prepare(app, job, some, lambda done: _progress.update(match=count + done, matches=job.get('completed') or 0, unit='matches'),
-                                   solved, experiment))
-                count, last = count + len(some), some[-1]
+        try:
+            experiment = _experiment(app, job)
+        except (OSError, ValueError, KeyError, TypeError):
+            experiment = None
+        while some := list(islice(runs, CHUNK)):
+            change.add(prepare(app, job, some, lambda done: _progress.update(match=count + done, matches=job.get('completed') or 0, unit='matches'),
+                               solved, experiment))
+            count, last = count + len(some), some[-1]
         change.done(key, **about, taken=count, mark=last and _mark(last))
         if job['id'] not in app.JOBS:
             raise _Deleted
@@ -748,7 +750,7 @@ def write_tests(path, title, experiments):
             tactics.update(data['tactics'][entry['sides'][entry['tested']][0]]['id'] for entry in data['inputs'])
             db.execute('INSERT INTO experiments VALUES(?, ?, ?, ?)', (key, name, created, zlib.compress(
                 json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf8'), 9)))
-        db.executemany('INSERT INTO about VALUES(?, ?)', {'format': TESTS_FORMAT, 'fingerprint': VERSION, 'title': title, 'matches': count,
+        db.executemany('INSERT INTO about VALUES(?, ?)', {'format': TESTS_FORMAT, 'method': points.METHOD, 'fingerprint': VERSION, 'title': title, 'matches': count,
                                                           'tactics': len(tactics)}.items())
         db.commit()
     finally:
@@ -777,7 +779,7 @@ def _import(app, store, name):
             db = sqlite3.connect((app.RUNS.parent / TESTS / name).resolve().as_uri() + '?mode=ro', uri=True)
             try:
                 about = dict(db.execute('SELECT name, value FROM about'))
-                if (about.get('format'), about.get('fingerprint')) != (TESTS_FORMAT, VERSION):
+                if [about.get(name) for name in ('format', 'method', 'fingerprint')] != [TESTS_FORMAT, points.METHOD, VERSION]:
                     state = 'other version'
                 else:
                     done = 0
