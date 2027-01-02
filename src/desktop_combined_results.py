@@ -109,6 +109,17 @@ def _shape(app, payload, side):
     return found
 
 
+def _lean(app, payload, side):
+    """What the calm score misses of a team's tactic for its team instructions; 0 if the game makes its tactic."""
+    count, = struct.unpack_from('<I', payload, 8)
+    end = 12 + 20 * count
+    if payload[:8] == b'FM27CFG2' and not struct.unpack_from('<I', payload, end + 8 + 288 * side + 272)[0]:
+        return 0.
+    team = dict(app.DEFAULT['teams'][side]['instructions'])  # the input names only what differs
+    team.update((str(group), value) for kind, of, group, _, value in struct.iter_unpack('<5I', payload[12:end]) if kind == 2 and of == side)
+    return MEASURE.lean(team)
+
+
 def _generated(generation, side):
     """What the game itself makes a team's tactic from, if it does."""
     if not generation:
@@ -465,7 +476,7 @@ def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None
     except (OSError, ValueError, KeyError, TypeError):
         excluded['record'] += len(runs)
         return data
-    resolved, known = {}, {}
+    resolved, known, leans = {}, {}, {}
     data['groups'] = sorted({((job.get('schedule') or {}).get(run['variant']) or {}).get('group', run['variant']) for run in runs})
     matchup = (job.get('run_conditions') or {}).get('matchup') or {}
 
@@ -528,6 +539,9 @@ def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None
         key = run['variant'], pool.get('index') if pool else None
         if key not in resolved:
             resolved[key] = resolve(run['variant'], pool)
+            if not isinstance(resolved[key], str):
+                payload = _read(experiment.directory, experiment.input_file(run['variant'], inputs[resolved[key]]['stem']))
+                leans[key] = _lean(app, payload, 0) - _lean(app, payload, 1)
         if isinstance(resolved[key], str):
             excluded[resolved[key]] += 1
             continue
@@ -539,17 +553,17 @@ def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None
         if len(xg) != 2 or not all(map(math.isfinite, xg)):
             excluded['noxg'] += 1
             continue
-        matches.append([resolved[key], points.seed_played(run), *score, *xg, _calm(score, xg, teams)])
+        matches.append([resolved[key], points.seed_played(run), *score, *xg, _calm(score, xg, teams, leans[key])])
     return data
 
 
-def _calm(score, xg, teams):
+def _calm(score, xg, teams, lean=0.):
     """What the match says in the program's estimate of points, by its chances. None without shots."""
     try:
         shots = [float(team[name]) for name in ('shots', 'shots_on_target') for team in teams]
     except (KeyError, TypeError, ValueError):
         return None
-    return MEASURE.calm_half(*score, *xg, *shots) if all(map(math.isfinite, shots)) else None
+    return MEASURE.calm_half(*score, *xg, *shots) + lean / 2 if all(map(math.isfinite, shots)) else None
 
 
 # Uneven teams ---------------------------------------------------------------------

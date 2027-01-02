@@ -490,6 +490,24 @@ class Rebuilt(Case):
         self.assertEqual((dict(data['excluded']), data['tactics'][0]['id']), ({}, identity(sent)))
 
 
+class LongShots(Case):
+    def test_the_calm_score_gets_back_what_long_shots_cost_it(self):
+        group, more, fewer = '27', 1799907952, 2021157752
+        for home, away, lean in ((None, None, 0.), (more, None, .034), (None, more, -.034), (more, fewer, .068), (fewer, fewer, 0.)):
+            item = scenario()
+            for team, value in zip(item['teams'], (home, away)):
+                if value:
+                    team['instructions'][group] = value
+            runs = [match('B', seed, 1.0) for seed in (1, 2)]
+            for run in runs:
+                for shots, team in zip((14, 9), run['statistics']['teams']):
+                    team.update(shots=shots, shots_on_target=shots // 3)
+            found = combined.prepare(app, *(lambda job: (job, job['runs']))(self.experiment({'B': item}, runs)))['matches']
+            plain = [combined._calm(run['result']['score'], [float(team['xg']) for team in run['statistics']['teams']], run['statistics']['teams']) for run in runs]
+            for row, calm in zip(found, plain, strict=True):
+                self.assertAlmostEqual(row[-1] - calm, lean / 2, 9)
+
+
 class VariedTactics(Case):
     """Only the matches whose sent tactic is exactly the same count for it."""
 
