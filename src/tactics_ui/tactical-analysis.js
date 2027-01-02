@@ -1,7 +1,7 @@
 'use strict';
 const tacticalLabNames={role:'角色实验室',team:'球队指令实验室',player:'个人指令实验室',position:'位置与角色实验室'};
 
-const automaticPromise=(confidence=.95)=>`在得到确认的选项中，平均至少 ${Math.round(confidence*100)}% 确有作用。其中已计入比赛的运气和估计积分本身的误差，但不包括没有测试过的对手。`;
+const automaticPromise=(confidence=.95,risk=Math.round(100-confidence*100))=>`多次实验平均，误报至多占得到确认的选项的 ${risk}%（没有确认任何选项的实验按 0% 计）。如果所测试的选项都毫无作用，至多 ${risk}% 的实验会确认某一项。其中已计入比赛的运气和估计积分本身的误差，但不包括没有测试过的对手。`;
 function automaticEstimate(plan){
  const count=value=>value.toLocaleString('en-US');
  return `<span class="lab-estimate-line" title="最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）"><span>${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场</span>${labMinutes(plan.typical)}</span>`;
@@ -496,7 +496,7 @@ const automaticHelp={
  'retest.delta':'全新比赛中，只改这一项与原战术相比的净 xG 变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。',
  'retest.adjusted':'仍会把该选项判为真实信号的最小误报占比。越低，证据越强。'};
 const checkLuckHelp='若该选项毫无作用，到最近一次检查为止，偶然出现这么强证据的概率。';
-const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。'};
+const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关。初筛偏向被估计高估的选项，新的比赛也不能消除这种偏差：在模拟中，毫无作用的选项复测后，约 94% 的区间包含 0。结论见“结论”一列。'};
 const automaticColumns=settings=>{const change=labEstimated(settings)?'估计积分变化':'净 xG 变化';return [['verdict','结论'],['screen.delta',change],['screen.p','偶然概率（未校正）'],['retest.delta',change],['retest.adjusted','允许的误报占比']];};
 // Matches done against the total. An unfinished automatic experiment's total is the best
 // current guess, which moves as options stop.

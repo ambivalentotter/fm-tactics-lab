@@ -473,8 +473,9 @@ class Routes(HistoryCase):
             # An opponent's tactic that was changed stops it as before.
             team['phases'][0][3]['role'] = 'Poacher'
             reply = self.post('/api/save/run', dict(scenario=value, save_id='a' * 16, club_uid=5, opponents=[{'key': 'k'}], count=2, first_seed=3, workers=1), 202)
+            job = app.JOBS[reply['id']]  # without a match it does not stay in the list
             self.submitted[-1][0](*self.submitted[-1][1:])
-            self.assertIn('不符合游戏规则', app.JOBS[reply['id']]['error'])
+            self.assertIn('不符合游戏规则', job['error'])
 
     def test_other_routes(self):
         for path, data in (('/api/run-episodes', dict(workers=1, count=1)), ('/api/run-tactical-screen', {}), ('/api/run-tactical-screen', dict(

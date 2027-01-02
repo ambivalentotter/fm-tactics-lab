@@ -71,7 +71,7 @@ const pages={
   +`<details class="card ab-more" data-ab-details="history"><summary>B 的胜率与历史对照</summary>${overview}</details>`+conditions
   +'<details class="card save-mode-panel" data-fold-key="save-mode-panel"><summary>战术执行力实验</summary><div class="table-scroll"></div></details>'+batch+head+matches+note,
  'lab with a screen':lab(),'lab without a screen':lab(),'earlier version':lab(false),
- attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
+ attribute:card('关键属性总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
  'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
   +['战术 A','战术 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
  'save match':name('Save match')+overview+conditions+card('各对手的结果','table-scroll','section')+batch+head+matches+note

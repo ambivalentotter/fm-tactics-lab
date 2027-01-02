@@ -30,6 +30,11 @@ near([rows[1].d.xgd,...rows[1].d.range],[-.4,-.5837,-.2163]);
 near([total.d.xgd],[-.05]);
 assert.deepEqual([...rows.map(row=>row.name)],['Press','Block']);
 near([c.abRow(rows[0].part.filter(m=>m.venue==='A')).d.xgd],[.2]);
+// A match that had to be played with another seed is left out with its partner.
+{
+ const moved=c.abMatches({...job,runs:runs.map((r,i)=>i?r:{...r,played_seed:77})}).matches,d=c.abRow(moved).d;
+ assert.deepEqual([d.paired,d.n],[true,7]);near([d.xgd],[(-.4-.2)/7]);
+}
 // Different seeds: unpaired, Welch.
 const apart=c.abDifference(matches.filter(m=>m.key==='0').map(m=>({...m,seed:m.seed+(m.group==='B'?100:0)})));
 assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]<0&&apart.range[1]>.6);
@@ -164,6 +169,13 @@ assert.match(c.qualityReport(one),/场均实得积分/);
 // A mix adds a table by opponent, also for one tactic.
 const mixed={...job,mode:'single',runs:runs.filter(r=>r.variant[0]==='B')};
 assert.match(c.qualityReport(mixed),/各对手战术的结果.*对手战术[^]*Press[^]*Block/);
+// Estimated points stand first in the table by team quality, with their own range and colour, where the server has them.
+{
+ const estimated=c.abReport({...three,points_gap:[.12,.03,.21],points_gaps:{'':[.12,.03,.21],'quality=underdog':[-.2,-.3,-.1],'quality=even':[.05,-.04,.14],'quality=favourite':null}});
+ const cells=[...estimated.matchAll(/<td class="ab-first ab-estimate ab-delta ([a-z]*)">(.*?)<\/td>/g)].map(found=>found.slice(1).join('|').replace(/<[^>]*>/g,' ').trim());
+ assert.deepEqual(cells,['down|-0.20 -0.30 ～ -0.10','|+0.05 -0.04 ～ +0.14','|—','up|+0.12 +0.03 ～ +0.21']);
+ assert.match(estimated,/colspan="5"/);assert.doesNotMatch(report,/ab-estimate|colspan="5"[^>]*>B − A/);
+}
 assert.equal(c.qualityReport(plain),'');assert.doesNotMatch(c.abReport(plain),/labMatchup|劣势/);
 // Unfolding: team quality by opponent, on two venues, against a direct calculation on the same matches.
 {

@@ -37,7 +37,7 @@ details.save-mode-panel { margin: 0 0 20px; }
 .lab-position.lab-current small{color:#201a08}
 .best-verdict{font-size:16px;font-weight:650;padding:10px 12px;border-left:4px solid #8f8a99;background:#ffffff0d;border-radius:4px}
 .best-verdict.better{border-color:#58c98a}.best-verdict.worse{border-color:#e07a6c}
-.best-actions{display:flex;gap:10px;flex-wrap:wrap;margin-block:12px}
+.best-actions{display:flex;gap:10px;flex-wrap:wrap;margin-block:12px}.button.primary .queue-prefix,.button.primary .queue-prefix span{margin-left:0}
 .best-tactic-results details{margin-top:14px}
 .best-tactic-results table{min-width:0}
 

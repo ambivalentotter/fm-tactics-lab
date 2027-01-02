@@ -304,13 +304,14 @@ def split_runs(settings, runs):
     """Recorded matches as search {index: (options, context, value)} and
     proof {(options, context, number): what _judged() says}, for the user's side.
     In the search the value is the measure chosen for it. A match without the figures this needs
-    has the value None: it is played, but nothing can be learned from it.
+    has the value None: it is played, but nothing can be learned from it. So has a proof match that was not
+    played with the same seed as the one of the user's own tactic.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
     """
     inverse = pow(settings['seed_step'], -1, SEEDS)
-    plan, layout, search, proof = settings['plan'], _layout(settings), {}, {}
+    plan, layout, search, proof, played = settings['plan'], _layout(settings), {}, {}, {}
     contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
     measure, calm = points.stored(settings), {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
@@ -338,8 +339,12 @@ def split_runs(settings, runs):
             value = options, context, _calm_score(run, where, measure) if calm else _value(run, where['side'])
         else:
             value = _judged(run, where['side'], measure)
+            played[key] = points.seed_played(run)
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
+    for key, seed in played.items():
+        if played.get(((), *key[1:]), seed) != seed:
+            proof[key] = None
     return search, proof
 
 
@@ -453,8 +458,8 @@ def replay_search(settings, search, rule=None):
 def proof_look(settings, options, proof, look, again=False):
     """Result after this look, from exactly the matches planned for it, or None where too few of them can be used.
 
-    A match without goals or shots is left out together with the other tactic's match on the same seed, so both
-    sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
+    A match without goals or shots, or with another seed than the other tactic's, is left out together with that
+    one, so both sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
 
     ``again``: a look of the second proof, which uses none of the first one's matches.
     gain, low and high are the estimated points gap; own, new and those of the blocks are xG differences. A block's
@@ -486,7 +491,7 @@ def proof_look(settings, options, proof, look, again=False):
         key = row.get('opponent') if row.get('base') is None else row['base'], row.get('matchup')
         against.setdefault(key, set()).add(context)
     for members in against.values():
-        found = points.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
+        found = measure.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
         for context in members:
             blocks[context]['estimate'] = found
     verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'

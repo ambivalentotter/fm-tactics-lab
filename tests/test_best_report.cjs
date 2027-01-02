@@ -73,6 +73,8 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // Nothing better so far, and a proof that has no figures yet or already has them.
  assert.match(show('running',{stage:'search',round:3,rounds:6,best:{options:[]},history:[],proof:null}).text,/Best tactic so far against yours: —\nNo tactic looks better than yours so far\./);
+ assert.match(show('running',{stage:'search',round:2,rounds:6,best:{...best,gain:-.06,low:-.31,high:.19},history:[],proof:null}).text,
+  /against yours: -0\.06 xG difference per match \(95% range -0\.31 to \+0\.19\)\nSearch estimate, not yet proven\. Early in a search it can be below 0\./);
  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)}).text,/Search estimate, not yet proven/);
  assert.doesNotMatch(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Search estimate|\+0\.41/);
  view=show('running',{stage:'search',round:3,rounds:6,best,history:[{round:1,matches:2000,gain:.3,low:-.04,high:.6,options:[0]}],proof:null});
@@ -172,7 +174,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Not proven: keep your tactic[^]*Prove further: up to 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
  const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
- assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better has two chances to be called better by luck\./);
+ assert.match(about,/Each proof has its own 95% range\. If no change does anything, simulations call the tactic better by mistake in about 3% to 4% of cases with one proof and 4% to 5% with two; by a cautious estimate up to about 7% and 11%\./);
  assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);
@@ -280,7 +282,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // So are those of a proof, which are not in its matches but were played.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:{...proof(1,'better',.8,.1,1.5),early:'clear',matches:{own:118,new:118},unusable:4},result:{verdict:'better'}});
- assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
+ assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target, or without a partner on the same seed\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
  // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
  {
   const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};

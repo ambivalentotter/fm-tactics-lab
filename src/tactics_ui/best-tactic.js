@@ -34,7 +34,7 @@ function bestOpponents(blocks,contexts){
 }
 // What the matches of the search say about its best tactic so far. Shown until the proof has figures.
 function bestEstimate(best,settings,running){
- const note='<p class="tiny muted">这是搜索的估计，尚未证实。</p>';
+ const note=`<p class="tiny muted">${best?.gain<0?'这是搜索的估计，尚未证实。搜索初期，估计可能低于 0。':'这是搜索的估计，尚未证实。'}</p>`;
  if(!best)return running?'<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">第一轮搜索结束后才有估计。</p>':'';
  if(!best.options.length)return '<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">目前没有看起来更好的战术。</p>';
  if(best.gain==null)return '';
@@ -52,7 +52,7 @@ function bestReport(job){
  const first=table.proof,again=table.again,second=again?.gain!=null,proof=second?again:first,measured=proof?.gain!=null;
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
  const rest=['rest','again_rest'].includes(offer?.kind);
- const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术有两次机会因运气被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
+ const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。如果所有改动都毫无作用，按模拟，一次验证约有 3% 至 4% 的机会误判为更好，两次验证约有 4% 至 5%；保守估计最多约 7% 和 11%。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
  // Matches of this proof are still to come, also where the rest of an ended one is played: no final words yet.
  const live=abPlaying(job)&&(!done||/rest$/.test(settings.more?.at(-1))),proven=proof?.verdict==='better'&&!live;
  const checking=table.stage==='again'?again:proof;
@@ -109,7 +109,7 @@ function bestReport(job){
   :`${options} 项可搜索的改动 · 共 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(plan.proof)} 场`;
  // A search by points cannot learn from a match without goals or shots. It is part of the matches above, and named here.
  const left=table.unusable?`<p class="tiny muted">未计入搜索的比赛：${bestCount(table.unusable)} 场，没有进球、射门或射正数据。</p>`:'',
-  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据。</p>`:'';
+  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据，或双方种子不同。</p>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
  return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}

@@ -35,7 +35,7 @@ A complete plan that breaks the rules opens only after you have seen and accepte
 
 ## What to run
 
-The button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, players, attributes, set pieces, takers and opposition instructions. With **Tactic list** the ticks in the list are played. The ticks stay when you switch. The window also shows the total number of matches and, for a comparison, how wide the 95% range will be.
+The button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, set pieces, takers and opposition instructions; their own players and attributes play when **Team quality** is **Teams as on the board**. With **Tactic list** the ticks in the list are played. The ticks stay when you switch. The window also shows the total number of matches and, for a comparison, how wide the 95% range will be.
 
 ![Tactic list with one tactic to test and one opponent](screenshots/tactic-list.png)
 
@@ -53,7 +53,7 @@ Every tactic is played by the team on the board, with its set pieces, takers and
 
 Both are in **Options** at the bottom.
 
-- **Team quality:** instead of the edited squads, both teams get standard players, and the tested team is the underdog, even or the favourite. Tick one or several.
+- **Team quality:** both teams get standard players with full position familiarity, and the tested team is the underdog, even or the favourite. Tick one or several. **Evenly matched** (CA 138 v 138) is set at first, and your choice is remembered. With **Teams as on the board** the players you see on the board play, with their own attributes. The bar, the **What to run** window and the results then show the average attribute of both starting elevens, and say so if they differ.
 - **Venue:** unchanged means home matches only. **Home and away** plays every setup at both venues. Choose it if the result is meant for a whole season.
 
 ## Running matches
@@ -69,6 +69,8 @@ Set the matches in the bottom bar, then select **Run matches**. **Matches** coun
 | Fast mode off | Also collects and checks scorers, assists and cards |
 
 **Fast mode still runs complete detailed matches.** Only the collection of events differs.
+
+**Faults are repaired during the run.** An engine that crashes or stands still is started again, and a match that did not finish or failed its checks is played again with the same seed. After three failed tries a match with another seed takes its place, so every tactic keeps the same number of matches against each opponent. Where matches are compared in pairs with the same seed, that pair is left out of the comparison on both sides. The line under the progress counts these repairs. The run ends with an error only when that match fails three more times, or when engines end five times in a row without any match being finished; the message names the cause.
 
 ### Queue and several experiments at once
 
@@ -109,7 +111,7 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 
 Use A/B when more than the tactic changes. In the **What to run** window of the bottom bar choose **Home v Away** and click **Save this setup as A**. Then change anything about the home team: tactic, starting places, attributes, set pieces, takers or opposition instructions. With **Run A/B** ticked, A and the setup on the board, B, play on the same seeds against the same opponents: the away team on the board, or the ticked opponents of the list. The window and the results page list what B has different from A, and the results give the estimated points of B minus A with their 95% range. A is kept between sessions; you can view it, put it back on the board or remove it.
 
-With a team quality chosen, A and B use the same standard players, so different players do not count. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
+With a team quality chosen, as it is at first, A and B use the same standard players, so different players do not count. To compare players, lineups or attributes, choose **Teams as on the board**. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
 
 ### Tactic record
 

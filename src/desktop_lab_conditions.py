@@ -36,6 +36,14 @@ def matchup_details(names):
             for name in names]
 
 
+def strength(team, groups):
+    """Average attribute (1-100) of the starters: a goalkeeper by the goalkeeping ones, the others by the rest. CA is
+    no measure here: it stays as it was when attributes are edited, and sample players have none."""
+    values = [team['players'][index]['attributes'][attribute] for slot, index in enumerate(team['lineup'])
+              for attribute in groups['field' if slot else 'keeper']]
+    return round(sum(values) / len(values))
+
+
 def set_player(player, keeper, level=None):
     """Perfect familiarity; with a level, also uniform attributes and profile.
 

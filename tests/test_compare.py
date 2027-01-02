@@ -288,6 +288,22 @@ class Plan(unittest.TestCase):
         self.assertEqual((table['stage'], estimates(table)), ('done', [None] * 5))
         self.assertRaises(ValueError, compare.add, made, table, [0], 12)
 
+    def test_a_plan_of_version_17_keeps_what_was_dropped_and_ends_by_its_own_rules(self):
+        made = settings(6, 2, False, 40, True)
+        made['plan'] = dict(each=40, rounds=3, total=960)    # as version 17 saved it
+        strength = lambda tactic, context: -.3 * tactic
+        # What version 17 decides from the same matches, after each of its rounds.
+        ends = {240: (2, [None, None, None, None, 1, 1]), 400: (3, [None, None, None, 2, 1, 1]), 952: (3, [None, None, None, 2, 1, 1])}
+        for pause, (number, dropped) in ends.items():
+            runs, table = play(made, strength, stop=pause)
+            self.assertEqual((len(runs), table['round'], table['dropped']), (pause, number, dropped))
+        # Paused in the middle of a round, it goes on with the same matches and ends within its plan.
+        for pause in (100, 300, 700):
+            runs, table = play(made, strength, play(made, strength, stop=pause)[0])
+            self.assertEqual((table['stage'], len(runs), table['dropped']), ('done', *(952, ends[952][1])))
+            self.assertEqual((table['leader'], table['behind'], estimates(table)), (0, [2, 3, 4, 5], [None] * 6))
+            self.assertEqual(table['critical'], [None, 2.7979, 2.7978, 2.8342, 2.9337, 2.925])
+
     def test_estimated_points_judge_from_100_matches_on(self):
         for shared in (False, True):
             made = settings(4, 4, shared, 13)
@@ -449,6 +465,18 @@ class Experiment(HistoryCase):
     def work(self):
         function, *args = self.submitted.pop(0)
         function(*args)
+
+    def test_a_comparison_with_the_teams_of_the_board_says_how_strong_they_are(self):
+        made, board = entries(5), request([], [])['scenario']
+        for side, level in enumerate((75, 54)):
+            for player in board['teams'][side]['players']:
+                player['attributes'] = [20] * 15 + [level] * 54
+        board['away_tactic_pool'] = {'profile': fm27_tactic_pool.PROFILE, 'enabled': True, 'entries': made[3:]}
+        for more, expected in (({'players': 'edited', 'matchups': []}, {'own': [75], 'other': 54, 'standard': False}), ({}, None)):
+            job = self.begin(tactics=made[:3], opponents=made[3:], scenario=board, **more)
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
+            self.work()
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
 
     def test_the_form_learns_the_size(self):
         made = entries(4)

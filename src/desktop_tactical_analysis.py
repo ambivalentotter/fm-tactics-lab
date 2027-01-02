@@ -623,7 +623,7 @@ def report(runs, settings):
                 for context in case['entries']:
                     base = indexed.get((context['baseline'], seed))
                     changed = indexed.get((context['variant'], seed))
-                    if base is not None and changed is not None:
+                    if base is not None and changed is not None and points.seed_played(base) == points.seed_played(changed):
                         side = context['side']
                         block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
                                       for run in (base, changed)])
@@ -645,7 +645,7 @@ def report(runs, settings):
                               points_delta=mean(b[1] - a[1] for a, b in pairs),
                               xg_difference=mean(b[2] for a, b in pairs),
                               xg_delta=mean(b[2] - a[2] for a, b in pairs),
-                              win_error=(1.96 * stdev(seed_changes) / len(seed_changes)**.5
+                              win_error=(points.critical(.025, len(seed_changes) - 1) * stdev(seed_changes) / len(seed_changes)**.5
                                          if len(seed_changes) > 1 and any(seed_changes) else None),
                               figures=paired_figures(figures))
                 # One row per seed: matches with the same seed are not separate evidence.

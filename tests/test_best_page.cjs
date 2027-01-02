@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {test}=require('node:test'),{Element}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 if(!fs.existsSync(path.join(ui,'catalog.json'))){console.log('Skipped: needs the private inputs, see docs/DEVELOPMENT.md');process.exit(0);}
-const catalog=JSON.parse(read('catalog.json'));catalog.lab_matchups=[{id:'even',tested_ca:101,opponent_ca:102},{id:'underdog',tested_ca:101,opponent_ca:103}];
+const catalog=JSON.parse(read('catalog.json'));catalog.lab_matchups=[{id:'even',tested_ca:101,opponent_ca:102},{id:'underdog',tested_ca:101,opponent_ca:103}];catalog.strength={field:[1],keeper:[0]};
 const attack=['GK','DL','DCL','DCR','DR','MCL','MCR','AML','AMC','AMR','ST'];
 const defend=['GK','DL','DCL','DCR','DR','MCL','MCR','ML','AMC','MR','ST'];
 // The same positions on other shirts, without a winger on the right.
@@ -13,7 +13,7 @@ const row=(name,...phases)=>({id:name,name,tactic:tactic(...phases)});
 const plain=value=>JSON.parse(JSON.stringify(value)),settle=async()=>{for(let i=0;i<40;i++)await new Promise(resolve=>setImmediate(resolve));};
 async function open({tests=[],opponents=[],save=false,small=[],refuse}={}){
  const sent=[],place=new Element('div'),board=tactic(attack,defend),opened=[];
- const team=name=>({name,tactic_name:name,players:attack.map((_,i)=>({name:name+i})),lineup:attack.map((_,i)=>i),...structuredClone(board)});
+ const team=name=>({name,tactic_name:name,players:attack.map((_,i)=>({name:name+i,attributes:name==='Home'?[75,75]:[50,50]})),lineup:attack.map((_,i)=>i),...structuredClone(board)});
  const c=vm.createContext({catalog,tacticalLabNames:{},compareCount:value=>Number(value).toLocaleString('en-US'),structuredClone,clone:value=>structuredClone(value),esc:String,CSS:{escape:x=>x},Event,setTimeout:run=>setImmediate(run),clearTimeout(){},
   document:{createElement:tag=>new Element(tag),activeElement:null},localStorage:{getItem:()=>null,setItem(){}},bind(){},showRunbar(){},history:[],tacticalReport(){},
   saveMode:save?'save':'free',saveInfo:{id:'s'},saveClub:7,saveOpponents:[{key:'k1',name:'Town',available:true},{key:'k2',name:'City',available:true}],saveChosen:new Set(['k2']),
@@ -27,7 +27,7 @@ async function open({tests=[],opponents=[],save=false,small=[],refuse}={}){
    if(refuse)throw Error(refuse);return {id:'new'};}});
  c.labPane=name=>{const pane=new Element('section');pane.className=name;pane.open=false;pane.showModal=()=>{pane.open=true;place.append(pane);};pane.close=()=>{pane.open=false;};return pane;};
  const experiment=read('tactic-experiment.js'),pool=read('tactic-pool.js');
- vm.runInContext('var activeJob,polledJob,selectedJob,view="lab";'+pool.slice(pool.indexOf('function editedPlayersNote'),pool.indexOf('// The opponents are those ticked'))+read('best-tactic.js')+read('best-series.js')
+ vm.runInContext('var activeJob,polledJob,selectedJob,view="lab";'+pool.slice(pool.indexOf('function teamStrength'),pool.indexOf('// The opponents are those ticked'))+read('best-tactic.js')+read('best-series.js')
   +experiment.slice(experiment.indexOf('const tacticEntry'),experiment.indexOf('// The size of the next run'))+read('best-page.js')+';openBestTactic();this.choices=seriesChoices;this.shared=seriesShared;',c);
  await settle();
  const pane=place.children[0],find=selector=>pane.querySelector(selector),all=selector=>pane.querySelectorAll(selector);
@@ -96,11 +96,10 @@ test('the quality and its CA are in the open, and without one the players of the
  assert.deepEqual(lines(),catalog.lab_matchups.map(row=>[row.id==='even',row.id,`CA ${row.tested_ca} 对 ${row.opponent_ca}`]));
  assert.equal(p.find('details'),null);assert.equal(note(),'双方都使用标准球员。');assert.doesNotMatch(p.pane.text,/定位球/);
  p.find('[data-best-quality=even]').tick(false);await settle();
- assert.match(note(),/战术板上的球员.*CA 未知。$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
- const rated=await open();rated.c.state.teams.forEach((team,side)=>team.players.forEach((player,i)=>{player.native_profile={current_ability:130+10*side+i%2};}));
- rated.find('[data-best-quality=even]').tick(false);await settle();assert.match(rated.text('players'),/首发平均 CA 130 对 140。$/);
- rated.all('[data-best-side]')[1].click();await settle();assert.match(rated.text('players'),/首发平均 CA 140 对 130。$/);
- delete rated.c.state.teams[0].players[3].native_profile;rated.pane.refresh();await settle();assert.match(rated.text('players'),/CA 未知。$/);
+ assert.match(note(),/两队实力不同：首发平均属性 75 对 50$/);const sent=(await p.start())[1];assert.deepEqual([sent.players,sent.matchups],['edited',[]]);
+ const board=await open();board.find('[data-best-quality=even]').tick(false);await settle();board.all('[data-best-side]')[1].click();await settle();assert.match(board.text('players'),/50 对 75$/);
+ board.c.state.teams[1].players.forEach(player=>player.attributes=[75,75]);board.c.state.teams[0].players.forEach(player=>player.attributes=[75,75]);board.pane.refresh();await settle();
+ assert.match(board.text('players'),/首发平均属性 75 对 75$/);assert.doesNotMatch(board.text('players'),/不同/);
 });
 test('a tactic ticked again takes over what was chosen without it',async()=>{
  const rows=[A(),B()],p=await open({tests:rows}),[,beta]=rows;

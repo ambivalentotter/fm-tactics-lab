@@ -126,6 +126,17 @@ class Manual(unittest.TestCase):
         best = sorted(range(3), key=lambda i: -rows[i]['exploration']['estimated_delta'])[:2]
         self.assertEqual(tactical.shortlist(rows), set(best))
 
+    def test_a_match_with_another_seed_takes_its_whole_seed_out(self):
+        rng = random.Random(3)
+        runs = [match(rng, label, seed) for label in ('B', 'V0') for seed in range(8)]
+        value = dict(measure='points', exploration_seeds=list(range(8)), validation_seeds=[],
+                     cases=[dict(phase=0, slot=1, group='g', entries=[{'baseline': 'B', 'variant': 'V0', 'side': 0}])])
+        without = tactical.report([run for run in runs if run['seed'] != 3], value)
+        runs[3]['played_seed'] = 77
+        self.assertEqual(tactical.report(runs, value), without)
+        runs[11]['played_seed'] = 77   # the same replacement on both sides is a pair again
+        self.assertEqual(tactical.report(runs, value)[0]['exploration']['seeds'], 8)
+
     def test_an_older_experiment_chooses_as_before(self):
         rows = self.rows({})
         self.assertNotIn('estimated_delta', rows[1]['exploration'])
@@ -148,6 +159,16 @@ class Attributes(unittest.TestCase):
         self.assertNotAlmostEqual(row['metrics']['xg_difference']['delta'], wanted)
         old, = attributes.research_report(runs, {k: v for k, v in value.items() if k not in ('measure', 'figures')})
         self.assertAlmostEqual(old['xg_difference_per_three'], row['metrics']['xg_difference']['delta'])
+
+    def test_a_match_with_another_seed_is_left_out_with_its_partner(self):
+        case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x')
+        value = dict(side=0, cases=[case], tested_slots=[0], exploration_seeds=[1, 2], validation_seeds=[3, 4, 5],
+                     measure='points', figures=points.saved(), selection_policy='dual_v1')
+        rng = random.Random(7)
+        runs = [match(rng, label, seed) for label in 'BV' for seed in range(1, 6)]
+        without = attributes.research_report([run for run in runs if run['seed'] != 4], value)
+        next(run for run in runs if run['variant'] == 'V' and run['seed'] == 4)['played_seed'] = 77
+        self.assertEqual(attributes.research_report(runs, value), without)
 
     def test_many_matches_do_not_remove_the_error_of_the_estimate(self):
         case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x')
@@ -209,6 +230,44 @@ class AnotherMeasure(unittest.TestCase):
             return sum(max(-2, min(2, a - b)) for a, b in (run['result']['score'] for run in runs if run['variant'] == label)) / 8
         row, = tactical.report(runs, value)
         self.assertAlmostEqual(row['exploration']['estimated_delta'], clipped('V') - clipped('B'))
+
+
+class AttributeLabels(unittest.TestCase):
+    def test_stable_is_a_test_for_every_attribute_explored_and_few_pairs_need_more(self):
+        def report(pairs, attributes_explored):
+            def run(label, seed, xg):
+                return dict(variant=label, seed=seed, result={'score': [1, 1]}, statistics={'teams': [
+                    dict(xg=own, shots=12, shots_on_target=4) for own in (xg, 1)]})
+            seeds, others = list(range(4 + pairs)), range(attributes_explored)
+            details = dict(side=0, tested_slots=[0], exploration_seeds=seeds[:4], validation_seeds=seeds[4:], measure='points',
+                           figures=points.saved(), selection_policy='dual_v1', stable_min_pairs=2, candidate_threshold=.01,
+                           strong_threshold=.03, cases=[dict(slot=0, attribute=at, before=60, after=75, baseline='B', variant=f'V{at}',
+                                                             opponent_name='x') for at in others])
+            runs = [run('B', seed, 1) for seed in seeds] + [
+                run(f'V{at}', seed, 1 + (not at) * (.8 + .2 * (-1) ** seed)) for at in others for seed in seeds]
+            return attributes.research_report(runs, details)[0]
+        few, many = report(4, 24), report(60, 24)
+        for row in (few, many):
+            self.assertGreater(row['xg_difference_per_three'], 4 * row['standard_error'])
+        self.assertEqual((few['recommendation_tier'], many['recommendation_tier']), ('recommended', 'stable'))
+        self.assertEqual(report(4, 1)['recommendation_tier'], 'stable')
+
+
+class FewSeeds(unittest.TestCase):
+    def test_seeds_alike_by_luck_are_trusted_no_more(self):
+        measure = points.now()
+        for seeds, most in ((2, 1.5), (4, 3.5)):
+            for spread in (.001, .1, 2.):
+                effect = measure.of_changes([(0., 0., .3 + spread * (-1) ** seed) for seed in range(seeds)], seeds)
+                self.assertLess(max(effect.freedom, effect.range_freedom), most)
+
+    def test_useless_changes_are_seldom_called_certain(self):
+        measure, rng = points.now(), random.Random(11)
+        sure = 0
+        for _ in range(2000):
+            changes = [tuple(rng.gauss(0, math.sqrt(2 * measure.luck[at][at])) for at in range(3)) for _ in range(3)]
+            sure += measure.of_changes(changes, 3).p < .005
+        self.assertLess(sure, 20)       # 10 expected
 
 
 class Stored(unittest.TestCase):

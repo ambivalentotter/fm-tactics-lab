@@ -60,7 +60,7 @@ function abMatches(job){
   const game=job.schedule?.[run.variant],group=game?.group??run.variant;
   if(group!=='A'&&group!=='B')continue;
   const side=game?.tested_side??0,entry=run.tactic_pool_entry,stats=run.statistics?.teams;
-  matches.push({run,group,seed:run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
+  matches.push({run,group,seed:run.played_seed??run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
    key:String(entry?.index??game?.opponent_key??'current'),
    opponent:entry?.name??game?.opponent??job.tactic_snapshots?.[group]?.opponent?.name??'',share:entry?.probability,
    gf:run.result.score[side],ga:run.result.score[1-side],xg:stats?.[side]?.xg,xga:stats?.[1-side]?.xg,own:stats?.[side],other:stats?.[1-side]});
@@ -227,10 +227,12 @@ function abSorted(rows){
 const abBoundsPlain=range=>range?`${abNumber(range[0])} ～ ${abNumber(range[1])}`:'—';
 const abColumns=[['n','场数'],['points','实得积分'],['xgd','净 xG'],['xg','xG'],['xga','对手 xG']];
 // unfold gives the lines under an open row, as [label, row]. They are only worked out for open rows.
-function abBreakdown(matches,rows,title,name,sortable,unfold){
+// estimate gives the estimated points of a row, [gap, low, high], where the server worked them out.
+function abBreakdown(matches,rows,title,name,sortable,unfold,estimate){
  const help='每场 B 减 A。';
  const header=(key,label,first='')=>sortable?sortHeader(key,label,first,abSort,'ab-sort'):`<th ${first}>${label}</th>`;
- const cells=row=>`<td class="ab-first">${abSigned(row.d.points)}</td><td>${abBounds(row.d.pointsRange)}</td><td class="ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
+ const estimated=row=>{const gap=estimate(row),[value,...bounds]=gap||[];return `<td class="ab-first ab-estimate ab-delta ${gap?abTone(bounds):''}">${gap?`${abSigned(value)}<small>${abBounds(bounds)}</small>`:'—'}</td>`;},first=estimate?'':'class="ab-first"';
+ const cells=row=>`${estimate?estimated(row):''}<td ${first}>${abSigned(row.d.points)}</td><td>${abBounds(row.d.pointsRange)}</td><td class="ab-delta ${abTone(row.d.range)}">${abSigned(row.d.xgd)}</td><td>${abBounds(row.d.range)}</td>`
   +['a','b'].map(group=>abColumns.map(([key],index)=>`<td${index?'':' class="ab-first"'}>${key==='n'?row[group].n.toLocaleString('en-US'):key==='xgd'?abSigned(row[group][key]):abNumber(row[group][key])}</td>`).join('')).join('');
  const line=(row,label,lines)=>{
   const open=Boolean(lines)&&abOpen.has(row.key);
@@ -238,8 +240,8 @@ function abBreakdown(matches,rows,title,name,sortable,unfold){
    +(open?lines(row).map(([label,part])=>`<tr class="ab-sub"><th scope="row">${label}</th>${cells(part)}</tr>`).join(''):'');
  };
  const total={key:'total',part:matches,...abRow(matches)};
- return `<div class="table-scroll"><table class="ab-table"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="4" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">A</th><th colspan="${abColumns.length}" class="ab-first">B</th></tr>
-  <tr>${header('d.points','实得积分',`class="ab-first" title="${help}"`)}<th title="${help}">95% 区间</th>${header('d.xgd','净 xG',`title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
+ return `<div class="table-scroll"><table class="ab-table${estimate?' ab-estimated':''}"><thead><tr><th rowspan="2" ${sortable&&abSort?.key==='name'?`aria-sort="${abSort.direction>0?'ascending':'descending'}"`:''}>${header('name',title).replace(/^<th[^>]*>|<\/th>$/g,'')}</th><th colspan="${estimate?5:4}" class="ab-first" title="${help}">B − A</th><th colspan="${abColumns.length}" class="ab-first">A</th><th colspan="${abColumns.length}" class="ab-first">B</th></tr>
+  <tr>${estimate?`<th class="ab-first" title="${help}">估计积分</th>`:''}${header('d.points','实得积分',`${first} title="${help}"`)}<th title="${help}">95% 区间</th>${header('d.xgd','净 xG',`title="${help}"`)}<th title="${help}">95% 区间</th>${['a','b'].map(group=>abColumns.map(([key,label],index)=>header(`${group}.${key}`,label,index?'':'class="ab-first"')).join('')).join('')}</tr></thead>
   <tbody>${(sortable?abSorted(rows):rows).map(row=>line(row,name(row),row.part.length?unfold:null)).join('')}</tbody>${rows.length>1?`<tfoot>${line(total,'合计')}</tfoot>`:''}</table></div>`;
 }
 const abOpponentName=row=>`<span translate="no">${esc(row.name||FM27I18n.translate('当前对手'))}</span>${row.share==null?'':` <small>${pct(row.share)}</small>`}`;
@@ -268,10 +270,11 @@ function abReport(job){
  const filter=splitFilter((job.run_conditions?.matchups||[]).map(({id})=>id),abFilter(job));
  // A team quality unfolds to its result against each opponent, sorted like the opponent table.
  const against=opponents?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
- const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
+ const gaps=job.points_gaps||{},chosen=splitQuery(abFilter(job)),estimate=row=>row.key==='total'?gaps[chosen]:row.quality&&gaps['quality='+row.quality.id];
+ const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against,qualities.some(estimate)?estimate:null):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
  const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
- const [tone,verdict]=abVerdict(job,abDifference(all),all),chosen=splitQuery(abFilter(job)),part=chosen&&job.points_gaps?.[chosen];
+ const [tone,verdict]=abVerdict(job,abDifference(all),all),part=chosen&&gaps[chosen];
  // What the verdict rests on, and why these matches have no estimate of their own.
  const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<catalog.points.least?` <span>按此筛选每套不足 ${catalog.points.least} 场：没有估计积分。</span>`:'');
  return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${tone}" role="status"${abPlaying(job)?' title="还会变化：全部比赛完成后才有最终结论。"':''}>${verdict}</strong></div>

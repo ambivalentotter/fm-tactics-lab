@@ -46,6 +46,12 @@ async function environment(system,browser){
  assert.equal(translate('客队已加载比赛战术：Counter 4231。未使用比赛引擎读取此文件。'),'Away match tactic loaded: Counter 4231. The file was read without the match engine.');
  assert.equal(en.context.window.FM27I18n.label('Lions · 客场复测 · 10场'),'Lions · Away retest · 10 matches');assert.equal(en.context.window.FM27I18n.label('客场复测'),'客场复测');
  assert.equal(en.context.window.FM27I18n.label('未入比赛名单'),'Not in the matchday squad');
+ assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 2 次'),'2 engines restarted');
+ assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 1 次'),'1 engine restarted');
+ assert.equal(en.context.window.FM27I18n.translate('重赛 1 场'),'1 match replayed');
+ const cause='引擎意外结束，代码 0xC0000005 (game_plugin.dll)';
+ assert.equal(en.context.window.FM27I18n.translate(`比赛引擎连续 5 次意外结束，其间没有完成任何比赛。原因：${cause}。已完成的比赛已保留，可继续此实验`),
+  'The match engine ended unexpectedly 5 times in a row without finishing a match. Cause: the engine ended unexpectedly, code 0xC0000005 (game_plugin.dll). Finished matches are kept; the experiment can be resumed.');
  // Where an opponent's tactic comes from is a sentence of the app, also when the save's data hold it as a field.
  {
   const origin='教练偏好预设 · Coach · 边路进攻 · 主偏好 4-2-2-2 / 次偏好 4-2-2-2 · 按同风格最接近阵型匹配；非当天实战还原。',line=text(origin);
@@ -72,6 +78,7 @@ async function environment(system,browser){
   ['1 / 1 场','1 of 1 match'],['已完成 0 / 1 场','0 of 1 match complete'],['已读取 1 套战术','1 tactic read'],['1 个实验','1 experiment'],['1 × 1 种实力 = 1 场','1 × 1 quality = 1 match'],
   ['场数太少：1 个对手没有比赛','Too few matches: 1 opponent gets none'],['1 个文件正在使用，未清理','1 file is in use and was not removed'],['平均每赛季 0.1 分','0.1 points per season on average'],
   ['请选择1–1个不重复的真实对手方案','Choose 1–1 different real opponent plans'],['已选 1 队','Selected 1 team'],['已选 11 队','Selected 11 teams'],
+  ['同联赛（11/11可用）','Same league (11/11 Available)'],['Adelaide（23人） · 人类经理执教','Adelaide (23 players) · Human-managed'],
   ['1项原生比赛或数据校验失败；现场与原种子保留','1 match failed simulation or data checks. Its files and seed were kept']])assert.equal(translate(text),english);
  // No message says "1 matches" or "1 match are". Records of one match that differ are never one.
  for(const key of Object.keys(en.context.window.FM27EnglishMessages).filter(key=>key.includes('{}')&&!key.startsWith('{} 份记录属于'))){
@@ -190,6 +197,10 @@ async function environment(system,browser){
  const html=report.attributeScreenReport({id:'x',name:'Test',status:'complete',completed:8,total:8,attribute_report:[row],
   attribute_screen:{schema:2,side:0,home_away:true,players:'automatic',matchups:[],tested_slots:[0],cases:[row],opponent_names:['Opponent'],seed_count:4,
    exploration_seeds:[1,2,3,4],validation_seeds:[5,6,7,8],candidate_threshold:.02,strong_threshold:.05,candidate_limit:5,recommendation_limit:3}});
+ // The labels of the attribute lab, in estimated points and in xG difference.
+ for(const text of ['稳定推荐：两个阶段均达到 +0.030 估计积分，至少 8 对，多数种子和对手为正，且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。',
+  '稳定推荐：两个阶段均达到 +0.050 净 xG，至少 8 对，多数种子和对手为正，且收益远大于误差。','复测为正：验证收益为正。两次达线：两个阶段的总收益均达到 +0.010 估计积分，或每点收益均达到 +0.0033。',
+  '“两次达线”和“复测为正”只把收益与所设收益线比较，不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。'])assert.doesNotMatch(translate(text),/[\u3400-\u9fff]/);
  const shown=html.split(/<[^>]*>/).filter(piece=>/[\u3400-\u9fff]/.test(piece)).map(piece=>translate(piece));
  assert.ok(shown.length>10);
  assert.deepEqual(shown.filter(piece=>/[\u3400-\u9fff]/.test(piece)),[]);
