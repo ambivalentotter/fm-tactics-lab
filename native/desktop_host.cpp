@@ -902,12 +902,12 @@ static int native_match(void* interface_object){
     const bool season_audit=player_state_audit && !desktop_event_details_disabled;
     const bool condition_endpoints=season_state_supported && !desktop_event_details_disabled;
     int condition_bucket=-1;
-    DesktopMinutesObserver minutes; // every match with event details
-    if(!desktop_event_details_disabled)minutes.begin(match);
+    DesktopMinutesObserver minutes;
+    if(season_audit)minutes.begin(match);
     for(unsigned iteration=0;iteration<100000;iteration++){
         int tick=*(int*)(match+native_layout::match(0x154ec));unsigned flags=*(unsigned*)(match+native_layout::match(0x15500));
         int clock=*(int*)(match+native_layout::match(0x15464));
-        if(!desktop_event_details_disabled)minutes.observe(match,clock);
+        if(season_audit)minutes.observe(match,clock);
         // Full matches need only kickoff and final condition. Season runs also
         // observe the intervening 15-minute samples for recovery analysis.
         if(condition_endpoints && clock>=0 &&
