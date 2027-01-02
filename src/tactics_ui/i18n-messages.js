@@ -2098,8 +2098,6 @@ window.FM27EnglishMessages = {
  "最近一次": "Last played",
  "另有 1 套战术场数较少：显示": "1 more tactic with fewer matches: show",
  "另有 {} 套战术场数较少：显示": "{} more tactics with fewer matches: show",
- "再显示 {} 个版本": "{} more versions",
- "再显示 1 个版本": "1 more version",
  "只作为对手出现过": "Only ever an opponent",
  "没有至少 {} 场的战术": "No tactic here has at least {} matches",
  "显示更多战术": "Show more tactics",
@@ -2116,5 +2114,11 @@ window.FM27EnglishMessages = {
  "估计积分 {} · 净 xG {}": "{} estimated points · xG difference {}",
  "实得积分 A {}，B {}": "Points won: A {}, B {}",
  "永久删除「{}」及其本地结果和日志？": "Permanently delete \"{}\" with its local results and logs?",
- "没有明确差别": "No clear difference"
+ "没有明确差别": "No clear difference",
+ "1 个版本": "1 version",
+ "1 个版本，原版：": "1 version of",
+ "{} 个版本": "{} versions",
+ "{} 个版本，原版：": "{} versions of",
+ "展开所有版本": "Unfold all versions",
+ "折叠所有版本": "Fold all versions"
 };

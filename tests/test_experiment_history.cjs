@@ -36,8 +36,8 @@ function page(language='zh-CN',translate=text=>text){
   showResultsTab(tab){c.tab=tab;},$:name=>elements[name]??null,$$:()=>[]});
  vm.runInContext(part(app,'function isComparison','\n')+part(labs,'function jobProgress','function automaticReport')+part(results,'const historyBaselines','function winRateComment')
   +part(results,'function historyBaseline','function resultDelta')+part(results,'const abNumber','const abWhole')+part(results,'const abTone','\n')
-  +part(saves,'function experimentsGone','const saveBindPrevious')+read('experiment-history.js')
-  +';Object.assign(globalThis,{list:historyList,baselines:historyBaselines,result:historyResult,draw:historyDraw,found:historyFound,tick:historyTick,act:historyAct,open:historyOpen,leave:historyLeave,back:historyReturn,view_:historyView,days:historyDays})',c);
+  +part(saves,'function experimentsGone','const saveBindPrevious')+part(read('combined-results.js'),'const combinedArrow','\n')+read('experiment-history.js')
+  +';Object.assign(globalThis,{list:historyList,baselines:historyBaselines,result:historyResult,draw:historyDraw,found:historyFound,tick:historyTick,act:historyAct,open:historyOpen,leave:historyLeave,back:historyReturn,view_:historyView,unfold:historyUnfold,days:historyDays})',c);
  for(const name of ['#history-list','#history-bar','#history-menus'])elements[name]=new Element();
  return c;
 }
@@ -80,7 +80,7 @@ assert.equal(elements['#history-list'].children.length,3);
 assert.match(html,/Run a[^]*单套战术[^]*估计积分 1\.42[^]*>200<[^]*Run b<\/b> <small>Press<\/small>[^]*两套战术[^]*已取消[^]*>80 \/ 200<[^]*寻找最佳战术：2 套战术<\/b> <small>T0, T1[^]*第一：Two & &quot;Co&quot;[^]*>900<[^]*Run c/);
 assert.doesNotMatch(html,/Run s1/);assert.match(html,/今天|昨天|2027|1月|2025|2026/);
 const order=()=>[...elements['#history-list'].text.matchAll(/data-history-open="(\w+)"/g)].map(found=>found[1]).join();
-c.list.open.add('series s');c.draw();assert.equal(order(),'a,b,s1,s2,s3,c');
+c.unfold('series s',true);assert.equal(order(),'a,b,s1,s2,s3,c');assert.ok(page().list.open.has('series s'),'open after a restart');
 // Before the final round a series says how many tactics it improved.
 c.history.find(item=>item.id==='s3').status='paused';c.draw();assert.match(elements['#history-list'].text,/1 \/ 2 套已改进/);c.history.find(item=>item.id==='s3').status='complete';
 c.list.open.clear();
@@ -92,6 +92,8 @@ for(const [filter,want] of [[{search:'found city'},'a'],[{search:'press'},'b'],[
 }
 Object.assign(c.list,{search:'t1',kind:'',state:''});c.draw();assert.equal(order(),'s2');
 assert.match(elements['#history-bar'].html,/找到 1 \/ 6 个实验[^]*清除筛选/);
+// Folded while searching, a series is open again with the next search and as it was without one.
+c.unfold('series s',false);assert.equal(order(),'');assert.ok(!c.list.open.size);c.list.folded.clear();
 c.list.search='nothing';c.draw();assert.match(elements['#history-list'].html,/没有符合的实验/);
 c.list.search='';c.draw();assert.match(elements['#history-bar'].html,/^<span>6 个实验<\/span>$/);
 assert.match(c.view_(),/单套战术 \(2\)[^]*寻找最佳战术 \(2\)[^]*未完成 \(1\)/);assert.doesNotMatch(c.view_(),/赛季模拟|已隐藏/);

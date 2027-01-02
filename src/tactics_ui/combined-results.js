@@ -3,11 +3,11 @@
 // Results page, tab "Tactic record": the record of one tactic. Choose a tactic; one row for each tactic it
 // played against, with the circumstances under a row. The server finds the matches and works out every
 // figure and range (desktop_combined_results.py).
-const combined={shown:false,choosing:false,tactics:null,left:{},search:'',order:'matches',above:200,variants:false,tests:true,families:new Set(),
- active:'',tactic:'',jobsShown:false,without:new Set(),changed:false,minimum:0,where:{},open:new Set(),record:null,
+const combined={shown:false,choosing:false,tactics:null,left:{},search:'',order:'matches',above:200,variants:false,tests:true,folds:{},searchFolds:{},
+ active:'',walked:false,tactic:'',jobsShown:false,without:new Set(),changed:false,minimum:0,where:{},open:new Set(),record:null,
  sort:{key:'n',direction:-1},limit:200,listed:200,ready:0,progress:null,error:'',turn:0};
-// The tab stays when the page is loaded again; the tactic, its experiments and the filters also in the next session.
-const combinedKept=['tactic','order','above','variants','tests','changed','minimum','where'];
+// The tab stays when the page is loaded again; the tactic, the open groups, its experiments and the filters also in the next session.
+const combinedKept=['tactic','folds','order','above','variants','tests','changed','minimum','where'];
 try{
  const {without=[],...kept}=JSON.parse(localStorage.getItem('fm27-tactic-record')||'{}');
  for(const key of combinedKept)if(key in kept)combined[key]=kept[key];
@@ -67,51 +67,90 @@ function combinedOrdered(items){
  const read=combinedOrders[combined.order];
  return [...items].sort((a,b)=>read?read(b)-read(a)||b.matches-a.matches:combinedLabel(a).localeCompare(combinedLabel(b),FM27I18n.language));
 }
-const combinedFamiliesShown=3;
-function combinedFamilies(found){
- const origins=new Map((combined.tactics||[]).map(item=>[item.id,item])),families=new Map();
- for(const item of combinedOrdered(found)){
-  const start=origins.get(item.origin)??item,key=`${item.tested===0?'rival':'own'} ${start.name||start.id}`;
-  families.set(key,[...families.get(key)??[],item]);
- }
- return [...families].map(([key,items])=>({key,items,rival:key.startsWith('rival')})).sort((a,b)=>a.rival-b.rival);
+// The name of the tactic that one comes from: through its originals, else through the name an optimizer gave it
+// ("Optimizer-<original, perhaps shortened>-<number>"). Equal names are versions of one tactic.
+function combinedRoots(){
+ const all=combined.tactics||[],known=new Map(all.map(item=>[item.id,item])),bases=new Map();
+ const based=name=>{
+  const base=name.match(/^Optimizer-(.+)-\d+$/)?.[1].replace(/(…|\.\.\.)$/,'').trim();
+  if(!base)return null;
+  if(!bases.has(base)){
+   const others=all.filter(item=>item.name&&!item.name.startsWith('Optimizer-'));
+   bases.set(base,(others.find(item=>item.name===base||combinedLabel(item)===base)??others.find(item=>combinedLabel(item).startsWith(base)))?.name??base);
+  }
+  return bases.get(base);
+ };
+ return item=>{
+  const seen=new Set([item.id]);
+  while(known.has(item.origin)&&!seen.has(item.origin)){item=known.get(item.origin);seen.add(item.id);}
+  let name=item.name||item.id;
+  for(let next;(next=based(name))&&next!==name;)name=next;
+  return name;
+ };
 }
-// What is listed, line by line: the keyboard goes through the same lines.
+function combinedFamilies(found){
+ const root=combinedRoots(),families=new Map();
+ for(const item of combinedOrdered(found)){
+  const name=root(item),key=`${item.tested===0?'rival':'own'} ${name}`;
+  if(!families.has(key))families.set(key,{key,name,items:[],rival:item.tested===0});
+  families.get(key).items.push(item);
+ }
+ return [...families.values()].sort((a,b)=>a.rival-b.rival);
+}
+// Groups are folded, but for the one of the chosen tactic, until folded or unfolded by hand. While something is
+// searched for they are open, and what is folded then is forgotten with the search.
+const combinedFolds=()=>combined.search?combined.searchFolds:combined.folds;
+const combinedUnfolded=({key,items})=>combinedFolds()[key]??(!!combined.search||items.some(item=>item.id===combined.tactic));
+// What is listed, line by line: the keyboard goes through the same lines. The first version of a group stands for it.
 function combinedRows(){
  const named=combinedFound(),enough=named.filter(item=>item.matches>=combined.above),lines=[];
- let rivals=false;
- for(const {key,items,rival} of combinedFamilies(enough)){
+ let rivals=false,groups=0,folded=0;
+ for(const family of combinedFamilies(enough)){
+  const {items,rival,key}=family,group=items.length>1?{...family,open:combinedUnfolded(family)}:null;
   if(rival&&!rivals){rivals=true;lines.push({heading:'只作为对手出现过'});}
-  const all=combined.search||combined.families.has(key)||items.length<=combinedFamiliesShown+1;
-  // The chosen tactic is always among those shown.
-  const shown=all?items:items.filter((item,index)=>index<combinedFamiliesShown||item.id===combined.tactic);
-  shown.forEach((item,index)=>lines.push({item,under:index>0}));
-  if(shown.length<items.length)lines.push({family:key,more:items.length-shown.length});
+  if(group){groups++;folded+=!group.open;}
+  lines.push({item:items[0],group,key});
+  if(group?.open)for(const item of items.slice(1))lines.push({item,under:true,key});
  }
- return {lines:lines.slice(0,combined.listed),cut:lines.length>combined.listed,few:named.length-enough.length,named:named.length};
+ return {lines:lines.slice(0,combined.listed),cut:lines.length>combined.listed,few:named.length-enough.length,named:named.length,groups,folded};
 }
+function combinedFold(key,open){combinedFolds()[key]=open;combinedKeep();combinedListDraw();}
+// All groups: open if any is folded, else folded, the one of the chosen tactic too.
+function combinedFoldAll(){
+ const open=combinedRows().folded>0,folds=combinedFolds();
+ for(const key of Object.keys(folds))delete folds[key];
+ for(const family of combinedFamilies(combinedFound()))if(family.items.length>1&&combinedUnfolded(family)!==open)folds[family.key]=open;
+ combinedKeep();combinedListDraw();
+}
+const combinedArrow=open=>`<i class="group-arrow" aria-hidden="true">${open?'▾':'▸'}</i>`;
 function combinedListHtml(){
  const {lines,cut,few,named}=combinedRows(),number=value=>value.toLocaleString('en-US');
- const rows=lines.map(({heading,family,more,item,under})=>{
+ // The figures are those of the version named; where its name is another, the group's follows.
+ const items=group=>`${group.items.length} 个版本${group.name===group.items[0].name?'':'，原版：'}`;
+ const rows=lines.map(({heading,group,item,under})=>{
   if(heading)return `<div class="pick-heading">${heading}</div>`;
-  if(family)return `<button type="button" class="pick-more" data-combined-family="${esc(family)}" tabindex="-1">再显示 ${more} 个版本</button>`;
   const chosen=item.id===combined.tactic,shape=(item.shape||[]).join(' / ');
-  return `<div class="pick-row${under?' under':''}${item.id===combined.active?' active':''}" role="option" id="pick-${esc(item.id)}" data-combined-tactic="${esc(item.id)}" aria-selected="${chosen}">
-   <span class="pick-name"><b translate="no">${combinedLabelHtml(item)}</b>${combinedNotes(item)}</span><span class="pick-shape">${esc(shape)}</span><span>${number(item.matches)}</span>
+  return `<div class="pick-row${under?' under':''}${item.id===combined.active?' active':''}" role="treeitem" aria-level="${under?2:1}"${group?` aria-expanded="${group.open}"`:''} id="pick-${esc(item.id)}" data-combined-tactic="${esc(item.id)}" aria-selected="${chosen}">
+   <span class="pick-name">${group?`<button type="button" tabindex="-1" aria-hidden="true" data-combined-fold="${esc(group.key)}">${combinedArrow(group.open)}</button>`:''}<b translate="no">${combinedLabelHtml(item)}</b>${group?` <small class="pick-versions"><span>${items(group)}</span>${group.name===item.name?'':` <span translate="no">${esc(FM27I18n.label(group.name))}</span>`}</small>`:''}${combinedNotes(item)}</span><span class="pick-shape">${esc(shape)}</span><span>${number(item.matches)}</span>
    <span><b>${abNumber(item.xp)}</b></span><span class="muted">${item.xp_range?`${abNumber(item.xp_range[0])} ～ ${abNumber(item.xp_range[1])}`:''}</span><span translate="no">${item.last?combinedDay(item.last):''}</span></div>`;
  }).join('');
  const empty=rows?'':`<p>${combined.progress||!combined.tactics?'正在读取…':named?`没有至少 ${combined.above} 场的战术`:combined.tactics.length?'没有符合的战术':'还没有已结束的比赛'}</p>`;
  return rows+empty+(cut?'<button type="button" class="pick-more" id="combined-listed" tabindex="-1">显示更多战术</button>':'')
   +(few?`<button type="button" class="pick-more" id="combined-few" tabindex="-1">${few===1?'另有 1 套战术场数较少：显示':`另有 ${few} 套战术场数较少：显示`}</button>`:'');
 }
+// One arrow above the list for all groups of it.
+function combinedFoldButton(){
+ const {groups,folded}=combinedRows(),text=folded?'展开所有版本':'折叠所有版本';
+ return `<button type="button" id="combined-fold-all" aria-expanded="${!folded}" aria-label="${text}" title="${text}"${groups?'':' hidden'}>${combinedArrow(!folded)}</button>`;
+}
 const combinedChoosing=()=>combined.choosing||!combined.tactic;
 function combinedTactics(){
  const left=Object.entries(combined.left).map(([reason,count])=>`<li><span>${combinedLeft[reason]??esc(reason)}</span> <span>${count} 场</span></li>`).join('');
  const order=(key,label)=>`<button type="button" class="sort-button" data-combined-order="${key}" aria-pressed="${combined.order===key}">${label}${combined.order===key?' <i aria-hidden="true">▾</i>':''}</button>`;
  return `<section class="card combined-tactics" data-fold-key="combined-tactics"><div class="card-head"><h3>选择战术</h3>${combined.tactic?'<button type="button" class="button small" id="combined-close">关闭</button>':''}</div><div class="card-body">
-  <input type="search" id="combined-search" role="combobox" aria-expanded="true" aria-controls="combined-tactic-list" aria-autocomplete="list" aria-label="查找战术" placeholder="按名称或阵型搜索" autocomplete="off" value="${esc(combined.search)}">
-  <div class="pick-columns">${order('name','战术')}<span>阵型</span>${order('matches','场数')}${order('xp','场均估计积分')}<span>95% 区间</span>${order('last','最近一次')}</div>
-  <div class="pick-list" id="combined-tactic-list" role="listbox" aria-label="战术">${combinedListHtml()}</div>
+  <input type="search" id="combined-search" role="combobox" aria-expanded="true" aria-haspopup="tree" aria-controls="combined-tactic-list" aria-autocomplete="list" aria-label="查找战术" placeholder="按名称或阵型搜索" autocomplete="off" value="${esc(combined.search)}">
+  <div class="pick-columns"><span>${combinedFoldButton()}${order('name','战术')}</span><span>阵型</span>${order('matches','场数')}${order('xp','场均估计积分')}<span>95% 区间</span>${order('last','最近一次')}</div>
+  <div class="pick-list" id="combined-tactic-list" role="tree" aria-label="战术">${combinedListHtml()}</div>
   <div class="combined-tools"><label><span>至少</span> <input type="number" id="combined-above" min="0" step="50" value="${combined.above}" aria-label="只列出至少有此场数的战术"> <span>场</span></label>
    <label class="combined-option"><input type="checkbox" id="combined-variants" ${combined.variants?'checked':''}> 也显示搜索只试过的版本</label>
    ${left?`<details class="combined-left tiny muted"><summary>未计入的比赛</summary><ul>${left}</ul></details>`:''}</div></div></section>`;
@@ -271,38 +310,52 @@ function combinedPick(id){
 function combinedListDraw(){
  const list=$('#combined-tactic-list');
  list.innerHTML=combinedListHtml();
+ $('#combined-fold-all').outerHTML=combinedFoldButton();$('#combined-fold-all').onclick=combinedFoldAll;
  const active=combined.active?document.getElementById('pick-'+combined.active):null;
  active?$('#combined-search').setAttribute('aria-activedescendant',active.id):$('#combined-search').removeAttribute('aria-activedescendant');
  active?.scrollIntoView({block:'nearest'});
 }
 function combinedKey(event){
- const rows=combinedRows().lines.filter(line=>line.item).map(line=>line.item.id),at=rows.indexOf(combined.active);
+ const lines=combinedRows().lines.filter(line=>line.item),rows=lines.map(line=>line.item.id),at=rows.indexOf(combined.active);
+ // Left and right belong to the text while it is being typed, to the list once up or down was pressed.
+ if(['ArrowLeft','ArrowRight'].includes(event.key)&&at>=0&&(combined.walked||!combined.search)){
+  const open=event.key==='ArrowRight',{key,group,under}=lines[at];
+  if(!group&&!under)return;
+  event.preventDefault();
+  if(under&&open||group?.open===open)return;
+  // From a version, left folds its group and goes to the line that stands for it.
+  if(under)combined.active=lines.find(line=>line.key===key).item.id;
+  return combinedFold(key,open);
+ }
  const to={ArrowDown:at+1,ArrowUp:at<0?rows.length-1:at-1,PageDown:at+8,PageUp:at-8}[event.key];
- if(to!==undefined&&rows.length){event.preventDefault();combined.active=rows[Math.max(0,Math.min(rows.length-1,to))];combinedListDraw();}
+ if(to!==undefined&&rows.length){event.preventDefault();combined.walked=true;combined.active=rows[Math.max(0,Math.min(rows.length-1,to))];combinedListDraw();}
  else if(event.key==='Enter'&&rows.length){event.preventDefault();combinedPick(at<0?rows[0]:combined.active);}
  else if(event.key==='Escape'&&(combined.search||combined.tactic)){
   event.preventDefault();
-  if(combined.search){combined.search=event.target.value='';combined.active='';combinedListDraw();}
+  if(combined.search){combined.search=event.target.value='';combined.searchFolds={};combined.active='';combinedListDraw();}
   else combinedClose();
  }
 }
 function combinedClose(){combined.choosing=false;combined.active='';combinedDraw('#combined-choose');}
 function combinedChooseBind(){
  const on=(name,event,run)=>{const element=$(name);if(element)element[event]=run;};
- on('#combined-choose','onclick',()=>{combined.choosing=true;combined.active=combined.tactic;combinedDraw('#combined-search');combinedListDraw();});
+ on('#combined-choose','onclick',()=>{combined.choosing=true;combined.walked=false;
+  // Where its group is folded, the line that stands for it.
+  const {lines}=combinedRows(),family=combinedFamilies(combinedFound()).find(({items})=>items.some(item=>item.id===combined.tactic));
+  combined.active=(lines.find(line=>line.item?.id===combined.tactic)??lines.find(line=>line.item&&line.key===family?.key))?.item.id??'';combinedDraw('#combined-search');combinedListDraw();});
  if(!$('#combined-tactic-list'))return;
  const narrow=(name,set)=>$(name).oninput=event=>{set(event.target.value);combined.listed=200;combinedKeep();combinedListDraw();};
  // The first hit is the one Enter takes.
- narrow('#combined-search',value=>{combined.search=value;combined.active=value&&combinedRows().lines.find(line=>line.item)?.item.id||'';});
+ narrow('#combined-search',value=>{combined.search=value;combined.searchFolds={};combined.walked=false;combined.active=value&&combinedRows().lines.find(line=>line.item)?.item.id||'';});
  narrow('#combined-above',value=>combined.above=Math.max(0,Math.floor(+value||0)));
  $('#combined-search').onkeydown=combinedKey;
- on('#combined-close','onclick',combinedClose);
+ on('#combined-close','onclick',combinedClose);on('#combined-fold-all','onclick',combinedFoldAll);
  $('#combined-variants').onchange=event=>{combined.variants=event.target.checked;combinedLoad('#combined-variants',{list:true});};
  $$('[data-combined-order]').forEach(button=>button.onclick=()=>{combined.order=button.dataset.combinedOrder;combinedKeep();$('#combined-tactic-list').scrollTop=0;combinedDraw(`[data-combined-order="${combined.order}"]`);});
  $('#combined-tactic-list').onclick=event=>{
-  const row=event.target.closest('[data-combined-tactic]'),family=event.target.closest('[data-combined-family]');
-  if(row)return combinedPick(row.dataset.combinedTactic);
-  if(family)combined.families.add(family.dataset.combinedFamily);
+  const row=event.target.closest('[data-combined-tactic]'),fold=event.target.closest('[data-combined-fold],.pick-versions');
+  if(fold)combinedFold(row.querySelector('[data-combined-fold]').dataset.combinedFold,row.getAttribute('aria-expanded')!=='true');
+  else if(row)return combinedPick(row.dataset.combinedTactic);
   else if(event.target.closest('#combined-few')){combined.above=0;$('#combined-above').value=0;combinedKeep();}
   else if(event.target.closest('#combined-listed'))combined.listed+=200;
   else return;

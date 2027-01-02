@@ -13,7 +13,7 @@ const c=vm.createContext({history:jobs,view:'results',resultFilters:{key:'old'},
  $:name=>elements[name]??null,$$:()=>[]});
 vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('combined-results.js')
- +';Object.assign(globalThis,{state:combined,load:combinedLoad,csv:combinedCsv,rowsOf:combinedRows,key:combinedKey})',c);
+ +';Object.assign(globalThis,{state:combined,load:combinedLoad,csv:combinedCsv,rowsOf:combinedRows,key:combinedKey,foldAll:combinedFoldAll})',c);
 const {state}=c;
 const figures=(n,won,drawn,net,more={})=>({n,won,drawn,lost:n-won-drawn,points:(3*won+drawn)/n,points_range:[1,2],xp:(3*won+drawn)/n-.1,xp_range:[1,2],xg:1+net,xga:1,net,net_range:[net-.2,net+.2],...more});
 const named=(id,name,more={})=>({id,name,also:[],variant:0,differs:[],whole:true,...more});
@@ -38,7 +38,7 @@ assert.match(c.resultsView(),/id="combined-above"[^>]*value="200"/);assert.match
 state.tactics[0].matches=200;assert.equal(c.resultsView().match(/data-combined-tactic=/g).length,1);state.tactics[0].matches=199;
 assert.doesNotMatch(c.resultsView(),/data-combined-tactic=/);state.tactics[0].matches=40;
 state.above=40;assert.equal(c.resultsView().match(/data-combined-tactic=/g).length,1);state.above=0;
-html=c.resultsView();
+state.folds={'own Block':true};html=c.resultsView();state.folds={};
 assert.match(html,/Press<\/b>[\s\S]*另用名称：<span translate="no">Press v2[\s\S]*<span>40<\/span>/);
 assert.match(html,/Block #2<\/b>[\s\S]*与同名第一套不同：球队指令[\s\S]*Test a, Test b \+1[\s\S]*只作为修改版出现过/);
 assert.match(html,/未计入[\s\S]*此版本无法还原[^]*4 场/);clean(html);
@@ -57,21 +57,39 @@ state.tactics=[{...named('a','Alpha'),matches:900,xp:1.2,xp_range:[1.1,1.3],last
  {...named('o','Opponent'),matches:9999,xp:1.9,xp_range:[1.8,2],last:9,shape:['4-4-2','4-2-4'],tested:0}];
 html=c.resultsView();clean(html);
 assert.match(html,/Alpha<\/b>[^]*?4-2-3-1 \/ 3-2-5[^]*?<b>1\.20<\/b>[^]*?1\.10 ～ 1\.30/);
-const listed=()=>c.rowsOf().lines.map(line=>line.item?(line.under?'+':'')+line.item.id:line.family?`more ${line.more}`:'rivals').join();
-// Versions of one origin stand together behind the first of them, a long family is cut; opponents come last.
-assert.equal(listed(),'a,+d,c6,+c5,+c4,more 3,b,rivals,o');
-state.order='last';assert.equal(listed(),'d,+a,b,c6,+c5,+c4,more 3,rivals,o');
-state.order='xp';assert.equal(listed(),'c6,+c5,+c4,more 3,a,+d,b,rivals,o');
-state.order='name';assert.match(listed(),/^a,\+d,b,c/);state.order='matches';
-// The chosen one is listed wherever its family is cut; a search shows the family whole.
-state.tactic='c1';assert.match(listed(),/c6,\+c5,\+c4,\+c1,more 2/);state.tactic='';
-state.search='gamma';assert.equal(listed(),'c6,+c5,+c4,+c3,+c2,+c1');
+const field={value:'',setAttribute(){},removeAttribute(){},focus(){}};
+Object.assign(elements,{'#combined-tactic-list':{},'#combined-search':field,'#combined-fold-all':{}});c.document.getElementById=()=>null;
+const listed=()=>c.rowsOf().lines.map(line=>line.item?(line.under?'+':'')+line.item.id+(line.group?line.group.open?'-':`(${line.group.items.length})`:''):'rivals').join();
+// Versions of one origin are one line, that of the first of them, with their number; opponents come last.
+assert.equal(listed(),'a(2),c6(6),b,rivals,o');
+assert.match(html,/aria-expanded="false" id="pick-a"[^]*?▸[^]*?Alpha<\/b> <small class="pick-versions"><span>2 个版本<\/span><\/small>[^]*?<span>900<\/span>/);
+state.order='last';assert.equal(listed(),'d(2),b,c6(6),rivals,o');
+// The line names whose figures it shows, and the tactic the versions come from.
+assert.match(c.resultsView(),/Found by a search<\/b> <small class="pick-versions"><span>2 个版本，原版：<\/span> <span translate="no">Alpha<\/span>[^]*?<span>10<\/span>/);
+state.order='xp';assert.equal(listed(),'c6(6),a(2),b,rivals,o');
+state.order='name';assert.match(listed(),/^a\(2\),b,c/);state.order='matches';
+// The group of the chosen tactic is open.
+state.tactic='c1';assert.equal(listed(),'a(2),c6-,+c5,+c4,+c3,+c2,+c1,b,rivals,o');state.tactic='';
+// What a search hits is unfolded; folding meanwhile is forgotten with the search.
+state.search='gamma';assert.equal(listed(),'c6-,+c5,+c4,+c3,+c2,+c1');
+state.search='found';assert.equal(listed(),'d');
+// An optimizer's names belong to the original, also shortened ones and those made from another optimizer's tactic.
+{const before=state.tactics,found=(id,name,matches)=>({...named(id,name),matches,xp:1,xp_range:[1,1],last:1,shape:null,tested:1});
+ state.search='';
+ state.tactics=[found('t','Turtle Harmonia v2',500),found('u','Optimizer-Turtle Harmonia v2-01',400),found('v','Optimizer-Turtle Harm…-12',300),
+  found('w','Optimizer-Optimizer-Turtle Harmonia v2-01-03',200),found('y','Optimizer-Gone-01',90),found('z','Optimizer-Gone-02',80),{...found('q','Other',70),origin:'u'},{...found('r','Loop',60),origin:'s'},{...found('s','Loop',50),origin:'r'}];
+ state.folds={};c.foldAll();assert.equal(listed(),'t-,+u,+v,+w,+q,y-,+z,r-,+s');c.foldAll();assert.equal(listed(),'t(5),y(2),r(2)');
+ state.tactics=before;state.folds={};}
 state.search='4-4-2';assert.equal(listed(),'b,rivals,o');
 // The keyboard: down and up through the lines, Enter takes one, the first hit if none is marked.
-const field={value:'',setAttribute(){},removeAttribute(){},focus(){}};
-Object.assign(elements,{'#combined-tactic-list':{},'#combined-search':field});c.document.getElementById=()=>null;
 const press=key=>c.key({key,target:field,preventDefault(){}});
 press('ArrowDown');assert.equal(state.active,'b');press('ArrowDown');press('ArrowDown');assert.equal(state.active,'o');press('ArrowUp');assert.equal(state.active,'b');
+// Left and right fold and unfold; from a version, left goes back to the line of its group. While a text is typed they move in it.
+state.search='';state.active='c6';press('ArrowRight');assert.equal(listed(),'a(2),c6-,+c5,+c4,+c3,+c2,+c1,b,rivals,o');
+assert.deepEqual(JSON.parse(kept['fm27-tactic-record']).folds,{'own Gamma':true});
+state.active='c3';press('ArrowLeft');assert.equal(state.active,'c6');assert.equal(listed(),'a(2),c6(6),b,rivals,o');
+state.search='gamma';state.active='c6';state.walked=false;press('ArrowLeft');assert.match(listed(),/^c6-/);
+state.walked=true;press('ArrowLeft');assert.equal(listed(),'c6(6)');state.search='';state.searchFolds={};state.folds={};state.active='b';
 press('Enter');assert.equal(state.tactic,'b');assert.equal(asked.at(-1)[1].tactic,'b');assert.equal(state.search,'');
 assert.equal(JSON.parse(kept['fm27-tactic-record']).tactic,'b');
 // With a tactic chosen the list is closed, until another one is asked for.

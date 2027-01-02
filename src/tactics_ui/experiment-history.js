@@ -3,11 +3,12 @@
 // Results page, tab "Experiment history": every experiment on one line, by day, the newest first; the searches
 // and the final round of one "Find best tactic" for several tactics are one line that unfolds. Filters, ticks,
 // open lines and the place in the list stay while an experiment is looked at.
-const historyList={shown:false,search:'',kind:'',state:'',ticked:new Set(),hidden:new Set(),open:new Set(),last:'',anchor:'',scroll:0,days:new Map()};
+const historyList={shown:false,search:'',kind:'',state:'',ticked:new Set(),hidden:new Set(),open:new Set(),folded:new Set(),last:'',anchor:'',scroll:0,days:new Map()};
 const historyKinds={single:'单套战术',ab:'两套战术',compare:'战术比较',best:'寻找最佳战术',lab:'实验室',opponents:'存档对手',season:'赛季模拟',setpiece:'定位球'};
 const historyStates={playing:'进行中',complete:'已完成',paused:'已暂停',ended:'未完成',error:'失败',hidden:'已隐藏'};
 try{
- const {hidden=[]}=JSON.parse(localStorage.getItem('fm27-hidden-experiments')||'{}');historyList.hidden=new Set(hidden);
+ const {hidden=[],open=[]}=JSON.parse(localStorage.getItem('fm27-hidden-experiments')||'{}');
+ historyList.hidden=new Set(hidden);historyList.open=new Set(open);
  Object.assign(historyList,JSON.parse(sessionStorage.getItem('fm27-history')||'{}'));
  historyList.shown=sessionStorage.getItem('fm27-results-tab')==='history';
 }catch(_){}
@@ -16,7 +17,8 @@ function historyKeep(){
   const {search,kind,state,last}=historyList;
   sessionStorage.setItem('fm27-history',JSON.stringify({search,kind,state,last}));
   // Experiments that are gone are forgotten here as well.
-  localStorage.setItem('fm27-hidden-experiments',JSON.stringify({hidden:[...historyList.hidden].filter(id=>history.some(job=>job.id===id))}));
+  localStorage.setItem('fm27-hidden-experiments',JSON.stringify({hidden:[...historyList.hidden].filter(id=>history.some(job=>job.id===id)),
+   open:[...historyList.open].filter(id=>history.some(job=>id==='series '+job.series?.id))}));
  }catch(_){}
 }
 function historyKind(job){
@@ -121,16 +123,22 @@ function historyRow(job,under=false){
   <span class="history-kind">${historyWord(historyKinds[historyKind(job)])}</span>${historyResultHtml(job)}
   <span class="history-count">${job.status==='complete'?historyCount(job.completed):esc(historyWord(jobProgress(job)))}</span><time>${historyTime(job)}</time></div>`;
 }
+// While something is searched for, series are open, and what is folded then is forgotten with the search.
+const historyUnfolded=id=>historyList.search?!historyList.folded.has(id):historyList.open.has(id);
+function historyUnfold(id,open){
+ const [set,into]=historyList.search?[historyList.folded,!open]:[historyList.open,open];
+ into?set.add(id):set.delete(id);
+ historyKeep();historyDraw();
+}
 function historySeries({id,jobs}){
- // While something is searched for, the experiments that fit are shown, not folded into their series.
- const open=historyList.open.has(id)||!!historyList.search;
+ const open=historyUnfolded(id);
  const searches=jobs.filter(job=>!job.series.last),last=jobs.find(job=>job.series.last),playing=jobs.find(historyBusy);
  const better=searches.filter(job=>historyResult(job)[1]==='up').length;
  const result=playing?historyResultHtml(playing):last?.status==='complete'?historyResultHtml(last)
   :`<span class="history-result">${historyWord(`${better} / ${searches.length} 套已改进`)}</span>`;
  const names=searches.map(job=>FM27I18n.label(job.series.tactic)).join(', ');
  return `<div class="history-row"><input type="checkbox" data-history-tick="${esc(id)}"${jobs.every(job=>historyList.ticked.has(job.id))?' checked':''} aria-label="${esc(names)}">
-  <button type="button" class="history-name" data-history-unfold="${esc(id)}" aria-expanded="${open}" title="${esc(names)}"><i aria-hidden="true">${open?'▾':'▸'}</i><b>${historyWord(`寻找最佳战术：${jobs[0].series.count} 套战术`)}</b> <small>${esc(names)}</small></button>
+  <button type="button" class="history-name" data-history-unfold="${esc(id)}" aria-expanded="${open}" title="${esc(names)}">${combinedArrow(open)}<b>${historyWord(`寻找最佳战术：${jobs[0].series.count} 套战术`)}</b> <small>${esc(names)}</small></button>
   <span class="history-kind">${historyWord(historyKinds.best)}</span>${result}<span class="history-count">${historyCount(jobs.reduce((sum,job)=>sum+job.completed,0))}</span><time>${historyTime(jobs.at(-1))}</time></div>`
   +(open?jobs.map(job=>historyRow(job,true)).join(''):'');
 }
@@ -260,7 +268,7 @@ function historyBind(){
  if(!list)return;
  historyList.days.clear();historyList.bar='';historyDraw();
  const changed=()=>{historyList.anchor='';historyKeep();historyDraw();};
- $('#history-search').oninput=event=>{historyList.search=event.target.value.trim();changed();};
+ $('#history-search').oninput=event=>{historyList.search=event.target.value.trim();historyList.folded.clear();changed();};
  $('#history-search').onkeydown=event=>{if(event.key==='ArrowDown'){event.preventDefault();list.querySelector('.history-name')?.focus();}};
  $('#history-menus').onchange=event=>{historyList[event.target.dataset.historyMenu]=event.target.value;changed();};
  resultFilterBind($('#history-view [data-result-filters]'),changed);
@@ -275,11 +283,22 @@ function historyBind(){
   const part=event.target.closest('button,input')?.dataset;
   if(part?.historyTick)historyTick(part.historyTick,event.target.checked,event.shiftKey);
   else if(part?.historyOpen)historyOpen(part.historyOpen);
-  else if(part?.historyUnfold){historyList.open.delete(part.historyUnfold)||historyList.open.add(part.historyUnfold);historyDraw();}
+  else if(part?.historyUnfold)historyUnfold(part.historyUnfold,!historyUnfolded(part.historyUnfold));
  };
- // Up and down go from name to name, Enter opens.
+ // Up and down go from name to name, left and right fold and unfold a series, Enter opens.
  list.onkeydown=event=>{
   const step={ArrowDown:1,ArrowUp:-1}[event.key],names=[...list.querySelectorAll('.history-name')],at=names.indexOf(document.activeElement);
+  if(['ArrowLeft','ArrowRight'].includes(event.key)&&at>=0){
+   const open=event.key==='ArrowRight';
+   let head=at;
+   // From an experiment of a series, left folds the series and goes to its line.
+   if(!open&&names[at].closest('.under'))while(!names[head].dataset.historyUnfold)head--;
+   const id=names[head].dataset.historyUnfold;
+   if(!id)return;
+   event.preventDefault();names[head].focus({preventScroll:true});
+   if(historyUnfolded(id)!==open)historyUnfold(id,open);
+   return;
+  }
   if(!step||at<0)return;
   event.preventDefault();
   at+step<0?$('#history-search').focus():names[at+step]?.focus();
