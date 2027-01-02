@@ -211,6 +211,25 @@ class AnotherMeasure(unittest.TestCase):
         self.assertAlmostEqual(row['exploration']['estimated_delta'], clipped('V') - clipped('B'))
 
 
+class AttributeLabels(unittest.TestCase):
+    def test_few_pairs_are_stable_only_far_beyond_four_standard_errors(self):
+        def report(pairs):
+            def run(label, seed, xg):
+                return dict(variant=label, seed=seed, result={'score': [1, 1]}, statistics={'teams': [
+                    dict(xg=own, shots=12, shots_on_target=4) for own in (xg, 1)]})
+            seeds = list(range(4 + pairs))
+            details = dict(side=0, tested_slots=[0], exploration_seeds=seeds[:4], validation_seeds=seeds[4:], measure='points',
+                           figures=points.saved(), selection_policy='dual_v1', stable_min_pairs=2, candidate_threshold=.01,
+                           strong_threshold=.03, cases=[dict(slot=0, attribute=0, before=60, after=75, baseline='B', variant='V',
+                                                             opponent_name='x')])
+            return attributes.research_report([row for seed in seeds for row in (
+                run('B', seed, 1), run('V', seed, 1.8 + .2 * (-1) ** seed))], details)[0]
+        few, many = report(4), report(60)
+        for row in (few, many):
+            self.assertGreater(row['xg_difference_per_three'], 4 * row['standard_error'])
+        self.assertEqual((few['recommendation_tier'], many['recommendation_tier']), ('recommended', 'stable'))
+
+
 class Stored(unittest.TestCase):
     def test_an_experiment_goes_on_with_the_figures_it_was_planned_with(self):
         value, tables = settings([2, 1], .32), []

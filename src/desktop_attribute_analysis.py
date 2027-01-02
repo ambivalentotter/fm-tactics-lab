@@ -168,10 +168,10 @@ def research_report(runs, details):
     Gains are in estimated points, in experiments made before them in xG difference; the
     xg_difference_per_... names stand for either, as saved reports carry them.
     Exploration selects a configurable number of attributes per slot above a
-    configurable gain. Disjoint validation seeds assess them; a positive
-    validation mean is enough for a practical recommendation. Standard errors
-    hold the luck of the matches and what the estimate itself misses. The four-SE
-    range remains descriptive and is no longer a recommendation gate.
+    configurable gain. Disjoint validation seeds assess them; the tiers
+    'preliminary' and 'recommended' only compare the means with the thresholds,
+    which is no test. 'stable' asks for a gain far beyond its standard error, which
+    holds the luck of the matches and what the estimate itself misses.
     """
     indexed = {}
     for run in runs:
@@ -303,13 +303,15 @@ def research_report(runs, details):
                           and (row['positive_seed_rate'] or 0) >= .6 and opponent_rate >= .67)
                 general = exploration_delta >= candidate_threshold and row['xg_difference_per_three'] >= candidate_threshold
                 if dual:
+                    # As rare by luck as four standard errors of a normal distribution, also with few pairs.
+                    far = points.critical(math.erfc(4 / math.sqrt(2)) / 2, round(row['freedom'], 1)) if estimated and row['freedom'] else 4
                     general = general or (row['exploration']['xg_difference_per_point']['delta'] >= candidate_threshold / increase
                         and row['xg_difference_per_point'] >= candidate_threshold / increase)
                     stable = (exploration_delta >= strong_threshold
                         and row['xg_difference_per_three'] >= strong_threshold
                         and row['n'] >= details.get('stable_min_pairs', 8)
                         and row['standard_error'] is not None
-                        and row['xg_difference_per_three'] - 4 * row['standard_error'] > 0
+                        and row['xg_difference_per_three'] > far * row['standard_error']
                         and (row['positive_seed_rate'] or 0) >= .6
                         and positive_opponents * 3 >= len(row['opponents']) * 2)
                 row['recommendation_tier'] = ('stable' if stable else 'recommended'
