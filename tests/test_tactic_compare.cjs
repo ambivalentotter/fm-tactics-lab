@@ -5,7 +5,7 @@ const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),fo
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'},'#count':{value:'100',checkValidity:()=>true},'#run-venues':{value:'both'},'#quick-score-mode':{checked:false},'#execution-enabled':{checked:false},'.runbar':{addEventListener(){}}};
 const tactic=name=>({tactic_name:'x',mentality:name.length,instructions:{},phases:[]});
 const rows=['One','Two','Three'].map(name=>({name,tactic:tactic(name)}));
-const c=vm.createContext({select:(options,value,attributes)=>`<select ${attributes}></select>`,structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
+const c=vm.createContext({catalog:{points:{least:100}},select:(options,value,attributes)=>`<select ${attributes}></select>`,structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},
  labMatchupNames:{even:'实力相当',underdog:'弱队'},labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:key=>fields[key]??null,$$:()=>[],view:'other',
  localStorage:{getItem:()=>null},history:[],openTacticList(){},poolDefaults:()=>({profile:'p'}),runQualities:()=>c.qualities,qualities:['even','underdog'],saveMode:'free',tacticListDialog:null,clone:value=>structuredClone(value),
  state:{rules:'lab',teams:[{name:'A',players:[1],tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
@@ -103,7 +103,7 @@ assert.equal(c.compareDifference(limits.tactical_report,0,1).critical,3);assert.
  older.tactical_screen.plan.looks=[5];assert.match(c.tacticalReport(older),/data-compare-more/);
 }
 // The range before a run: net xG below 100 matches, then estimated points, read off between two sizes of the server's list.
-c.catalog={points_range:{even:[[100,.2],[200,.14],[400,.1]],underdog:[[100,.1],[200,.07],[400,.05]]}};c.qualities=[];
+c.catalog={points:{least:100,xg:Array(100).fill(.53),ranges:{even:[[100,.2],[200,.14],[400,.1]],underdog:[[100,.1],[200,.07],[400,.05]]}}};c.qualities=[];
 assert.deepEqual([50,100,200,400].map(matches=>c.usualRange(matches)),['0.53','0.20','0.14','0.10']);assert.equal(c.usualRange(141),'0.17');
 c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
 // A part of the matches too small for estimated points shows xG, and says why; the headline still counts all matches.
@@ -113,6 +113,9 @@ c.qualities=['even','underdog'];assert.equal(c.usualRange(100),'0.16');
  let shown=text(c.tacticalReport(whole));assert.doesNotMatch(shown,reason);assert.doesNotMatch(shown,rests);
  Object.assign(c.compareView(whole),{filter:{quality:'even'},part:{filter:{quality:'even'},table:job().tactical_report}});
  shown=text(c.tacticalReport(whole));assert.match(shown,reason);assert.match(shown,rests);assert.match(shown,/Press 估计积分最高。/);
+ // The same while matches are still played.
+ Object.assign(whole,{status:'running'});whole.tactical_report.stage='play';
+ shown=text(c.tacticalReport(whole));assert.match(shown,/Press 目前估计积分领先。/);assert.match(shown,reason);assert.match(shown,rests);
 }
 // The line under the tables gives the matches played: the plan at first, then what each tactic has, with both ends.
 {

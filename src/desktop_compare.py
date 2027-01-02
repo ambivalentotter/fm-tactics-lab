@@ -112,12 +112,12 @@ def _result(run, side):
             tuple(team.get(name) for name in ('shots', 'shots_on_target') for team in (own, other)))
 
 
-def _measures(row, turned):
-    """points.measures of one match, for the other side if ``turned``."""
+def _measures(measure, row, turned):
+    """The figures of one match by ``measure``, for the other side if ``turned``."""
     _, xg, xga, goals, conceded, (shots, against, on_target, against_on_target) = row
     if turned:
-        return points.measures(conceded, goals, xga, xg, against, shots, against_on_target, on_target)
-    return points.measures(goals, conceded, xg, xga, shots, against, on_target, against_on_target)
+        return measure.measures(conceded, goals, xga, xg, against, shots, against_on_target, on_target)
+    return measure.measures(goals, conceded, xg, xga, shots, against, on_target, against_on_target)
 
 
 def split_runs(settings, runs):
@@ -144,7 +144,7 @@ class Cells:
     """Averages and spread of each cell, from all of its matches or from the first ``limit[cell]``."""
 
     def __init__(self, settings, found, limit=None):
-        self.layout, self.scores = layout(settings), {}
+        self.layout, self.measure, self.scores = layout(settings), points.stored(settings), {}
         self.qualities = [row.get('matchup') for row in settings['contexts']]
         self.rows, self.matches = {}, {}
         for cell, matches in found.items():
@@ -202,10 +202,10 @@ class Cells:
         counts = [[len(self.matches[self.net[tactic][context][0]]) for context in contexts] for tactic in tactics]
         enough = min(map(min, counts)) > 1
         sizes = [math.fsum(1 / count for count in row) / len(contexts) ** 2 for row in counts] if enough else []
-        if not by_points or not enough or max(sizes) * points.LEAST > 1 + 1e-9:
+        if not by_points or not enough or max(sizes) * self.measure.least > 1 + 1e-9:
             return ({tactic: self.value(tactic, contexts) for tactic in tactics},
                     lambda a, b: self.spread(self.weights(b, contexts, -1., self.weights(a, contexts))), False)
-        weight = tuple(points.weights(sum(sorted(sizes)[:2])))
+        weight = tuple(self.measure.weights(sum(sorted(sizes)[:2])))
         scored = self._scored(weight)
         values = {tactic: math.fsum(scored[cell][1][turned] for cell, turned in (self.net[tactic][context] for context in contexts))
                   / len(contexts) for tactic in tactics}
@@ -223,25 +223,25 @@ class Cells:
                 part = (own * own * x + other * other * y + 2 * own * other * both) / count
                 variance += part
                 below += part * part / (count + 1)
-            return points.error(variance, below, values[a] - values[b], weight, uneven)
+            return self.measure.error(variance, below, values[a] - values[b], weight, uneven)
         return values, spread, True
 
     def _scored(self, weight):
         """{cell: (matches, averages, (variances, covariance))} of the points estimate of a match from its two sides."""
         if weight not in self.scores:
-            found = self.scores[weight] = {}
+            found = {}
             for cell, rows in self.matches.items():
                 if len(rows) < 2:
                     continue
-                factor = points.QUALITY.get(self.qualities[cell % self.layout.contexts], 1.)
-                a, b, c = weight[0], weight[1] * factor, weight[2] * factor
+                each = [w * factor for w, factor in zip(weight, self.measure.factors(self.qualities[cell % self.layout.contexts]))]
                 count, sides = len(rows), {turned for _, _, turned in self.layout.played[cell]}
                 means, offs = [0., 0.], [(), ()]    # the other side only where the match counts for both
                 for turned in sides:
-                    values = [a * x + b * y + c * z for x, y, z in (_measures(row, turned) for row in rows)]
+                    values = [sum(map(mul, each, _measures(self.measure, row, turned))) for row in rows]
                     means[turned] = math.fsum(values) / count
                     offs[turned] = [value - means[turned] for value in values]
                 found[cell] = count, means, [sum(map(mul, offs[one], offs[two])) / (count - 1) for one, two in ((0, 0), (1, 1), (0, 1))]
+            self.scores[weight] = found     # only when complete: several requests can ask for the same figures at once
         return self.scores[weight]
 
     def complete(self, tactic, contexts):
@@ -338,9 +338,9 @@ def _matches(settings, each):
 
 def size(settings, matches):
     """Sets the plan: matches per tactic, rounded to whole cells. Returns what the form shows."""
-    plan = layout(settings)
-    first = max(LEAST, math.ceil(points.LEAST / plan.contexts))    # from here on estimated points judge, and dropping starts
-    each = max(LEAST, round(matches / plan.contexts), first if matches >= points.LEAST else 0)
+    plan, enough = layout(settings), points.stored(settings).least
+    first = max(LEAST, math.ceil(enough / plan.contexts))    # from here on estimated points judge, and dropping starts
+    each = max(LEAST, round(matches / plan.contexts), first if matches >= enough else 0)
     settings['plan'] = dict(each=each, rounds=1)
     if settings['drop']:
         looks = sorted({look for look in (max(first, each // 4), each // 2) if first <= look <= each // 2})

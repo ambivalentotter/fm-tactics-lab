@@ -9,6 +9,7 @@ import desktop_match_files as match_files
 import match_packs
 from desktop_warm_batch import inspect_saved_run
 
+REPLAYED_FIRST = 24  # tactics whose match is replayed before play goes on; the others are replayed beside it
 MAX_ENGINE_CRASHES = 20  # per run; the same match crashing twice also stops it
 
 
@@ -21,14 +22,15 @@ def validate_saved_run(job,known,planned,run):
 
 
 def check_finished_runs(job,known,planned,progress):
-    """Hash every saved log; replay the full validation once per tactic, or once per simulated season.
+    """Hash every saved log; replay the full validation once per tactic, or once per simulated season,
+    for the first REPLAYED_FIRST of them. In a search nearly every match has a tactic of its own.
 
     Each log passed full validation when it was recorded, so an unchanged hash
     lets the experiment continue. Returns False if the user cancels, otherwise
     the matches still owed a full validation, as (index in the job's runs, run):
     BackgroundCheck works through them while play goes on. Matches before
     job['validated_runs'] had theirs on an earlier resume, so each match is
-    checked in full once after the run that recorded it.
+    checked in full at least once after the run that recorded it.
     """
     directory=job['_dir'];runs=list(job['runs']);first=set();receipts={}
     for run in runs:
@@ -63,8 +65,8 @@ def check_finished_runs(job,known,planned,progress):
             if run.get('tactic_pool_entry',{}).get('index')!=index:
                 raise ValueError('已完成比赛的客队战术与原安排不符')
         group=getattr(planned,'group',str)(run['variant'])
-        key=(group,index);work.append((run,key not in first,pack_of(run['log'])))
-        if key in first and position>=validated:later.append((position,run))
+        key=(group,index);new=key not in first;now=new and len(first)<REPLAYED_FIRST;work.append((run,now,pack_of(run['log'])))
+        if not now and (new or position>=validated):later.append((position,run))
         first.add(key)
     # A log that is still loose counts before its copy in a pack.
     with os.scandir(directory)as entries:loose={entry.name for entry in entries}
@@ -74,12 +76,14 @@ def check_finished_runs(job,known,planned,progress):
         elif pack is None:lost.append(run)
         else:groups.setdefault(pack,[]).append((run,replay,pack))
     with ThreadPoolExecutor(8) as pool:
-        done=0
+        done=0;said=0.;progress(0,len(work))
         for parts,size in ((single,200),(list(groups.values()),4)):
             for start in range(0,len(parts),size):
                 if job.get('_cancel'):return False
-                progress(done,len(work))
-                list(pool.map(check_pack,parts[start:start+size]));done+=sum(map(len,parts[start:start+size]))
+                group=parts[start:start+size]
+                for items,_ in zip(group,pool.map(check_pack,group)):
+                    done+=len(items)
+                    if time.monotonic()-said>.2:said=time.monotonic();progress(done,len(work))
     if lost:
         names='、'.join(f"{run['variant']} · 种子 {run['seed']}"for run in lost[:5])+('…'if len(lost)>5 else'')
         raise ValueError(f'{len(lost)}场已完成比赛的日志已损坏，无法核对：{names}。已保存的结果保持不变，仍可查看；此实验不能继续。')
@@ -128,7 +132,7 @@ class BackgroundCheck:
                 complete=self.done==len(self.later)
                 # Everything before the first unchecked match is validated; when none is left, so is
                 # every match that was finished at the resume. Matches played since are owed next time.
-                self.job['validated_runs']=self.count if complete else self.later[self.done][0]
+                self.job['validated_runs']=self.count if complete else max(self.job.get('validated_runs',0),self.later[self.done][0])
         return self.error
 
 

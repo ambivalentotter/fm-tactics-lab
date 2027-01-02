@@ -3,16 +3,14 @@ import argparse
 import hashlib
 from importlib.metadata import distribution
 import json
-import os
-import shutil
 from pathlib import Path
-import subprocess
 import zipfile
 
 from prepare_private import ASSETS
 from build_native import check_host_build
 from generate_profile import ADAPTERS, REQUIRED_ADAPTERS, adapter_built, adapter_paths
 from run import ROOT, check_inputs, runtime_sources, stage_source
+from shell import compile_shell, only_build, target_folder, write_exe, write_payload
 
 
 def checked_dependency(package):
@@ -55,47 +53,39 @@ def main():
             if relative.parts[0] not in {'site-packages', 'ensurepip', 'idlelib', 'tkinter', 'turtledemo', 'test', 'lib2to3'}:
                 archive.write(path, relative.as_posix())
     payload = build / 'payload.zip'
-    with zipfile.ZipFile(payload, 'w', zipfile.ZIP_DEFLATED) as archive:
-        # Use explicit source types and asset paths, never archive the working directory.
-        for _, relative in runtime_sources():
-            archive.write(source / relative, 'source/' + relative.as_posix())
-        archive.write(ROOT / 'private/catalog.json', 'source/tactics_ui/catalog.json')
-        # Keep the save reader and its licenses alongside the bundled Python runtime.
-        for package, module in [('fmsave', 'fmsave'), ('backports-zstd', 'backports/zstd')]:
-            dependency = checked_dependency(package)
-            for entry in dependency.files:
-                name = entry.as_posix()
-                if '__pycache__' in entry.parts or entry.name in {'direct_url.json', 'uv_cache.json', 'REQUESTED', 'INSTALLER'}:
-                    continue
-                if name.startswith(module + '/') or entry.parts[0].endswith('.dist-info'):
-                    archive.write(dependency.locate_file(entry), 'source/vendor/' + name)
-        for name in ['python.exe', 'python312.dll', 'python3.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt']:
-            archive.write(python / name, 'python/' + name)
-        for path in (python / 'DLLs').iterdir():
-            if path.suffix.lower() in {'.pyd', '.dll'}:
-                archive.write(path, 'python/DLLs/' + path.name)
-        archive.write(library, 'python/python312.zip')
-        for name in ASSETS:
-            archive.write(ROOT / 'private/engine' / name, 'engine/' + name)
-        for platform, engine in engines.items():
-            target = 'engine/fm27_native' if platform == 'steam' else f'engine/fm27_native/{platform}'
-            for name in ('FM27Simulator.exe', 'engine_compat_profile.json', 'adapter_version.json'):
-                archive.write(engine / 'fm27_native' / name, f'{target}/{name}')
-    target = Path(os.environ.get('CARGO_TARGET_DIR', build / 'tauri-target')).resolve()
-    toolchain_target = 'x86_64-pc-windows-msvc'
-    command = ['cargo', 'build', '--release', '--locked', '--target', toolchain_target, '--target-dir', str(target)]
-    if args.offline:
-        command.append('--offline')
-    subprocess.run(command, cwd=ROOT / 'tauri', check=True)
+    # Use explicit source types and asset paths, never archive the working directory.
+    sources = {'source/' + relative.as_posix(): source / relative for _, relative in runtime_sources()}
+    parts = {'source/tactics_ui/catalog.json': ROOT / 'private/catalog.json'}
+    # Keep the save reader and its licenses alongside the bundled Python runtime.
+    for package, module in [('fmsave', 'fmsave'), ('backports-zstd', 'backports/zstd')]:
+        dependency = checked_dependency(package)
+        for entry in dependency.files:
+            name = entry.as_posix()
+            if '__pycache__' in entry.parts or entry.name in {'direct_url.json', 'uv_cache.json', 'REQUESTED', 'INSTALLER'}:
+                continue
+            if name.startswith(module + '/') or entry.parts[0].endswith('.dist-info'):
+                parts['source/vendor/' + name] = Path(dependency.locate_file(entry))
+    for name in ['python.exe', 'python312.dll', 'python3.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt']:
+        parts['python/' + name] = python / name
+    for path in (python / 'DLLs').iterdir():
+        if path.suffix.lower() in {'.pyd', '.dll'}:
+            parts['python/DLLs/' + path.name] = path
+    parts['python/python312.zip'] = library
+    for name in ASSETS:
+        parts['engine/' + name] = ROOT / 'private/engine' / name
+    for platform, engine in engines.items():
+        folder = 'engine/fm27_native' if platform == 'steam' else f'engine/fm27_native/{platform}'
+        for name in ('FM27Simulator.exe', 'engine_compat_profile.json', 'adapter_version.json'):
+            parts[f'{folder}/{name}'] = engine / 'fm27_native' / name
+    target = target_folder()
     version = 'v1216'
     exe = args.output.resolve() if args.output else dist / f'FM27-Tactics-Lab-{version}.exe'
-    exe.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(target / toolchain_target / 'release/fm27-tactics-lab.exe', exe)
+    with only_build(target):
+        write_payload(payload, parts, sources, target)
+        built = write_exe(compile_shell(target, args.offline), payload, exe)
     adapters = {platform: hashlib.sha256((engine / 'fm27_native/FM27Simulator.exe').read_bytes()).hexdigest()
                 for platform, engine in engines.items()}
-    manifest = {'version': version, 'file': exe.name, 'bytes': exe.stat().st_size, 'transport': 'stdio',
-                'payload_sha256': hashlib.sha256(payload.read_bytes()).hexdigest(),
-                'native_adapters': adapters, 'sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
+    manifest = {'version': version, **built, 'transport': 'stdio', 'native_adapters': adapters}
     receipt = exe.with_suffix('.build.json') if args.output else dist / 'private-build.json'
     receipt.write_text(json.dumps(manifest, indent=2), encoding='utf8')
     print(json.dumps(manifest, indent=2))

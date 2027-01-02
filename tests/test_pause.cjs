@@ -6,7 +6,7 @@ const messages=vm.createContext({window:{}});for(const file of ['i18n-messages.j
 function page(jobs=[]){
  const elements={},calls=[],toasts=[],replies={};
  const $=id=>elements[id]??={hidden:false,disabled:false,textContent:'',style:{},dataset:{},value:'6'};
- const c=vm.createContext({$,calls,toasts,replies,setTimeout:()=>1,clearTimeout(){},toast:text=>toasts.push(text),render(){},showActionError(){},
+ const c=vm.createContext({$,calls,toasts,replies,setTimeout:()=>1,clearTimeout(){},toast:text=>toasts.push(text),render(){},drawQueue(){},showActionError(){},
   FM27I18n:{label:name=>name},variantLabel:v=>v,jobProgress:j=>`${j.completed} / ${j.total}`,
   api:async(url,data)=>{calls.push([url,data&&{...data}]);const reply=replies[url.split('?')[0]];if(reply instanceof Error)throw reply;return structuredClone(reply)}});
  vm.runInContext(`let view='tactics',activeJob=null,selectedJob={id:'other'},history=${JSON.stringify(jobs)},pollTimer,polledJob,loadingJob=null;`
@@ -66,8 +66,25 @@ test('nothing paused leaves the bar ready',()=>{
  const p=page([job('a','complete')]);p.run('showRunbar()');
  assert.deepEqual(p.bar(),{state:'',label:'就绪',pause:null,ready:true,cancel:false,run:true});
 });
+test('resuming shows from the click on, then how far the check is, until matches are played again',async()=>{
+ const p=page([job('a','paused')]);p.run('showRunbar()');
+ let answer;p.run('const real=api;api=async(url,data)=>url==="/api/resume"?new Promise((done,fail)=>globalThis.answer={done,fail}):real(url,data)');
+ const clicked=p.$('#pause').onclick();
+ assert.deepEqual([p.bar().label,p.bar().ready],['正在继续：正在读取已完成的比赛',false]);
+ p.replies['/api/jobs/a']=job('a','queued',{resuming:{done:200,total:3860}});p.run('answer.done({id:"a"})');await clicked;
+ assert.equal(p.bar().label,'正在核对已完成比赛：200 / 3,860');
+ // What the run does before its first match is said as well.
+ p.replies['/api/jobs/a']=job('a','running',{resuming:null,active:[],stage:'正在选择下一轮的战术',pausable:true});await p.run('poll()');
+ assert.deepEqual([p.bar().label,p.$('#run-detail').textContent],['正在模拟 60 / 400','正在选择下一轮的战术']);
+ p.replies['/api/jobs/a']=job('a','running',{resuming:null,active:[{seed:1}],stage:'x',pausable:true});await p.run('poll()');
+ assert.equal(p.$('#run-detail').textContent,'');
+ // Refused: the reason is said and the button works again.
+ p.replies['/api/jobs/a']=job('a','paused');await p.run('poll()');
+ const again=p.$('#pause').onclick();p.run('answer.fail(Error("changed"))');await again;
+ assert.deepEqual([p.bar().label,p.bar().ready,p.toasts.at(-1)],['已暂停 60 / 400',true,'changed']);
+});
 test('the results page says paused and offers to resume, also when only the check is left',()=>{
- const c=vm.createContext({barJob:null,stopping:null,pausing:null,runSpeed:()=>'',isTacticComparison:()=>false,resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:()=>'',unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
+ const c=vm.createContext({barJob:null,stopping:null,pausing:null,resumeNote:()=>'',runSpeed:()=>'',isTacticComparison:()=>false,resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:()=>'',unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
  vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration','bind=function'),c);
  const view=j=>vm.runInContext(`selectedJob=${JSON.stringify({batch_schema:1,elapsed_seconds:5,...j})};resultsView()`,c);
  for(const completed of [60,400])assert.match(view(job('a','paused',{completed})),/实验已暂停.*id="batch-resume"/s);
@@ -76,6 +93,14 @@ test('the results page says paused and offers to resume, also when only the chec
  c.barJob={id:'a'};assert.doesNotMatch(view(job('a','paused')),/batch-resume/);
  // Asked to stop, it no longer says that it is running.
  c.stopping='a';assert.match(view(job('a','running')),/正在停止…/);
+});
+test('the results page names what resuming is busy with',()=>{
+ const c=vm.createContext({barJob:null,stopping:null,pausing:null,resumeNote:j=>j.resuming?'NOTE':'',runSpeed:()=>'',isTacticComparison:()=>false,resultsView:()=>'',bind(){},isComparison:()=>false,jobProgress:()=>'',unknownDuty:()=>'',scenarioLabel:String,matchTactics:()=>[],esc:String});
+ vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration','bind=function'),c);
+ const view=j=>vm.runInContext(`selectedJob=${JSON.stringify({batch_schema:1,elapsed_seconds:5,tactical_report:{},...j})};resultsView()`,c);
+ assert.match(view(job('a','paused',{resuming:{}})),/正在继续<.*data-starts disabled>.*NOTE/s);
+ assert.match(view(job('a','running',{stage:'正在选择下一轮的战术'})),/正在比赛<.*notice">正在选择下一轮的战术/s);
+ assert.doesNotMatch(view(job('a','running',{stage:'正在选择下一轮的战术',active:[{seed:1,variant:'B'}]})),/正在选择/);
 });
 test('the English texts',()=>{
  const {FM27EnglishMessages:whole,FM27English:words}=messages.window;

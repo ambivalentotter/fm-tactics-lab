@@ -102,7 +102,8 @@ phase_inputs.annotate(CATALOG)
 CATALOG['setpieces']=setpieces.CATALOG
 CATALOG['role_duties']=role_duty.DUTIES
 CATALOG['lost_role']=legality.LOST_ROLE
-CATALOG['points_range']=desktop_points.usual_ranges()
+CATALOG['points']=desktop_points.for_page()
+CATALOG['lab_targets']=dict(targets=sampling_plan.TARGETS,target=sampling_plan.TARGET,confidences=sampling_plan.CONFIDENCES,confidence=sampling_plan.CONFIDENCE)
 CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
@@ -574,6 +575,7 @@ KEPT_READS=desktop_fmf_reader.KeptReads(RUNS.parent/'imports'/'read')
 import desktop_save_mode
 import desktop_test_rounds
 import desktop_series
+import desktop_unkept
 import sys
 SAVE_LIBRARY=desktop_save_mode.SaveLibrary(sys.modules[__name__])
 
@@ -637,7 +639,7 @@ def new_experiment_name(data, base):
     name = data.get('name')
     if name is not None:
         return {'name': experiment_name(name, base)}
-    return experiment_context.numbered_name(base, JOBS.values())
+    return experiment_context.numbered_name(base, [*JOBS.values(), *desktop_unkept.named(sys.modules[__name__])])
 
 
 def experiment_workers(data, default=None):
@@ -709,7 +711,7 @@ def create_save_job(data):
              'output_dir':str(directory),'_dir':directory,'_cancel':False,
              **new_experiment_name(data, experiment_context.run_name(reference,scenario,setups)),
              'experiment_type':'save_opponents','schedule':{},'variant_names':{},'team_names':{},
-             'mode':'comparison'if reference else'single','event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
+             'mode':'comparison'if reference else'single','figures':desktop_points.saved(),'event_details':event_details,'event_telemetry':event_telemetry,'test_rounds':rounds,'seed_mode':seed_mode,
              'match_conditions':experiment_conditions(scenario,reference),
              'tactic_snapshots':{label:experiment_context.tactic_description(item)
                                  for label,item in (('A',reference),('B',scenario)) if item is not None}}
@@ -1195,7 +1197,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if not cases:raise ValueError('所选位置的测试属性均已达到20，请降低分析范围或选择其他球员')
     included_slots={case['slot'] for case in cases}
     slots=[slot for slot in slots if slot in included_slots]
-    details={'schema':2,'measure':sampling_plan.MEASURE,'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
+    details={'schema':2,'measure':sampling_plan.MEASURE,'figures':desktop_points.saved(),'side':side,'cases':cases,'seed_count':len(seeds)-discovery_count,'tested_slots':slots,
         'exploration_seeds':seeds[:discovery_count],'validation_seeds':seeds[discovery_count:],
         'attribute_scope':'broad'if broad else'roles',**lab_details(data,opponents),'home_away':home_away,
         'opponent_weighting':'equal','attribute_count':len({(case['slot'],case['attribute'])for case in cases}),
@@ -1343,7 +1345,7 @@ def tactical_screen_plan(data, scenario):
     validation = (finalists + 1) * contexts * confirmation
     if exploration + validation > MAX_ATTRIBUTE_MATCHES:
         raise ValueError('单次分析超过十万场，请减少位置、对手或场数')
-    details = dict(kind=kind, side=side, home_away=home_away, measure=sampling_plan.MEASURE, validate_all=validate_all,
+    details = dict(kind=kind, side=side, home_away=home_away, measure=sampling_plan.MEASURE, figures=desktop_points.saved(), validate_all=validate_all,
                    discovery_count=discovery, validation_count=confirmation, left_out=left_out)
     estimate = dict(candidates=len(changes), exploration=exploration, validation=validation,
                     contexts=contexts, left_out=left_out, place_roles=guesses)
@@ -1424,13 +1426,18 @@ def automatic_screen_plan(data, scenario, kind, side, home_away, changes, contex
     if direction not in ('improve', 'all') or interactions not in ('flag', 'size'):
         raise ValueError('抽样方案选项无效')
     options, forbidden = tactical_analysis.automatic_options(sys.modules[__name__], scenario, side, changes)
-    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, measure=sampling_plan.MEASURE, target=target,
+    details = dict(kind=kind, side=side, home_away=home_away, automatic=sampling_plan.VERSION, measure=sampling_plan.MEASURE, figures=desktop_points.saved(), target=target,
                    confidence=confidence, direction=direction, interactions=interactions, sd=sampling_plan.SD, options=options,
                    forbidden=forbidden, contexts=[None] * contexts)
     plan = sampling_plan.make_plan(details)
+    estimate = dict(plan, candidates=len(options), contexts=contexts, rounds=sampling_plan.MAX_ROUNDS, spread=details['sd'])
     if plan['typical'] > MAX_ATTRIBUTE_MATCHES:
-        raise ValueError(f'此目标约需 {plan["typical"]} 场，超过十万场；请选择更大的差异，或减少位置与指令')
-    return changes, details, dict(plan, candidates=len(options), contexts=contexts, rounds=sampling_plan.MAX_ROUNDS, spread=details['sd'])
+        # No plan that could not answer: the page names the smallest difference that this experiment can find.
+        found = next((value for value in sampling_plan.TARGETS if value > target
+                      and sampling_plan.make_plan({**details, 'target': value})['typical'] <= MAX_ATTRIBUTE_MATCHES), None)
+        estimate['problem'] = (f'差异 {target:.2f} 约需 {plan["typical"]:,} 场，超过十万场；'
+                               + (f'最小可用差异为 {found:.2f}' if found else '请减少位置与指令'))
+    return changes, details, estimate
 
 
 SEED_STEP = 2654435769  # odd, so every seed of an experiment is different
@@ -1443,9 +1450,9 @@ def experiment_seed_key(first, details, opponents):
     option confirmed by one experiment and then adopted would meet, as the next one's
     baseline, the very matches that helped confirm it. So the key covers everything that
     defines the experiment: the user's seed, the changes, settings, opponents, conditions
-    and both teams as played. The seeds are saved with the experiment for a resume.
+    and both teams as played, but not the figures it is judged by. The seeds are saved with the experiment for a resume.
     """
-    text = json.dumps([first, {key: value for key, value in details.items() if not key.startswith('_')},
+    text = json.dumps([first, {key: value for key, value in details.items() if not key.startswith('_') and key != 'figures'},
                        [base for _, _, base in opponents]], sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode('utf8')).hexdigest()
 
@@ -1614,6 +1621,8 @@ def prepare_tactical_screen(data, scenario):
         return prepare_comparison(data, scenario)
     changes, details, estimate = tactical_screen_plan(data, scenario)
     if tactical_analysis.planned(details):
+        if 'problem' in estimate:
+            raise ValueError(estimate['problem'])
         return prepare_automatic_screen(data, scenario, details)
     discovery, confirmation = details['discovery_count'], details['validation_count']
     mode, seeds = match_seeds(data, discovery + confirmation)
@@ -1711,6 +1720,15 @@ def job_analytics(job,quality=None):
         return value
 
 def persist(job):
+    """Save an experiment. One that has ended without a finished match is then let go; see desktop_unkept."""
+    with LOCK:
+        if desktop_unkept.gone(job):return
+        if desktop_unkept.empty(job):job['unkept']=True
+        else:job.pop('unkept',None)
+        write_job(job)
+        if job.get('unkept') and not desktop_unkept.drop(sys.modules[__name__],job):job.pop('unkept')
+
+def write_job(job):
     from desktop_storage import write_text_atomic, job_json_parts, publish_summary, write_history_files
     import desktop_match_log
     with LOCK:
@@ -1735,7 +1753,7 @@ def persist(job):
         def retry():
             with LOCK:
                 job.pop('_summary_timer', None)
-                if directory.exists() and not publish():
+                if directory.exists() and JOBS.get(job['id']) is job and not publish():
                     schedule()
 
         def schedule():
@@ -1760,19 +1778,19 @@ def points_gaps(job,runs):
 
     By the filter of the results page (splitQuery): '' for all matches, 'quality=even' and so on.
     """
-    pairs={}
+    pairs,measure={},desktop_points.stored(job)
     for run in runs:
         # Without a schedule A and B play at home.
         spec=(job.get('schedule') or {}).get(run['variant']) or {'group':run['variant'],'venue':'H','tested_side':0,'opponent_key':None}
         side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
         if any(value is None for team in both for value in team):continue
-        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=desktop_points.measures(
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=measure.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
-    gaps={'':desktop_points.of_pairs(pairs)}
+    gaps={'':measure.of_pairs(pairs)}
     for quality in {key[1]for key in pairs}-{None}:
-        gaps['quality='+quality]=desktop_points.of_pairs({key:found for key,found in pairs.items()if key[1]==quality})
+        gaps['quality='+quality]=measure.of_pairs({key:found for key,found in pairs.items()if key[1]==quality})
     return gaps
 
 # How often a running tactical experiment refreshes its results table.
@@ -2212,6 +2230,11 @@ def read_inputs(job,waited=False):
     return inputs,{key:value for key,value in draft.items()if key not in before or before[key]is not value}
 
 
+def resuming(job,done=None,total=None):
+    """How far the experiment is with continuing, for the page: reading it, checking its finished matches, or neither."""
+    with LOCK:job['resuming']=None if done is None else {'done':done,'total':total}
+
+
 def resume_job(job,workers,read=None):
     """Needs LOCK. ``read``: what read_inputs returned for it just before."""
     if read and JOBS.get(job['id'])is not job:raise ValueError('任务不存在')
@@ -2220,7 +2243,7 @@ def resume_job(job,workers,read=None):
         (scenarios,seeds,planned),added=read;job.update(added)
     else:scenarios,seeds,planned=saved_inputs(job,False)
     if job.get('failures'):job.setdefault('failure_history',[]).extend(copy.deepcopy(job['failures']))
-    job.update(status='queued',workers=workers,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
+    job.update(status='queued',workers=workers,resuming=None,failures=[],error=None,eta_seconds=None,pausable=False,_cancel=False);waiting_stage(job)
     persist(job);POOL.submit(resume_checked,job,scenarios,seeds,planned)
 
 
@@ -2230,7 +2253,7 @@ def resume_checked(job,scenarios,seeds,planned):
     job['pausable']=True
     try:
         def progress(done,total):
-            with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}'
+            with LOCK:job['stage']=f'正在核对已完成比赛 {done}/{total}';resuming(job,done,total)
         # The line-ups of a season follow from its earlier matches, so it is worked out again first.
         checked=not job.get('season') or planned.restore(job,progress)
         if checked:checked=check_finished_runs(job,dict(scenarios),planned,progress)
@@ -2238,6 +2261,7 @@ def resume_checked(job,scenarios,seeds,planned):
         with LOCK:
             job.update(status='error',error=str(error),stage=None);released(job);persist(job)
         return
+    finally:resuming(job)
     if checked is False:
         with LOCK:
             job.update(status=stopped_status(job),stage=None);as_before_more(job);released(job);persist(job)
@@ -2397,7 +2421,8 @@ class TacticsApi:
             try:return self.send(desktop_player_display.result_labels(SAVE_LIBRARY,directory,variants))
             except (OSError,ValueError) as error:return self.send({'error':str(error)},400)
         if len(parts)>=3 and parts[:2]==['api','jobs']:
-            with LOCK:job=JOBS.get(parts[2])
+            with LOCK:job=JOBS.get(parts[2]);told=None if job else desktop_unkept.told(parts[2])
+            if told and len(parts)==3:return self.send(told)
             exported=packed=None
             if job:
                 try:
@@ -2776,7 +2801,7 @@ class TacticsApi:
                             'entries':copy.deepcopy(pool_summary['entries']),'draws':{str(seed):index for seed,index in pool_draws.items()}}
                         provenance['configs']=copy.deepcopy(configs)
                     (directory/'provenance.json').write_text(json.dumps(provenance,indent=2),encoding='utf8')
-                    job={'batch_schema':1,'fork_version':FORK_VERSION,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode}
+                    job={'batch_schema':1,'fork_version':FORK_VERSION,'pack_logs':True,'workers':workers,'failures':[],'active':[],'id':key,'status':'queued','completed':0,'total':len(seeds)*len(variants),'runs':[],'metrics':{},'created':time.time(),'output_dir':str(directory),'_dir':directory,'seed_mode':seed_mode,'figures':desktop_points.saved()}
                     tested_side=episode['tested_side'] if episode else (retest_fixture['tested_side'] if retest_fixture else 0)
                     name_base=experiment_context.run_name(reference,scenario,setups,tested_side)
                     if tactical_details is not None:name_base=desktop_locale.localize(tactical_analysis.LABELS[tactical_details['kind']])
@@ -2872,14 +2897,22 @@ class TacticsApi:
                 workers=experiment_workers(data)
                 job=JOBS.get(data['id'])
                 if not job:raise ValueError('任务不存在')
-                load_runs(job)
                 with LOCK:
-                    desktop_engine.require_available(ENGINE_COMPATIBILITY)
                     if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
-                read=read_inputs(job)
-                with LOCK:
-                    resume_job(job,desktop_queue.own_workers(job,workers),read)
-                    if POOL.entry(job):POOL.move(job,0)
+                    resuming(job,0)
+                try:
+                    load_runs(job)
+                    with LOCK:
+                        desktop_engine.require_available(ENGINE_COMPATIBILITY)
+                        if job['status']in ('queued','running')or '_runner' in job:raise ValueError('该实验正在运行或已在队列中')
+                    read=read_inputs(job)
+                    with LOCK:
+                        resume_job(job,desktop_queue.own_workers(job,workers),read)
+                        if POOL.entry(job):POOL.move(job,0)
+                finally:
+                    with LOCK:
+                        # Its turn may have come already.
+                        if (job.get('resuming') or {}).get('total') is None:resuming(job)
                 return self.send({'id':job['id']},202)
             if path=='/api/queue/move':
                 with LOCK:POOL.move(JOBS.get(data.get('id')),integer(data.get('place'),0,100000,'队列位置'))
@@ -3002,6 +3035,7 @@ def initialize_service():
     import desktop_match_log
     folders = {p.parent for filename in ('summary.json','summary.pending.json',desktop_match_log.EXPERIMENT,desktop_match_log.PENDING)
                for p in RUNS.glob('*/'+filename)}
+    desktop_unkept.HIDDEN.clear()
     queued=POOL.saved();listed=sorted(folders,reverse=True);named={*queued['waiting'],*queued['paused']}
     from desktop_storage import publish_summary, read_history_index, read_summary, summary_stamp, write_history_files
 
@@ -3022,9 +3056,12 @@ def initialize_service():
                     if stamp:write_history_files(folder,job,stamp);del job['runs']
                 job['_one_file']=True
             job['_dir']=folder
-            job['output_dir']=str(folder)
+            job['output_dir']=str(folder);job.pop('resuming',None)
             with LOCK:
-                if job.get('status')in ('queued','running'):POOL.interrupted(job,queued)
+                unended=job.get('status')in ('queued','running')
+                if unended:POOL.interrupted(job,queued)
+                if not desktop_unkept.listed(sys.modules[__name__],job,unended):return True
+                if desktop_unkept.told(job['id']) or job.get('unkept'):return True
                 JOBS[job['id']]=job
                 if unpublished: persist(job)
         except (ValueError,OSError,KeyError):pass

@@ -2,6 +2,7 @@
 import math
 import random
 import unittest
+import unittest.mock
 
 import source_path
 import desktop_attribute_analysis as attributes
@@ -32,7 +33,8 @@ def settings(sizes, target=.11, contexts=2, measure='points', sd=plan.SD, **more
     value = dict(options=[{'factor': f} for f, n in enumerate(sizes) for _ in range(n)], direction='improve',
                  interactions='flag', contexts=[{'side': i % 2} for i in range(contexts)], target=target, sd=sd,
                  design_key='points', seed_start=5, seed_step=2654435769, forbidden=[], confidence=.95,
-                 automatic=plan.VERSION, **({'measure': measure} if measure else {}), **more)
+                 automatic=plan.VERSION, **({'measure': measure, 'figures': points.saved()} if measure else {}))
+    value.update(more)
     plan.make_plan(value)
     return value
 
@@ -49,25 +51,28 @@ def play(value, rng, gain=lambda active: 0.):
 
 
 class Measure(unittest.TestCase):
-    def test_a_match_counts_by_its_calm_score_from_the_tested_side(self):
+    def test_a_match_counts_by_all_figures_from_the_tested_side(self):
         run = match(random.Random(1), 'x', 1)
         (a, b), score = run['statistics']['teams'], run['result']['score']
-        wanted = points.measures(score[1], score[0], b['xg'], a['xg'], b['shots'], a['shots'],
-                                 b['shots_on_target'], a['shots_on_target'])[2]
-        new, old = {'measure': 'points'}, {}
-        self.assertAlmostEqual(plan.outcome(new, run, 1), wanted)
-        self.assertAlmostEqual(plan.outcome(new, run, 1, 'underdog'), .75 * wanted)
+        wanted = points.now().measures(score[1], score[0], b['xg'], a['xg'], b['shots'], a['shots'],
+                                 b['shots_on_target'], a['shots_on_target'])
+        new, calm, old = {'target': .11, 'figures': points.saved()}, {'target': .11, 'measure': 'points'}, {'target': .2}
+        self.assertEqual(plan.outcome(new, run, 1), wanted)
+        # Points won count in full between unequal teams, the two scores for less.
+        for factor, got, full in zip((1, .75, .75), plan.outcome(new, run, 1, 'underdog'), wanted):
+            self.assertAlmostEqual(got, factor * full)
+        self.assertAlmostEqual(plan.outcome(calm, run, 1, 'underdog'), .75 * wanted[2])
         self.assertAlmostEqual(plan.outcome(old, run, 1, 'underdog'), b['xg'] - a['xg'])
 
     def test_the_usual_spread_is_that_of_the_calm_score(self):
-        self.assertAlmostEqual(plan.SD, math.sqrt(points.LUCK[2][2]), delta=.01)
+        self.assertAlmostEqual(plan.SD, points.now().spread, delta=.01)
 
-    def test_the_offered_gaps_need_about_as_many_matches_as_the_xg_ones(self):
-        for xg, gap in ((.1, .05), (.2, .11), (.3, .16), (.6, .32)):
-            for sizes in ([1], [3], [2] * 6, [3] * 15):
-                old = settings(sizes, xg, measure=None, sd=plan.SD_XG)['plan']['typical']
-                new = settings(sizes, gap)['plan']['typical']
-                self.assertAlmostEqual(new / old, 1, delta=.2, msg=(xg, sizes, old, new))
+    def test_a_plan_counts_with_the_error_of_the_estimate(self):
+        for sizes in ([1], [3], [2] * 6):
+            more = [settings(sizes, gap)['plan']['typical'] / settings(sizes, gap, figures=None)['plan']['typical'] for gap in (.05, .11, .32)]
+            self.assertEqual(more, sorted(more, reverse=True))     # it counts most where the gap is small
+            self.assertGreater(more[0], 2)
+            self.assertLess(more[-1], 1.6)
 
 
 class Automatic(unittest.TestCase):
@@ -132,16 +137,116 @@ class Attributes(unittest.TestCase):
     def test_gains_are_in_estimated_points_with_the_xg_difference_beside_them(self):
         case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x', matchup='underdog')
         value = dict(side=0, cases=[case], tested_slots=[0], exploration_seeds=[1, 2], validation_seeds=[3, 4],
-                     measure='points', candidate_threshold=.01, strong_threshold=.03, selection_policy='dual_v1')
+                     measure='points', figures=points.saved(), candidate_threshold=.01, strong_threshold=.03, selection_policy='dual_v1')
         rng = random.Random(5)
         runs = [match(rng, label, seed, gain) for label, gain in (('B', 0), ('V', 2.)) for seed in range(1, 5)]
         row, = attributes.research_report(runs, value)
         by = {(run['variant'], run['seed']): run for run in runs}
-        wanted = sum(plan.calm_score(by['V', s], 0, 'underdog') - plan.calm_score(by['B', s], 0, 'underdog') for s in (3, 4)) / 2
+        # Two matches are far too few for anything but the last of the figures.
+        wanted = sum(plan.outcome(value, by['V', s], 0, 'underdog')[-1] - plan.outcome(value, by['B', s], 0, 'underdog')[-1] for s in (3, 4)) / 2
         self.assertAlmostEqual(row['xg_difference_per_three'], wanted)
         self.assertNotAlmostEqual(row['metrics']['xg_difference']['delta'], wanted)
-        old, = attributes.research_report(runs, {k: v for k, v in value.items() if k != 'measure'})
+        old, = attributes.research_report(runs, {k: v for k, v in value.items() if k not in ('measure', 'figures')})
         self.assertAlmostEqual(old['xg_difference_per_three'], row['metrics']['xg_difference']['delta'])
+
+    def test_many_matches_do_not_remove_the_error_of_the_estimate(self):
+        case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x')
+        value = dict(side=0, cases=[case], tested_slots=[0], exploration_seeds=[1], validation_seeds=list(range(2, 402)),
+                     measure='points', figures=points.saved(), selection_policy='dual_v1')
+        rng = random.Random(6)
+        runs = [match(rng, label, seed) for label in 'BV' for seed in range(1, 402)]
+        found, = attributes.research_report(runs, value)
+        alone, = attributes.research_report(runs, {**value, 'figures': None})
+        self.assertGreater(found['standard_error'], 1.1 * alone['standard_error'])
+        self.assertLess(found['freedom'], 399)
+        self.assertEqual(alone['freedom'], 399)
+
+
+def goal_difference(figures):
+    return lambda goals, conceded, *_: (float(goals - conceded), max(-2., min(2., goals - conceded))), (False, False)
+
+
+class AnotherMeasure(unittest.TestCase):
+    """The one place to change: plans, verdicts, ranges and the page follow FIGURES."""
+    figures = dict(points.FIGURES, version=99, formula='goal difference', misfit=(0., .01), worth_error=(0., 0.),
+                   luck=((2.9, 2.2), (2.2, 2.)), least=40)
+
+    def setUp(self):
+        for name, value in (('FIGURES', self.figures), ('FORMULAS', {**points.FORMULAS, 'goal difference': goal_difference})):
+            patch = unittest.mock.patch.object(points, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_plan_verdict_and_range_follow(self):
+        value = settings([1, 1], .32, sd=points.now().spread)
+        self.assertEqual(value['figures']['version'], 99)
+        self.assertGreater(value['plan']['typical'], 1.2 * settings([1, 1], .32, figures=dict(self.figures, misfit=(0., .0001)),
+                                                                  sd=points.now().spread)['plan']['typical'])
+        value = settings([1, 1], .9, sd=points.now().spread)
+        table, runs = play(value, random.Random(3), lambda active: 1.2 * (0 in active))
+        found = table['options'][0]['retest']
+        self.assertEqual(found['state'], 'real')
+        # The gap is one of goals now, by the weights for so many matches.
+        goals = []
+        for tested in ((0,), ()):
+            rows = [run['result']['score'][::-1 if value['contexts'][context]['side'] else 1] for run in runs
+                    for active, context in [plan.parse_label(value, run['variant'])] if active == tested]
+            goals.append(sum(max(-2, min(2, a - b)) for a, b in rows) / len(rows))
+        self.assertAlmostEqual(found['delta'], goals[0] - goals[1], delta=.35)
+        self.assertGreater(found['high'] - found['low'], 2 * 1.96 * (2 * .01) ** .5 * .9)    # more than the new misfit alone
+
+    def test_the_page_follows(self):
+        page = points.for_page()
+        self.assertEqual((page['least'], len(page['xg']), page['ranges']['even'][0][0]), (40, 40, 40))
+        self.assertEqual(page['ranges']['even'][0][1], round(points.now().usual_range(40), 4))
+
+    def test_manual_labs_follow(self):
+        value = dict(measure='points', figures=points.saved(), exploration_seeds=list(range(8)), validation_seeds=[],
+                     cases=[dict(phase=0, slot=1, group='g', entries=[{'baseline': 'B', 'variant': 'V', 'side': 0}])])
+        rng = random.Random(4)
+        runs = [match(rng, label, seed) for label in 'BV' for seed in range(8)]
+        def clipped(label):
+            return sum(max(-2, min(2, a - b)) for a, b in (run['result']['score'] for run in runs if run['variant'] == label)) / 8
+        row, = tactical.report(runs, value)
+        self.assertAlmostEqual(row['exploration']['estimated_delta'], clipped('V') - clipped('B'))
+
+
+class Stored(unittest.TestCase):
+    def test_an_experiment_goes_on_with_the_figures_it_was_planned_with(self):
+        value, tables = settings([2, 1], .32), []
+        for figures in (points.FIGURES, dict(points.FIGURES, version=100, misfit=(0., .01, .02))):
+            with unittest.mock.patch.object(points, 'FIGURES', figures):
+                tables.append(play(value, random.Random(9), lambda active: .6 * (0 in active))[0])
+        self.assertEqual(*tables)
+
+    def test_labs_from_before_keep_what_they_were_judged_by(self):
+        self.assertEqual(points.stored({'target': .11, 'measure': 'points'}).version, 2)
+        self.assertEqual(points.stored({'cases': []}).version, 1)
+        self.assertEqual(points.stored({}).version, points.FIGURES['version'])
+
+
+class ErrorOfTheEstimate(unittest.TestCase):
+    def test_options_worth_nothing_are_called_real_no_more_often_than_promised(self):
+        """Every tactic earns a little more or less than its scores say, and no number of matches shows it."""
+        measure, value, rng = points.now(), settings([1], .22), random.Random(7)
+        mix = [[0.] * 3 for _ in range(3)]
+        for a in range(3):
+            for b in range(a + 1):
+                rest = measure.luck[a][b] - sum(mix[a][c] * mix[b][c] for c in range(b))
+                mix[a][b] = math.sqrt(rest) if a == b else rest / mix[b][b]
+        false = 0
+        for _ in range(150):
+            cells = {cell: {} for cell in ((), (0,))}
+            wrong = {cell: [rng.gauss(0, math.sqrt(miss)) for miss in measure.misfit] for cell in cells}
+            while True:
+                claims, needs, *_ = plan.retest(value, [0], [], cells)
+                if not needs:
+                    break
+                for cell, index in needs:
+                    a, b, c = rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)
+                    cells[cell][index] = tuple(off + row[0] * a + row[1] * b + row[2] * c for off, row in zip(wrong[cell], mix))
+            false += claims[0]['state'] == 'real'
+        self.assertLessEqual(false, 15)     # 7.5 expected at the limit of 5%; more than 15 once in 300 times
 
 
 if __name__ == '__main__':

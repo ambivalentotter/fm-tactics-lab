@@ -219,7 +219,7 @@ function abVerdict(job,{range,n,xgd},matches){
   return [tone,`<span>${verdict}</span> ${abEstimate(estimate,matches)}`];
  }
  // The server never stored an estimate for what was finished before version 19; null is too few matches or no shots.
- const note=estimate===undefined&&!playing?'按净 xG 判断：此实验早于版本 19':estimate===null&&n<100?'估计积分需要每套至少 100 场':'';
+ const note=estimate===undefined&&!playing?'按净 xG 判断：此实验早于版本 19':estimate===null&&n<catalog.points.least?`估计积分需要每套至少 ${catalog.points.least} 场`:'';
  const gap=playing&&range?' '+abEstimate([xgd,...range],matches):'';
  return [abTone(range),`<span>${abNetVerdict(range,playing)}</span>${gap}${note?` <small>${note}</small>`:''}`];
 }
@@ -287,7 +287,7 @@ function abReport(job){
  const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
  const [tone,verdict]=abVerdict(job,abDifference(all),all),chosen=splitQuery(abFilter(job)),part=chosen&&job.points_gaps?.[chosen];
  // What the verdict rests on, and why these matches have no estimate of their own.
- const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<100?' <span>按此筛选每套不足 100 场：没有估计积分。</span>':'');
+ const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<catalog.points.least?` <span>按此筛选每套不足 ${catalog.points.least} 场：没有估计积分。</span>`:'');
  return `<section class="card ab-report"><div class="card-head"><h3>${job.setups?'两套方案对比（A/B）':'两套战术对比'}</h3>${stage?`<span class="tag">${esc(stage.name)}</span>`:''}<strong class="ab-verdict ${tone}" role="status"${abPlaying(job)?' title="还会变化：全部比赛完成后才有最终结论。"':''}>${verdict}</strong></div>
   ${filter?`<div class="combined-tools ab-filter">${filter}${part?`<span class="tiny"><span>所选比赛的估计积分，B − A：</span> ${abEstimate(part,matches)}</span>`:''}${partNote&&`<span class="tiny muted">${partNote}</span>`}</div>`:''}
   <div class="table-scroll"><table class="ab-table ab-summary">${abLineHead(job.setups?'所用方案':'战术')}<tbody>

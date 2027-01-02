@@ -11,6 +11,7 @@ import threading
 
 import desktop_best_tactic as best
 import desktop_legality as legality
+import desktop_points as points
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 
@@ -387,7 +388,7 @@ def plan(app, data, scenario, side, contexts):
     if not found:
         raise ValueError('当前战术没有符合条件的候选项')
     settings = dict(kind='best', best=VERSION, duties=True, legality=legality.RULES, side=side, options=found, forbidden=[],
-                    contexts=[None] * contexts, budget=budget, measure=measure, sd=best.SD, kinds=kinds, phases=phases, slots=slots,
+                    contexts=[None] * contexts, budget=budget, measure=measure, figures=points.saved(), sd=best.SD, kinds=kinds, phases=phases, slots=slots,
                     tactic=own_tactic(app, scenario['teams'][side]), own=described(scenario['teams'][side]), design_key='estimate', seed_start=0, seed_step=1)
     estimate = dict(candidates=len(found), limit=best.MAX_OPTIONS, contexts=contexts, budgets=budgets,
                     default=default, budget=budget,

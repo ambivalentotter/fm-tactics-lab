@@ -220,7 +220,7 @@ function attributeResearchReport(job) {
  const rows = job.attribute_report || [];
  const number = value => value == null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(3)}`;
  const range = row => row.n > 1 && row.standard_error != null
-  ? abRange(row.xg_difference_per_three, row.standard_error, row.n - 1).map(number).join(' ～ ') : '—';
+  ? abRange(row.xg_difference_per_three, row.standard_error, row.freedom ?? row.n - 1).map(number).join(' ～ ') : '—';
  const label = row => esc(catalog.attributes[row.attribute].label);
  // Older experiments were judged by the xG difference.
  const estimated = settings.measure === 'points', measure = estimated ? 'estimated_points' : 'xg_difference', unit = estimated ? '估计积分' : '净 xG';
