@@ -166,8 +166,8 @@ def improved(app, job):
         return None
     base = json.loads((job['_dir'] / 'base000.json').read_text(encoding='utf8'))
     team = best_mode.found_scenario(app, settings, base, chosen)['teams'][settings['side']]
-    name = f'{job["series"]["tactic"][:60]} · {desktop_locale.localize("新版")}'
-    return fm27_tactic_pool.entry_from_team(team, name)
+    # The tactic has the name of the search that found it.
+    return fm27_tactic_pool.entry_from_team(team, job['name'].strip()[:fm27_tactic_pool.MAX_NAME].rstrip())
 
 
 def play_final(app, key, workers=None):
@@ -278,7 +278,7 @@ def row(job):
     if result is None and best.get('gain') is not None and best.get('options') and table.get('stage') != 'done':
         estimate = dict({key: best[key] for key in ('gain', 'low', 'high')}, measure=job['tactical_screen'].get('measure', 'xg'))
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
-    return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
+    return dict(id=job['id'], place=job['series']['place'], tactic=job.get('started_from') or job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
                 resuming=job.get('resuming'), stage=None if job.get('active') else job.get('stage'), open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
                 changes=0 if nothing or not (result or estimate) else len(best.get('changes') or best.get('options') or ()))
 

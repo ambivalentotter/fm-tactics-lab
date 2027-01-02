@@ -98,12 +98,12 @@ class EndedTests(UnkeptCase):
 
     def test_a_number_in_a_name_is_not_given_twice(self):
         with app.LOCK:
-            job = {'id': 'x', 'name': 'Mine #03', 'auto_name_base': 'Mine', 'auto_name_number': 3, '_dir': self.runs/'x'}
+            job = {'id': 'x', 'name': 'Mine #03', 'auto_name_base': 'Mine #', 'auto_name_number': 3, '_dir': self.runs/'x'}
             unkept.remember(app, job)
-        self.assertEqual(json.loads((self.runs/'names.json').read_text(encoding='utf8')), {'Mine': 3})
+        self.assertEqual(json.loads((self.runs/'names.json').read_text(encoding='utf8')), {'Mine #': 3})
         unkept.HIDDEN.clear()
-        found = app.experiment_context.numbered_name('Mine', [*app.JOBS.values(), *unkept.named(app)])
-        self.assertIn('#04', json.dumps(found, ensure_ascii=False))
+        found = app.desktop_experiment_names.numbered(app, 'Mine #', [*app.JOBS.values(), *unkept.named(app)])
+        self.assertEqual(found['name'], 'Mine #04')
 
     def test_a_folder_in_use_is_deleted_as_soon_as_it_is_free(self):
         a, b = self.add(), self.add()
@@ -127,7 +127,7 @@ class StartTests(UnkeptCase):
 
     def test_earlier_ones_without_a_match_are_left_out_and_their_files_untouched(self):
         for status in unkept.ENDED:
-            self.old(status, status, fork_version=18, auto_name_base='Old', auto_name_number=7, name='Old #07')
+            self.old(status, status, fork_version=18, auto_name_base='Old #', auto_name_number=7, name='Old #07')
         self.save('kept')
         # Derived files of the one in the list are written at the start.
         before = {path: content for path, content in self.files().items() if path.parent.name != 'kept'}
@@ -138,8 +138,8 @@ class StartTests(UnkeptCase):
         after = self.files()
         self.assertEqual({path: after.get(path) for path in before}, before)
         self.assertEqual(self.get('/api/queue')['ended'], [])
-        found = app.experiment_context.numbered_name('Old', [*app.JOBS.values(), *unkept.named(app)])
-        self.assertIn('#08', json.dumps(found, ensure_ascii=False))
+        found = app.desktop_experiment_names.numbered(app, 'Old #', [*app.JOBS.values(), *unkept.named(app)])
+        self.assertEqual(found['name'], 'Old #08')
 
     def test_one_interrupted_while_it_was_prepared_is_said_and_gone_and_paused_ones_stay(self):
         folder = self.runs/'20270101_000000_two'
