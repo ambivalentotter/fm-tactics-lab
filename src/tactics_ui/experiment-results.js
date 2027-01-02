@@ -412,26 +412,26 @@ function experimentOverview(job){
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
-function openExperimentPicker(baseline){
+// The past experiment a result is set against.
+function openBaselinePicker(){
  const id=selectedJob.id;
- const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
+ const jobs=history.filter(job=>historyBaseline(selectedJob,[job],job.id));
  const choice=historyBaselines.get(id);
  const dialog=document.createElement('dialog');
  dialog.className='experiment-picker';
- dialog.innerHTML=`<h2>${baseline?'选择历史对照':'历史实验'}</h2>
+ dialog.innerHTML=`<h2>选择历史对照</h2>
   <input type="search" aria-label="查找实验" placeholder="按名称搜索" data-filter>
-  ${baseline?`<div class="experiment-picker-options">
+  <div class="experiment-picker-options">
    <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
-   <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
-  ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
+   <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>
+  <div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===choice?'active':''}" data-experiment="${esc(job.id)}">
    <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${esc(FM27I18n.translate(jobProgress(job)))} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
- const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
+ const entries=[...dialog.querySelectorAll('[data-experiment]')];
  dialog.querySelector('[data-filter]').oninput=event=>{
-  search=event.target.value.trim().toLocaleLowerCase();narrow();
+  const search=event.target.value.trim().toLocaleLowerCase();
+  for(const button of entries)button.hidden=!button.textContent.toLocaleLowerCase().includes(search);
  };
- const narrow=()=>entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
- if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
  const applyChoice=value=>{
   if(value===undefined)historyBaselines.delete(id);else historyBaselines.set(id,value);
   dialog.close();
@@ -440,12 +440,7 @@ function openExperimentPicker(baseline){
  for(const button of dialog.querySelectorAll('[data-baseline]')){
   button.onclick=()=>applyChoice(button.dataset.baseline==='auto'?undefined:false);
  }
- for(const button of entries)button.onclick=async()=>{
-  if(baseline)return applyChoice(button.dataset.experiment);
-  dialog.close();
-  window.scrollTo(0,0);
-  await openJob(button.dataset.experiment);
- };
+ for(const button of entries)button.onclick=()=>applyChoice(button.dataset.experiment);
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -455,10 +450,8 @@ function openExperimentPicker(baseline){
 const historyPickerBind=bind;
 bind=function(){
  historyPickerBind();
- const button=$('#open-experiment-history');
- if(button)button.onclick=()=>openExperimentPicker(false);
  const baseline=$('#choose-history-baseline');
- if(baseline)baseline.onclick=()=>openExperimentPicker(true);
+ if(baseline)baseline.onclick=()=>openBaselinePicker();
 };
 
 document.addEventListener('click',event=>{

@@ -1,0 +1,35 @@
+/* Results: the experiment history, one line for each experiment. */
+.history-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.history-filters :is(input, select) { width: auto; margin: 0; }
+.history-filters #history-search { flex: 1 1 260px; }
+#history-menus { display: flex; gap: 8px; }
+.history-filters .result-filters { margin: 0; }
+.history-filters .result-filters input { width: 130px; }
+/* The same line says how many there are and, after a tick, what can be done with them: no row moves. */
+.history-bar { position: sticky; z-index: 3; inset-block-start: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-block-size: 44px; background: var(--bg); font-size: 12px; }
+.history-bar > span { color: var(--muted); }
+.history-list { padding-block: 0 6px; }
+.history-list > p { padding: 16px; color: var(--muted); }
+.history-block { content-visibility: auto; }
+.history-row, .history-day { display: grid; grid-template-columns: 16px minmax(0, 1fr) 120px minmax(0, 250px) 150px 64px; align-items: center; gap: 12px; padding-inline: 14px; }
+.history-row { min-block-size: 32px; border-block-start: 1px solid #ffffff0a; font-size: 13px; }
+.history-row:hover { background: #ffffff08; }
+.history-row.last { box-shadow: inset 3px 0 #b48be3; }
+.history-row.under .history-name { padding-inline-start: 22px; }
+.history-row > :is(span, time) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.history-row > :is(.history-kind, time) { color: var(--muted); }
+.history-row > :is(.history-count, time) { text-align: end; font-variant-numeric: tabular-nums; }
+.history-list input { width: auto; margin: 0; accent-color: #8c64bb; }
+.history-day { grid-template-columns: 16px minmax(0, 1fr); min-block-size: 42px; padding-block-start: 10px; }
+.history-day h3 { margin: 0; color: var(--muted); font-size: 12px; }
+.history-name { overflow: hidden; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.history-name b { font-weight: 500; }
+.history-name small { margin-inline-start: 6px; color: var(--muted); }
+.history-name i { display: inline-block; width: 16px; font-style: normal; }
+.history-name:focus-visible { outline: 2px solid #8c64bb; outline-offset: -2px; border-radius: 4px; }
+.history-result.up { color: #7fdba6; }
+.history-result.down { color: #e89a8f; }
+@media (max-width: 1000px) {
+  .history-row { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 200px) 90px; }
+  .history-row > :is(.history-kind, time) { display: none; }
+}
