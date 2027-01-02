@@ -8,7 +8,7 @@ const html=fs.readFileSync(path.join(ui,'index.html'),'utf8');
   const element=id=>elements[id]??={hidden:/id="data-settings"[^>]*hidden/.test(html)&&['#data-settings','#engine-settings'].includes(id),disabled:false,textContent:'',value:'',scrollIntoView(){}};
   const context=vm.createContext({window:{addEventListener:(_,action)=>start=action},document:{title:'FM27',querySelector:element},localStorage:{'fm27-a':'1',other:'2'},
    desktopInvoke:desktop?async(name,value)=>{calls.push([name,value]);return 'D:\\Data';}:null,
-   api:async(url,body)=>{calls.push([url,body]);if(answer instanceof Error&&body)throw answer;return url==='/api/data-directory'?{path:'D:\\Data'}:url==='/api/status'?{can_simulate:true,compatible:true,application_version:'v1216',fork_version:19}:answer;}});
+   api:async(url,body)=>{calls.push([url,body]);if(answer instanceof Error&&body)throw answer;return url==='/api/data-directory'?{path:'D:\\Data'}:url==='/api/status'?{can_simulate:true,compatible:true,application_version:'v1216',fork_version:20}:answer;}});
   vm.runInContext(source,context);
   await start();
   // The File menu and the window name both versions, as the app itself gives them.
