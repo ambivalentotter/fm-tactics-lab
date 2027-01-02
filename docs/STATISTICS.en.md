@@ -77,7 +77,7 @@ Every option is played against the unchanged tactic on the same seeds. The two b
 
 **Chance from luck** is a two-sided paired t-test on the change in estimated points, with one value per seed, averaged over the contexts. Its error holds the luck of the matches and what the estimate misses. The smaller figure is the Benjamini-Hochberg adjusted value over all options explored, also in the retest [1].
 
-The Attribute Lab has no such test. Its labels compare the change in the exploration and in the retest with the gains set in the form. About half of the retested attributes that do nothing reach the lower one twice. Only "Stable" asks for more: a gain as far from 0 as four standard errors of a normal distribution. The standard errors and ranges hold both errors.
+In the Attribute Lab only "Stable recommendation" has a test. Its limit for `p` is 5% divided by the number of attributes explored at the position, so if no attribute has an effect, at most 5% of positions get one by mistake. The other labels only compare the change in the exploration and in the retest with the gains set in the form: up to about half of the retested attributes that do nothing reach the lower one twice. The standard errors and ranges hold both errors. With few seeds the degrees of freedom follow from the usual luck of so many matches, not from the luck measured in them.
 
 ## Labs: automatic plan
 

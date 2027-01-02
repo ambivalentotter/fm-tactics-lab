@@ -1374,7 +1374,7 @@ window.FM27EnglishMessages = {
  "“稳定推荐”所需的配对数，不增加场次。": "Pairs needed for a Stable rating. Adds no matches.",
  "“两次达线”和“复测为正”只把收益与所设收益线比较，不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。": "\"Reached twice\" and \"Positive in retest\" only compare the gain with the gains you set. They are not a test: up to about half of the retested attributes that do nothing reach it twice as well. Look at the 95% range.",
  "继续未完成场次即可生成报告。": "Resume remaining matches to get the report.",
- "稳定推荐：两个阶段均达到 +{} 估计积分，至少 {} 对，多数种子和对手为正，且收益远大于误差。": "Stable: both stages reach +{} estimated points, at least {} pairs, most seeds and opponents agree, and the gain is far larger than its error.",
+ "稳定推荐：两个阶段均达到 +{} 估计积分，至少 {} 对，多数种子和对手为正，且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。": "Stable: both stages reach +{} estimated points, at least {} pairs, most seeds and opponents agree, and the gain passes a test: if no attribute has an effect, at most 5% of positions get a Stable attribute by mistake.",
  "稳定推荐：两个阶段均达到 +{} 净 xG，至少 {} 对，多数种子和对手为正，且收益远大于误差。": "Stable: both stages reach +{} xG difference, at least {} pairs, most seeds and opponents agree, and the gain is far larger than its error.",
  "为每个对手生成主场和客场两套战术。首次运行较慢。": "Creates a home and an away tactic for each opponent. The first run is slower.",
  "比赛样本缺少球员资料": "The match sample is missing the player's data",

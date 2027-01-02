@@ -62,6 +62,10 @@ const vm = require('node:vm');
  assert(revised.includes('两次达线：两个阶段的总收益均达到 +0.020'));
  assert(revised.includes('不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。'));
  assert(!/一般推荐|初步关注/.test(revised));
+ assert(revised.includes('多数种子和对手为正，且收益远大于误差。'));
+ // Labs in estimated points test the top label; the text says for what and is translated.
+ const tested=JSON.parse(JSON.stringify(job).replaceAll('"xg_difference":','"estimated_points":'));tested.attribute_screen.measure='points';
+ assert(context.attributeScreenReport(tested).includes('且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。'));
  higher.n=1;
  assert(context.attributeScreenReport(job).includes('探索 2 / 2<br>验证 1 / 2'));
  assert(context.attributeScreenReport(job).includes('<td>—</td><td>—</td><td>Finishing</td>'));

@@ -162,6 +162,9 @@ def planned_matches(details, variant_count):
     return exploration + len(details['validation_seeds']) * validation_variants
 
 
+STABLE_RISK = .05
+
+
 def research_report(runs, details):
     """Average fixed opponents within seed before estimating uncertainty.
 
@@ -170,8 +173,9 @@ def research_report(runs, details):
     Exploration selects a configurable number of attributes per slot above a
     configurable gain. Disjoint validation seeds assess them; the tiers
     'preliminary' and 'recommended' only compare the means with the thresholds,
-    which is no test. 'stable' asks for a gain far beyond its standard error, which
-    holds the luck of the matches and what the estimate itself misses.
+    which is no test. 'stable' also passes a test: if no attribute has an effect, a
+    position has one by mistake at most as often as STABLE_RISK. Standard errors hold
+    the luck of the matches and what the estimate itself misses.
     """
     indexed = {}
     for run in runs:
@@ -303,8 +307,9 @@ def research_report(runs, details):
                           and (row['positive_seed_rate'] or 0) >= .6 and opponent_rate >= .67)
                 general = exploration_delta >= candidate_threshold and row['xg_difference_per_three'] >= candidate_threshold
                 if dual:
-                    # As rare by luck as four standard errors of a normal distribution, also with few pairs.
-                    far = points.critical(math.erfc(4 / math.sqrt(2)) / 2, round(row['freedom'], 1)) if estimated and row['freedom'] else 4
+                    # A test at 5% for all attributes explored at this position, not for those retested only: the
+                    # exploration prefers attributes the estimate flatters, and it flatters them in the retest too.
+                    far = points.critical(STABLE_RISK / len(candidates), round(row['freedom'], 1)) if estimated and row['freedom'] else 4
                     general = general or (row['exploration']['xg_difference_per_point']['delta'] >= candidate_threshold / increase
                         and row['xg_difference_per_point'] >= candidate_threshold / increase)
                     stable = (exploration_delta >= strong_threshold

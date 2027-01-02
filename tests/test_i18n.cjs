@@ -185,6 +185,10 @@ async function environment(system,browser){
  const html=report.attributeScreenReport({id:'x',name:'Test',status:'complete',completed:8,total:8,attribute_report:[row],
   attribute_screen:{schema:2,side:0,home_away:true,players:'automatic',matchups:[],tested_slots:[0],cases:[row],opponent_names:['Opponent'],seed_count:4,
    exploration_seeds:[1,2,3,4],validation_seeds:[5,6,7,8],candidate_threshold:.02,strong_threshold:.05,candidate_limit:5,recommendation_limit:3}});
+ // The labels of the attribute lab, in estimated points and in xG difference.
+ for(const text of ['稳定推荐：两个阶段均达到 +0.030 估计积分，至少 8 对，多数种子和对手为正，且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。',
+  '稳定推荐：两个阶段均达到 +0.050 净 xG，至少 8 对，多数种子和对手为正，且收益远大于误差。','复测为正：验证收益为正。两次达线：两个阶段的总收益均达到 +0.010 估计积分，或每点收益均达到 +0.0033。',
+  '“两次达线”和“复测为正”只把收益与所设收益线比较，不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。'])assert.doesNotMatch(translate(text),/[\u3400-\u9fff]/);
  const shown=html.split(/<[^>]*>/).filter(piece=>/[\u3400-\u9fff]/.test(piece)).map(piece=>translate(piece));
  assert.ok(shown.length>10);
  assert.deepEqual(shown.filter(piece=>/[\u3400-\u9fff]/.test(piece)),[]);
