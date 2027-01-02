@@ -85,6 +85,7 @@ class WorkerSessionTests(unittest.TestCase):
   threads=[]
 
   class Process:
+   pid=0
    def __init__(self,command,**kwargs):
     manifest=Path(command[2]).read_text(encoding='utf8').splitlines()
     self.log=Path(manifest[4])
@@ -124,6 +125,9 @@ class WorkerSessionTests(unittest.TestCase):
    def poll(self):
     return self.returncode
 
+   def wait(self,timeout=None):
+    return self.returncode
+
    def communicate(self):
     return b'',None
 
@@ -151,6 +155,7 @@ class WorkerSessionTests(unittest.TestCase):
   threads=[];starts={};lock=threading.Lock()
 
   class Process:
+   pid=0
    def __init__(self,command,**kwargs):
     manifest=Path(command[2]).read_text(encoding='utf8').splitlines()
     self.logs=[Path(manifest[4+5*index]) for index in range(int(manifest[1]))]
@@ -180,6 +185,7 @@ class WorkerSessionTests(unittest.TestCase):
      pending.replace(ack)
     self.returncode=0
    def poll(self):return self.returncode
+   def wait(self,timeout=None):return self.returncode
    def communicate(self):return b'',None
 
   tasks=[dict(path=self.root/f'{seed}.jsonl',config=self.root/'input.bin',seed=seed,
@@ -248,6 +254,7 @@ class WorkerSessionTests(unittest.TestCase):
   runner.workers=1;runner.cleanup_timeout=.05
 
   class Process:
+   pid=0
    def __init__(self,command,**kwargs):
     manifest=Path(command[2]).read_text(encoding='utf8').splitlines()
     log=Path(manifest[4]);self.stdout=io.BytesIO();self.returncode=None

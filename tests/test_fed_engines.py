@@ -194,7 +194,7 @@ class FedEngines(unittest.TestCase):
         self.assertTrue(results[0]['failed']);self.gone(40)
 
     def test_an_engine_without_progress_is_stopped(self):
-        runner=self.runner(hang=['1',str(warm.replacement_seed(1))]);runner.timeout=2;runner.cleanup_timeout=1;results=[]
+        runner=self.runner(hang=['1',str(warm.replacement_seed(1))],hang_for=10);runner.timeout=2;runner.cleanup_timeout=1;results=[]
         with self.assertRaises(RuntimeError):runner.run(self.tasks(range(4)),results.append)
         self.gone()
 

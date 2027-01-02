@@ -39,7 +39,7 @@ while True:
     if log.exists():close(187)
     if seed in rules.get('crash',()):log.write_text('{"event":"started"}\n');os._exit(3)
     if claim(f'crash_{seed}'):crash(log)
-    if claim(f'hang_{seed}'):log.write_text('');time.sleep(60)
+    if claim(f'hang_{seed}'):log.write_text('');time.sleep(20)
     if seed in rules.get('hang',()):(home/f'hanging_{seed}').write_text('');time.sleep(rules.get('hang_for',60))
     time.sleep(rules.get('match',{}).get(seed,.02))
     broken=home/f'damage_{seed}';text=''

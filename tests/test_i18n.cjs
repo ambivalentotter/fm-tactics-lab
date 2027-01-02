@@ -48,9 +48,9 @@ async function environment(system,browser){
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 2 次'),'2 engines restarted');
  assert.equal(en.context.window.FM27I18n.translate('重新启动引擎 1 次'),'1 engine restarted');
  assert.equal(en.context.window.FM27I18n.translate('重赛 1 场'),'1 match replayed');
- const cause='引擎意外结束，代码 0xC0000005，game_plugin.dll';
+ const cause='引擎意外结束，代码 0xC0000005 (game_plugin.dll)';
  assert.equal(en.context.window.FM27I18n.translate(`比赛引擎连续 5 次意外结束，其间没有完成任何比赛。原因：${cause}。已完成的比赛已保留，可继续此实验`),
-  'The match engine ended unexpectedly 5 times in a row without finishing a match. Cause: the engine ended unexpectedly, code 0xC0000005, game_plugin.dll. Finished matches are kept; the experiment can be resumed.');
+  'The match engine ended unexpectedly 5 times in a row without finishing a match. Cause: the engine ended unexpectedly, code 0xC0000005 (game_plugin.dll). Finished matches are kept; the experiment can be resumed.');
  // Where an opponent's tactic comes from is a sentence of the app, also when the save's data hold it as a field.
  {
   const origin='教练偏好预设 · Coach · 边路进攻 · 主偏好 4-2-2-2 / 次偏好 4-2-2-2 · 按同风格最接近阵型匹配；非当天实战还原。',line=text(origin);

@@ -2,11 +2,14 @@
 
 On a full computer a match can take many times as long as usual and is no fault. An engine stands still
 when it has used next to no processor time for the whole limit, and runs in circles when it has used up
-the limit in processor time without finishing anything.
+the limit in processor time without finishing anything. One that does a little now and then, as a hanging
+engine with a waiting loop does, has ten times the limit by the clock.
 """
 import ctypes
 import os
 
+LONGEST = 10  # limits by the clock, whatever the engine does
+ASLEEP = 30  # seconds without a look: the computer slept, or had no time for this program either
 IDLE = .01  # of the clock: waiting threads use less than this, a working engine on a full computer more
 
 
@@ -78,15 +81,17 @@ class EngineWork:
     def stuck(self, limit, since, now):
         """Whether the engine got nowhere since ``since``, the time of its last progress."""
         pause = limit / 8
-        # After a gap the computer slept, or had no time for this process either: the count begins again.
-        if since != self.since or now - self.looked > 4 * pause:
+        # After a gap the count begins again.
+        if since != self.since or now - self.looked > max(ASLEEP, 4 * pause):
+            self.slept = 0 if since != self.since else self.slept + now - self.looked
             self.since, self.looked, self.first = since, now, None
             return False
         if now - self.looked < pause:
             return False
         self.looked, total = now, self.measure(self.pid)
-        if total is None:
-            return now - since > limit
+        awake = now - since - self.slept
+        if total is None or awake > LONGEST * limit:
+            return awake > limit
         if self.first is None:
             self.first = self.window = total
             self.opened = now

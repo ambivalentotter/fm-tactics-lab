@@ -105,7 +105,7 @@ def ended_because(returncode,rows,hung):
     if hung:return '引擎长时间没有进展'
     module=next((row.get('module')for row in reversed(rows)if row.get('event')=='native_av_diagnostic'),None)
     code=f'0x{returncode&0xffffffff:08X}'if returncode>255 or returncode<0 else str(returncode)
-    return f'引擎意外结束，代码 {code}'+(f'，{module}'if module else'')
+    return f'引擎意外结束，代码 {code}'+(f' ({module})'if module else'')
 
 
 def original_name(path):

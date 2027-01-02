@@ -277,12 +277,12 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // So are those of a proof, which are not in its matches but were played.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:{...proof(1,'better',.8,.1,1.5),early:'clear',matches:{own:118,new:118},unusable:4},result:{verdict:'better'}});
- assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
+ assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target, or without a partner on the same seed\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
  // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
  {
   const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};
   for(const table of [search,done]){
-   assert.match(show('running',{...table,unusable:1204}).text,/Matches left out of the search: 1,204, without goals, shots or shots on target\./);
+   assert.match(show('running',{...table,unusable:1204}).text,/Matches left out of the search: 1,204, without goals, shots or shots on target, or without a partner on the same seed\./);
    assert.equal(show('running',{...table,unusable:0}).html,show('running',table).html);
   }
   assert.equal(english('最多只有 800 场搜索比赛可用（共 2000 场），无法继续搜索：1200 场没有进球、射门或射正数据。'),

@@ -82,7 +82,7 @@ class Repair(unittest.TestCase):
         self.whole(self.play(runner, range(8)), range(8))
         faults = self.faults(runner)
         self.assertEqual((runner.engine_restarts, len(faults), runner.replays), (2, 2, {}))
-        self.assertIn('0xC0000005，game_plugin.dll', faults[0]['cause'])
+        self.assertIn('0xC0000005 (game_plugin.dll)', faults[0]['cause'])
 
     def test_a_crash_in_a_match_plays_it_again_with_its_seed(self):
         for able in (ABLE, {**ABLE, 'event_telemetry_version': 0}):
@@ -169,11 +169,15 @@ class Work(unittest.TestCase):
                 return self.now
 
     def test_a_slow_engine_is_not_a_hanging_one(self):
-        self.assertIsNone(self.look(lambda now: now * .05))
+        self.assertIsNone(self.look(lambda now: now * .05, until=700))
 
     def test_an_engine_without_work_is_noticed(self):
         self.assertLessEqual(self.look(lambda now: 3), 100)
         self.assertLessEqual(self.look(lambda now: min(now, 30)), 200)
+
+    def test_an_engine_that_only_waits_in_a_loop_is_noticed_in_the_end(self):
+        found = self.look(lambda now: now * .05, until=2000)
+        self.assertTrue(800 <= found <= 820, found)
 
     def test_an_engine_that_runs_in_circles_is_noticed(self):
         self.assertLessEqual(self.look(lambda now: now), 110)
@@ -187,7 +191,7 @@ class Work(unittest.TestCase):
 
     def test_progress_begins_the_count_again(self):
         watch = work.EngineWork(1, lambda pid: 3)
-        self.assertFalse(any(watch.stuck(80, now // 50, now) for now in range(1000)))
+        self.assertFalse(any(watch.stuck(80, now // 50 * 50, now) for now in range(1000)))
 
     def test_the_time_of_an_engine_and_of_what_it_started_is_counted(self):
         code = "import subprocess,sys;subprocess.run([sys.executable,'-S','-c','import time\\nwhile time.process_time()<1:pass\\ntime.sleep(20)'])"
