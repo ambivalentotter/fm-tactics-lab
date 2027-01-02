@@ -628,13 +628,15 @@ class _Change:
             found = {}
             one = ('SELECT f.{0} tactic, i.experiment job, i.{0}_name name, i.{0}_whole whole, i.n n FROM fixtures f JOIN inputs i ON i.fixture=f.id '
                    f'WHERE f.{{0}} IN ({places}) AND f.home<>f.away')
-            # Against itself a match counts once, for the side that was entered whole.
+            # Against itself a match counts once, for the side that was entered whole. The other side only adds its name.
             itself = ('SELECT f.home, i.experiment, CASE WHEN i.away_whole>i.home_whole THEN i.away_name ELSE i.home_name END, '
                       f'MAX(i.home_whole, i.away_whole), i.n FROM fixtures f JOIN inputs i ON i.fixture=f.id WHERE f.home IN ({places}) AND f.home=f.away')
+            other = ('SELECT f.home, i.experiment, CASE WHEN i.away_whole>i.home_whole THEN i.home_name ELSE i.away_name END, 0, 0 '
+                     f'FROM fixtures f JOIN inputs i ON i.fixture=f.id WHERE f.home IN ({places}) AND f.home=f.away AND i.n>0')
             for tactic, job, test, name, whole, count in self.db.execute(
                     'SELECT p.tactic, p.job, e.test, n.text, MAX(p.whole), SUM(p.n) FROM '
-                    f'({one.format("home")} UNION ALL {one.format("away")} UNION ALL {itself}) p '
-                    'JOIN experiments e ON e.id=p.job JOIN names n ON n.id=p.name GROUP BY 1, 2, 4', some * 3):
+                    f'({one.format("home")} UNION ALL {one.format("away")} UNION ALL {itself} UNION ALL {other}) p '
+                    'JOIN experiments e ON e.id=p.job JOIN names n ON n.id=p.name GROUP BY 1, 2, 4', some * 4):
                 for scope in range(test, ALL + 1):
                     called, jobs, entered = found.setdefault((scope, tactic), (Counter(), Counter(), set()))
                     called[test, name] += count

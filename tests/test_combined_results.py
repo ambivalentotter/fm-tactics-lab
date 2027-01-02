@@ -241,6 +241,15 @@ class Matching(Case):
         [row] = self.record(jobs, mine)['rows']
         self.assertEqual((row['itself'], row['n'], row['won'], row['lost'], row['net']), (True, 2, 1, 1, .25))
 
+    def test_a_tactic_against_itself_under_another_name_counts_once(self):
+        mine, twin = scenario('Mine'), scenario('Twin')
+        jobs = [self.experiment({'B': against(mine, twin), 'V': mine}, [match('B', 1, 2.0), match('B', 2, 1.0), match('V', 3, 1.0)])]
+        item = next(item for item in self.listed(jobs) if item['name'])
+        self.assertEqual((item['name'], item['also'], item['matches']), ('Mine', ['Twin'], 3))
+        record = self.record(jobs, mine)
+        self.assertEqual([(job['id'], job['n']) for job in record['experiments']], [('exp1', 3)])
+        self.assertEqual(sum(row['n'] for row in record['rows']), 3)
+
     def test_a_squad_too_large_for_the_home_side_still_has_a_record(self):
         base = scenario()
         squads = [len(team['players']) for team in app.DEFAULT['teams']]
