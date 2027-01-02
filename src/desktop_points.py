@@ -221,6 +221,39 @@ def usual_ranges():
     return {quality: [(size, round(usual_range(size, quality), 4)) for size in sizes] for quality in QUALITY}
 
 
+# One tactic ---------------------------------------------------------------------------
+
+@lru_cache(4096)
+def level(goals, conceded):
+    """The points a match with so many goals would bring on average, seen from one side, whoever the opponent is.
+
+    The goal score is made for gaps between tactics. Here the two teams of the match are the two sides of the gap:
+    half of it is added to the middle, the points of both teams in this match divided by two. The chances are left
+    out: between unequal teams they miss a tactic's own points by .1 and more.
+    """
+    return (1. if goals == conceded else 1.5) + (_goal_score(goals, conceded) - _goal_score(conceded, goals)) / 2
+
+
+def share_of_points(matches):
+    """What the points won count for beside level() in the estimate for one tactic. The weight with the least error."""
+    own, both, goal = LUCK[0][0] / matches, LUCK[0][1] / matches, LUCK[1][1] / matches + MISFIT[1]
+    return max(0., (goal - both) / (own + goal - 2 * both))
+
+
+def of_one(won, average, matches):
+    """Estimated points per match of one tactic, or None with too few matches. ``average``: of level()."""
+    share = share_of_points(matches)
+    return min(3., max(0., share * won + (1 - share) * average)) if matches >= LEAST else None
+
+
+def error_of_one(variance, freedom, gap, share):
+    """(variance, degrees of freedom) of of_one() with what the goal score itself misses. ``gap``: the average of
+    level() over the middle; ``variance`` and ``freedom``: from the spread of the matches."""
+    other = (1 - share) ** 2 * (MISFIT[1] + (gap * WORTH_ERROR[0]) ** 2)
+    total = variance + other
+    return total, total * total / (variance * variance / freedom + other * other / FREEDOM)
+
+
 # Proofs ------------------------------------------------------------------------------
 
 def contradicted(first, second, chance=.025):
