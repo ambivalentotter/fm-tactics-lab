@@ -407,7 +407,7 @@ class Plan(unittest.TestCase):
             self.assertEqual(now[key], before[key], key)
         # Each look is held to its own limit, whatever the others are.
         asked, behind = [], compare._behind
-        with patch.object(compare, '_behind', lambda judged, tactics, sure: asked.append(round(sure, 9)) or behind(judged, tactics, sure)):
+        with patch.object(compare, '_behind', lambda judged, tactics, sure, limit=None: asked.append(round(sure, 9)) or behind(judged, tactics, sure, limit)):
             play(made, lambda *_: 0, runs)
             self.assertEqual(set(asked), {.005, .04})
             # With early leaving from the start nothing changes.

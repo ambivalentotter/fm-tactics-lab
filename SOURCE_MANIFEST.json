@@ -264,7 +264,7 @@
   "tests/test_career_calibration.py": "5cd441bb11c33c318365c98422ac433f7ef6d59be2234b57421eff5a38816342",
   "tests/test_combined_page.cjs": "7389bb11c466cef19d69b168d3388f5b61113d6c21b63dccf8c5cf7206ae9d9b",
   "tests/test_combined_results.py": "95ff57dd3f5cdec1d0d52e4ecf3273848c6cad391476661026f8e87823422423",
-  "tests/test_compare.py": "d5a3adc9dd247b466339cd36762911f8e8e0fe585214f7f136bb5633e114ad45",
+  "tests/test_compare.py": "75ae691d5d14c54e272099d928c0a664c8c0bb0adba62424ff0b6e212b280166",
   "tests/test_compare_grid.cjs": "cdd322529549cb1596da5f82522674393f66c7b1caba9233e9a210d7db857864",
   "tests/test_completion_marker.py": "fedba3b2012906e29dd043c483a44ef3079dfc020a3323c9cb788c275e90f4e0",
   "tests/test_corrections.cjs": "0877b1b4fb8c4c397dacbcf3b15854b419952fec4ceb5bf54d8cdabb3a46db0f",
