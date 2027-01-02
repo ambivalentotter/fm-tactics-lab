@@ -179,7 +179,7 @@
 .ab-table td:last-child,.ab-table thead tr:last-child th:last-child{padding-inline-end:16px}
 .ab-table .ab-first{border-inline-start:1px solid var(--border)}
 .ab-table thead th.ab-first[colspan]{text-align:center}
-.ab-table small{color:var(--muted)}
+.ab-table small{color:var(--muted)}.ab-estimate small,.ab-estimated th small{display:block}
 .ab-summary{margin-bottom:12px}
 .ab-difference>*,.ab-table tfoot tr:first-child>*{font-weight:600}
 .ab-report .ab-sub>*{color:var(--muted);border-top-style:dashed}
