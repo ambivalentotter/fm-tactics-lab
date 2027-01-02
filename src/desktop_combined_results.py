@@ -496,6 +496,12 @@ def prepare(app, job, runs, step=lambda done: None, solved=None, experiment=None
         if names[1 - tested] in ('', UNNAMED):
             names[1 - tested] = saved['sides'][1 - tested]['name']
         quality = spec.get('matchup') or context.get('matchup') or matchup.get('id')
+        if quality is None and not job.get('attribute_screen'):
+            # Nobody chose how strong the teams are. Teams that are not equally good all the same say nothing about a tactic.
+            alike = _alike(app, _read(experiment.directory, experiment.input_file(variant, stem)))
+            if alike is False:
+                return 'uneven'
+            quality = 'even' if alike else None
         sides = [None, None]
         for side, own in enumerate(saved['sides']):
             level = quality if side == tested else record_store.TURNED.get(quality, quality)
@@ -543,6 +549,57 @@ def _calm(score, xg, teams):
     except (KeyError, TypeError, ValueError):
         return None
     return points.calm_half(*score, *xg, *shots) if all(map(math.isfinite, shots)) else None
+
+
+# Uneven teams ---------------------------------------------------------------------
+
+OUTFIELD = (15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 32, 33, 35, 37, 38, 41, 43, 44, 49, 51, 52, 53, 54, 57, 58, 60, 61, 66, 67, 68)
+KEEPING = (26, 27, 28, 29, 30, 31, 34, 36, 47)
+# Where a player's familiarity with a position stands among his attributes.
+FAMILIARITY = {'GK': 0, 'SW': 1, 'DL': 2, 'DC': 3, 'DCR': 3, 'DCL': 3, 'DR': 4, 'DMC': 5, 'DMR': 5, 'DML': 5, 'ML': 6, 'MC': 7, 'MCL': 7, 'MCR': 7, 'MR': 8,
+               'AML': 9, 'AMC': 10, 'AMCL': 10, 'AMCR': 10, 'AMR': 11, 'ST': 12, 'STR': 12, 'STL': 12, 'WBL': 13, 'WBR': 14}
+CONDITION = (15, 16, 18, 20, 21, 22)  # of a player's profile: condition, sharpness, fatigue, cohesion, club cohesion, morale
+UNLIKE = .5  # how far apart two teams' averages may be, on the scales of 1 to 100 and 1 to 20
+
+
+def _alike(app, payload):
+    """Whether the starters of both teams are equally good, by the input that was sent. None for the teams of a save."""
+    if payload[:8] != b'FM27CFG1':
+        return None
+    count, = struct.unpack_from('<I', payload, 8)
+    records = list(struct.iter_unpack('<5I', payload[12:12 + 20 * count]))
+    if any(record[0] == 65 for record in records):
+        return None
+    named, teams = {item['mask']: name for name, item in app.POSITIONS.items()}, []
+    for side, base in enumerate(app.DEFAULT['teams']):
+        players, lineup, profile = [list(player) for player in app.NATIVE_ATTRIBUTES[side]], list(base['lineup']), {}
+        places = {phase * 16 + (app.OOP_MAP[side][slot] if phase else slot): cell['position']
+                  for phase, cells in enumerate(base['phases']) for slot, cell in enumerate(cells)}
+        for kind, of, first, second, value in records:
+            if of != side:
+                continue
+            if kind == 1:
+                players += [[0] * len(players[0]) for _ in range(first + 1 - len(players))]
+                players[first][second] = value
+            elif kind == 5:
+                places[first] = named.get(value)
+            elif kind == 11:
+                lineup[first] = value
+            elif kind == 15 and second in CONDITION:
+                profile[first, second] = value
+        starters = [players[number] for number in lineup]
+        teams.append((
+            [_mean([player[place] for player in starters[1:] for place in OUTFIELD]), _mean([starters[0][place] for place in KEEPING]),
+             _mean([starters[slot if slot < 16 else app.OOP_MAP[side].index(slot % 16)][FAMILIARITY[place]] for slot, place in places.items()
+                    if place in FAMILIARITY])],
+            [_mean([profile[number, field] for number in lineup]) if all((number, field) in profile for number in lineup) else None
+             for field in CONDITION]))
+    (own, state), (other, their) = teams
+    return state == their and all(abs(one - two) <= UNLIKE for one, two in zip(own, other))
+
+
+def _mean(values):
+    return math.fsum(values) / len(values)
 
 
 # Reading ------------------------------------------------------------------------

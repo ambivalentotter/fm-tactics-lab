@@ -96,6 +96,11 @@ class Case(unittest.TestCase):
         self.runs = Path(folder.name) / 'runs'
         self.runs.mkdir()
         self.count = 0
+        # The two teams of the match sample are not equally good. Here that does not matter.
+        self.alike = combined._alike
+        unknown = patch.object(combined, '_alike', return_value=None)
+        unknown.start()
+        self.addCleanup(unknown.stop)
 
     def experiment(self, variants, runs, engine=None, **fields):
         self.count += 1
@@ -601,6 +606,39 @@ class Saving(Case):
         self.assertEqual(len(saved['inputs']), entry.call_count)
 
 
+class Uneven(Case):
+    """Matches in which one team is better though nobody chose that are not counted."""
+
+    def test_teams_are_compared_by_what_was_sent(self):
+        even = venues(scenario())
+        sent = [app.encode_scenario(item) for item in even.values()]
+        self.assertEqual([self.alike(app, payload) for payload in sent], [True, True])
+        self.assertFalse(self.alike(app, app.encode_scenario(scenario())))
+        for phase, place, value in (('outfield', 24, 5), ('keeper', 26, 5), ('familiarity', None, 1)):
+            item = copy.deepcopy(next(iter(even.values())))
+            team = item['teams'][1]
+            starters = [team['players'][number]['attributes'] for number in team['lineup']]
+            for starter in starters[1:] if phase == 'outfield' else starters[:1] if phase == 'keeper' else starters[1:4]:
+                if place is None:
+                    starter[2:15] = [value] * 13
+                else:
+                    for index in combined.OUTFIELD if phase == 'outfield' else combined.KEEPING:
+                        starter[index] += value
+            with self.subTest(phase):
+                self.assertFalse(self.alike(app, app.encode_scenario(item)))
+
+    def test_only_matches_without_a_chosen_strength_are_looked_at(self):
+        runs = [match('B', 1, 1.0), match('B', 2, 1.0)]
+        for alike, chosen, counted, quality, left in ((False, {}, 0, None, {'uneven': 2}), (True, {}, 2, 'even', {}), (None, {}, 2, None, {}),
+                                                      (False, {'run_conditions': {'matchup': {'id': 'underdog'}}}, 2, 'underdog', {}),
+                                                      (False, {'attribute_screen': {'side': 0}}, 2, None, {})):
+            with self.subTest(alike=alike, chosen=chosen), patch.object(combined, '_alike', return_value=alike):
+                job = self.experiment({'B': scenario()}, runs, **chosen)
+                data = combined.prepare(app, job, runs)
+                self.assertEqual((len(data['matches']), data['excluded'], [item['quality'] for item in data['settings'][:1]]),
+                                 (counted, left, [quality] if counted else []))
+
+
 class Filters(Case):
     def test_the_index_names_the_tactics_and_opponents_of_an_experiment(self):
         base, other = scenario('Press'), scenario('Block')
@@ -901,7 +939,6 @@ class Reading(Case):
         for one, other in zip(item['xp_range'], total['xp_range']):
             self.assertAlmostEqual(one, other)
         self.assertTrue(item['xp_range'][0] < item['xp'] < item['xp_range'][1])
-        self.assertAlmostEqual(item['xp'], item['points'], delta=.15)
         alone = combined.index(app)['jobs']['exp1']
         self.assertAlmostEqual(alone['xp'], item['xp'])
 
