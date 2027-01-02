@@ -4,6 +4,7 @@ import json
 import re
 
 import desktop_locale
+from desktop_lab_conditions import strength
 
 
 def numbered_name(base, jobs):
@@ -127,6 +128,41 @@ def old_tactics(job):
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             continue
     return found
+
+
+def board_teams(job, groups):
+    """How strong the two teams of a run with the players of the board are, from its own stored inputs:
+    {own: [average attribute, one for A and B each if they differ], other, standard: whether only the opponents
+    were given standard players}. None where both teams are standard ones or come from a save."""
+    conditions, settings = job.get('run_conditions') or {}, job.get('tactical_screen') or job.get('attribute_screen')
+    if (job.get('season') or job.get('experiment_type') == 'save_opponents' or conditions.get('matchup') or conditions.get('matchups')
+            or settings and settings.get('players') != 'edited'):
+        return None
+    read = lambda name: json.loads((job['_dir'] / name).read_text(encoding='utf8'))
+    try:
+        provenance = read('provenance.json')
+        if provenance.get('save_source'):
+            return None
+        if provenance.get('sampling_bases'):
+            files = {'B': (provenance['sampling_bases'][settings['contexts'][0]['base']][0], settings['side'])}
+        elif settings:
+            case = settings['cases'][0]
+            entry = (case.get('entries') or [case])[0]
+            files = {'B': (entry['variant'] + '.json', entry.get('side', case.get('side', settings['side'])))}
+        else:
+            files, schedule = {}, job.get('schedule') or {}
+            for label in schedule or job['team_names']:
+                spec = schedule.get(label) or {}
+                side = spec.get('tested_side', (job.get('episode_settings') or {}).get('tested_side', 0))
+                files.setdefault(spec.get('group', label), (label + ('_pool0' if provenance.get('pool') else '') + '.json', side))
+        found = {}
+        for group, (name, side) in sorted(files.items()):
+            teams = read(name)['teams']
+            found[group] = tuple(strength(teams[index], groups) for index in (side, 1 - side))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return None
+    own = [pair[0] for pair in found.values()]
+    return dict(own=own if len(set(own)) > 1 else own[:1], other=found['B'][1], standard=bool(conditions.get('opponent_ca')))
 
 
 def _digest(value):

@@ -16,13 +16,23 @@ function poolAllocate(weights,total){
 // Opponents and team quality, shared by the labs.
 const labMatchupNames={underdog:'劣势',even:'势均力敌',favourite:'优势'};
 const labMatchupLabel=row=>`${labMatchupNames[row.id]}：CA ${row.tested_ca} 对 ${row.opponent_ca}`;
-// The players of the board are used when no quality is chosen: their starters' average CA, the tested team first.
-// Opponents from a save are not on the board, and a CA that is missing is not guessed.
+// How strong a team on the board is, as the server works it out for the results: see strength() in desktop_lab_conditions.py.
+function teamStrength(team){
+ const values=team.lineup.flatMap((player,slot)=>catalog.strength[slot?'field':'keeper'].map(id=>team.players[player].attributes[id]));
+ return Math.round(values.reduce((sum,value)=>sum+value,0)/values.length);
+}
+// Which teams play when no quality is chosen, and how strong they are; the tested team first, A before B where the two differ.
+function boardTeamsText({own,other,standard}){
+ const uneven=own.some(value=>value!==other),ours=own.length>1?`A ${own[0]} / B ${own[1]}`:own[0];
+ return {uneven,teams:standard?'被测球队与战术板相同，对手为标准球员':'两队与战术板相同',
+  strength:uneven?`两队实力不同：首发平均属性 ${ours} 对 ${other}`:`首发平均属性 ${ours} 对 ${other}`};
+}
+const boardTeamsHtml=teams=>{const text=boardTeamsText(teams);return `<span>${text.teams}</span> · <b${text.uneven?' class="over"':''}>${text.strength}</b>`;};
+// A lab without a quality. Opponents from a save are not on the board, and a CA that is missing is not guessed.
 function editedPlayersNote(side,career){
- const average=team=>{const all=team.lineup.map(slot=>team.players[slot]?.native_profile?.current_ability??0);return all.every(ca=>ca>0)?Math.round(all.reduce((sum,ca)=>sum+ca,0)/all.length):0;};
- const [own,other]=[side,1-side].map(index=>average(state.teams[index]));
- const known=!own||!career&&!other?'CA 未知。':career?`首发平均 CA ${own}。`:`首发平均 CA ${own} 对 ${other}。`;
- return `<span>使用战术板上的球员。</span> <b>${known}</b>`;
+ if(!career)return boardTeamsHtml({own:[teamStrength(state.teams[side])],other:teamStrength(state.teams[1-side])});
+ const team=state.teams[side],all=team.lineup.map(slot=>team.players[slot]?.native_profile?.current_ability??0);
+ return `<span>使用战术板上的球员。</span> <b>${all.every(ca=>ca>0)?`首发平均 CA ${Math.round(all.reduce((sum,ca)=>sum+ca,0)/all.length)}。`:'CA 未知。'}</b>`;
 }
 // The opponents are those ticked in the tactic list; without any it is the other team on the board.
 function labConditions(root,{career,side:testedSide,onChange,onEdit=()=>{}}){

@@ -105,6 +105,13 @@ function setupReport(job){
   saved_at?`<p class="tiny muted"><span>方案 A 保存于</span> <time>${esc(keptTime(job.setups))}</time></p>`:''}</div>`;
 }
 
+// The teams of a run without a chosen quality: A and B may have different players, and one or two tactics meet the
+// opponents of the list with standard players, three or more with those of the board.
+function runTeams(){
+ const {tests,opponents,compares}=runPlan(),own=[...(compares?[teamOfA()]:[]),state.teams[0]].map(teamStrength),standard=opponents.length>0&&tests.length<3;
+ return {own:own[0]===own.at(-1)?own.slice(0,1):own,other:standard?catalog.strength.standard:teamStrength(state.teams[1]),standard};
+}
+
 // The panel above the bar ------------------------------------------------------
 const runBoardFacts=team=>`<strong translate="no">${esc(team.name||'')}</strong><span translate="no">${esc(team.tactic_name||'')}</span><small>${team.phases.map(cells=>tacticShape(cells)).join(' / ')}</small>`;
 function runBoardHtml(){
@@ -112,7 +119,7 @@ function runBoardHtml(){
  const keptRow=kept?`<span class="setup-kept"><b>A</b> <strong translate="no">${esc(keptName(kept.scenario.teams[0]))}</strong> <small>${kept.saved_at?`<span>保存于</span> <time>${esc(keptTime(kept))}</time>`:'<span>由较早版本保存</span>'}</small></span>
    <button type="button" class="button small" data-setup="view">查看</button><button type="button" class="button small" data-setup="drop">移除</button>`:'<span class="tiny muted">还没有保存方案 A</span>';
  return `<p class="run-teams"><span>${runBoardFacts(state.teams[0])}</span><i translate="no">vs</i><span>${career?`<strong>所选的存档对手</strong><small>${saveChosen.size} 支球队</small>`:runBoardFacts(state.teams[1])}</span></p>
-  <p class="tiny muted">${career?'您的球队使用战术板上的战术、球员和定位球。':qualities.length?'双方使用标准球员，其余按战术板。':'两队按战术板上的设置出场。'}</p>
+  <p class="tiny muted">${career?'您的球队使用战术板上的战术、球员和定位球。':qualities.length?'双方使用标准球员，其余按战术板。':boardTeamsHtml(runTeams())}</p>
   <fieldset class="setup-compare"><legend>与已保存的方案对比（A/B）</legend>
    ${kept?'':'<p class="tiny muted">先把当前方案保存为 A，再修改任意内容，然后同时运行两者。</p>'}
    ${career?`<div class="setup-row"><label><input type="radio" name="setup-a" value="imported" ${usesImported()?'checked':''} ${importedTeam()?'':'disabled'}>导入时的战术</label><label><input type="radio" name="setup-a" value="saved" ${usesImported()?'':'checked'} ${kept?'':'disabled'}>已保存的方案</label></div>`:''}

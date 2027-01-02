@@ -105,6 +105,9 @@ CATALOG['lost_role']=legality.LOST_ROLE
 CATALOG['points']=desktop_points.for_page()
 CATALOG['lab_targets']=dict(targets=sampling_plan.TARGETS,target=sampling_plan.TARGET,confidences=sampling_plan.CONFIDENCES,confidence=sampling_plan.CONFIDENCE)
 CATALOG['lab_matchups']=lab_conditions.matchup_details(lab_conditions.MATCHUPS)
+CATALOG['strength']={**{group:[row['id']for row in CATALOG['attributes']if row['name']in names]
+                        for group,names in(('field',attribute_analysis.FIELD_ATTRIBUTES),('keeper',attribute_analysis.KEEPER_ATTRIBUTES))},
+                     'standard':lab_conditions.LEVELS[lab_conditions.TESTED]['attribute']}
 SNAPSHOT = json.loads((NATIVE/'editor_manual_default.json').read_text(encoding='utf8'))
 ADVANCED = json.loads((NATIVE/'editor_advanced_snapshot.json').read_text(encoding='utf8'))
 ROLE_MASK = 0xfffffffbf91fffff
@@ -2436,6 +2439,7 @@ class TacticsApi:
                     if len(parts)==3 and parse_qs(urlparse(self.path).query).get('packed')==['1']:packed=packed_runs(job)
                     if packed is None:load_page_runs(job)
                     complete_table(job)
+                    if len(parts)==3 and '_board_teams' not in job and not job.get('preparing'):job['_board_teams']=experiment_context.board_teams(job,CATALOG['strength'])
                     if parts[3:]==['export']:exported=saved_runs(job)
                 except (OSError,ValueError) as error:return self.send({'error':f'无法读取实验记录。{error}'},500)
             with LOCK:
@@ -2449,6 +2453,7 @@ class TacticsApi:
                     if packed:response['runs_packed']=packed
                     elif not(unchanged or delta):response['runs']=[page_run(r) for r in job['runs']] if 'runs' in job else job['_page_runs']
                     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):response['earlier_version']=True
+                    if job.get('_board_teams'):response['board_teams']=job['_board_teams']
                     if job.get('tactical_screen') and role_duty.missing(job['tactical_screen']):response['duty_missing']=True
                     if delta and not unchanged:response['runs_delta']=[page_run(r) for r in held_runs(job)if r['sequence']>int(progress[0])]
                     if 'tactic_snapshots' not in response and not (job.get('attribute_screen') or job.get('tactical_screen')):

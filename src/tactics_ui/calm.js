@@ -45,13 +45,16 @@
  },true);
 
  // In the order of the panel; the first of them fit beside the button, the tooltip has all.
+ let uneven=''; // stands out: the two teams are not equally strong
  const changed=()=>{
   const seed=$('#seed-mode').value==='random'?'随机种子':$('#seed').value!=='42'?`种子 ${$('#seed').value}`:'';
-  const qualities=saveMode==='save'?[]:runQualities(),familiarity=$('#run-familiarity').value;
-  const importance=$('#match-importance');
+  const qualities=saveMode==='save'?['even']:runQualities(),familiarity=$('#run-familiarity').value;
+  const importance=$('#match-importance'),board=qualities.length||!state||!catalog?null:boardTeamsText(runTeams());
+  uneven=board?.uneven?board.strength:'';
   if(view==='lab')return [seed].filter(Boolean);
   return [
-   qualities.length>2?'三种实力':qualities.map(id=>labMatchupNames[id]).join(' + '),
+   board?.teams,board?.strength,
+   qualities.length>2?'三种实力':qualities.join()==='even'?'':qualities.map(id=>labMatchupNames[id]).join(' + '),
    saveMode!=='save'&&$('#run-venues').value?'主客场':'',
    !$('#execution-enabled').checked?'':['30','70','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:'执行力手动',
    !importance.disabled&&importance.value!=='13'?matchImportanceLabel():'',
@@ -65,7 +68,7 @@
   const items=changed(),text=items.join(' · ');
   if(note.dataset.text===text)return;
   note.dataset.text=text;
-  note.innerHTML=items.map(item=>`<span>${esc(item)}</span>`).join(' · ');
+  note.innerHTML=items.map(item=>`<span${item===uneven?' class="over"':''}>${esc(item)}</span>`).join(' · ');
   note.title=text;
  };
  for(const type of ['input','change','click'])document.addEventListener(type,()=>setTimeout(describe));

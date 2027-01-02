@@ -33,7 +33,7 @@ function bestOpponents(blocks,contexts){
 }
 // What the matches of the search say about its best tactic so far. Shown until the proof has figures.
 function bestEstimate(best,settings,running){
- const note='<p class="tiny muted">这是搜索的估计，尚未证实。</p>';
+ const note=`<p class="tiny muted">${best?.gain<0?'这是搜索的估计，尚未证实。搜索初期，估计可能低于 0。':'这是搜索的估计，尚未证实。'}</p>`;
  if(!best)return running?'<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">第一轮搜索结束后才有估计。</p>':'';
  if(!best.options.length)return '<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">目前没有看起来更好的战术。</p>';
  if(best.gain==null)return '';

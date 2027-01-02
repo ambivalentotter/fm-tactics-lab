@@ -137,3 +137,5 @@ html { scrollbar-gutter: stable; }
 .result-tabs .fold-bar { margin: 0; }
 .experiment-heading .batch-status { margin: 0; padding: 6px 0 0; }
 .batch-active[open] { order: 2; flex: 1 0 100%; }
+:is(.run-note, .experiment-teams, .lab-teams, [data-tactic-run]) .over { color: #ffb86b; }
+.experiment-teams { margin-top: 0; }
