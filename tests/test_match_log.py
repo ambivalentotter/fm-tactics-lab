@@ -49,6 +49,21 @@ class MatchLogCase(HistoryCase):
 
 
 class MatchLogTests(MatchLogCase):
+    def test_matches_are_read_one_by_one_as_they_finished(self):
+        folder, job = self.new(seeds=range(40, 0, -1))
+        state = log.load(folder)['_log']
+        for block in (1 << 20, 100):  # also when a record is longer than what is read at once
+            with patch.object(log, 'max', lambda *_: block, create=True):
+                self.assertEqual([run['seed'] for run in log.each(folder, state)], list(range(40, 0, -1)))
+                self.assertEqual([run['seed'] for run in log.each(folder, state, 37)], [3, 2, 1])
+        data = (folder / log.LOG).read_bytes()
+        (folder / log.LOG).write_bytes(data[:-5])
+        found = []
+        with self.assertRaises(ValueError):
+            for run in log.each(folder, state):
+                found.append(run['seed'])
+        self.assertEqual(found, list(range(40, 1, -1)))
+
     def test_matches_are_written_once_and_read_back_whole(self):
         folder, job = self.new()
         first = (folder / log.LOG).read_bytes()

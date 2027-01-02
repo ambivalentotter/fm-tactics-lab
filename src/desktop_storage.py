@@ -1,6 +1,7 @@
 """Storage limits for rebuildable save research and desktop preparation."""
 from pathlib import Path
 import base64
+import codecs
 import shutil
 import json
 import os
@@ -127,6 +128,29 @@ def pack_runs(text):
 
 def unpack_runs(packed):
     return zlib.decompress(base64.b64decode(packed, validate=True))
+
+
+def each_run(packed, block=1 << 18):
+    """The matches from pack_runs() one after the other, without ever holding the text of all of them."""
+    unpack, decode = zlib.decompressobj(), codecs.getincrementaldecoder('utf8')().decode
+    left, text, at, decoder = base64.b64decode(packed, validate=True), '', 0, json.JSONDecoder()
+    opened = False
+    while True:
+        while at < len(text) and text[at] in ' \n\r\t,' or not opened and text[at:at + 1] == '[':
+            opened = opened or text[at] == '['
+            at += 1
+        if opened and text[at:at + 1] == ']':
+            return
+        try:
+            run, at = decoder.raw_decode(text, at)
+        except ValueError:
+            more = unpack.decompress(left, block)
+            left = unpack.unconsumed_tail
+            if not more:
+                raise
+            text, at = text[at:] + decode(more), 0
+            continue
+        yield run
 
 
 def summary_stamp(directory):

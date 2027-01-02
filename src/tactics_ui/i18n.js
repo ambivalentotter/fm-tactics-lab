@@ -74,10 +74,13 @@ window.FM27I18n = (() => {
   }
   return undefined;
  }
+ const preset='教练偏好预设';
  // Names the app generated itself, such as "角色实验室 #01" or "主队球员 01",
- // are not user text, so they are translated even in name-only elements. A retest is named after its opponent.
+ // are not user text, so they are translated even in name-only elements. A retest is named after its opponent,
+ // a manager preset after the game's tactic, and an experiment can hold the name of either.
  function label(value) {
   if(language!=='en'||typeof value!=='string'||!cjk.test(value)) return value;
+  if(value.includes(preset+' · '))return label(value.replaceAll(preset+' · ',known(preset).trim()+' · '));
   const retest=/^(.+) · (主场|客场)复测 · (\d+)场$/s.exec(value.trim());
   if(retest)return `${label(retest[1])} · ${retest[2]==='主场'?'Home':'Away'} retest · ${retest[3]} ${retest[3]==='1'?'match':'matches'}`;
   const [,base,number]=/^(.*?)((?: #| )\d+)?$/s.exec(value.trim());

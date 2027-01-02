@@ -124,6 +124,11 @@ class AssignTests(unittest.TestCase):
         # An experiment that still has the name an earlier version gave it says the present one.
         self.assertEqual(found['b']['also']['Find best tactic #01']['en'], 'Optimizer-Press v2-01')
 
+    def test_another_duty_sets_nothing_apart(self):
+        first, second = tactic(), tactic()
+        first['phases'][0][3]['duty'], second['phases'][0][3]['duty'] = '2097152', '4194304'
+        self.assertEqual(names.changes(names.content(first), names.content(second)), [])
+
     def test_a_duty_that_is_missing_sets_nothing_apart(self):
         old = tactic()
         for cells in old['phases']:
