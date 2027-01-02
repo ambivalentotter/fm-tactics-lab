@@ -199,7 +199,7 @@
   "src/tactics_ui/experiment-results.js": "a70de0f5b7cfff1add8892b62dbd9ddaac6152f20af154cb5eb594637af2ab2d",
   "src/tactics_ui/fold.css": "a0d7660b0d2a94518cc3836d61b10118eede3e3a623fe29eee394cb0bb7f75e0",
   "src/tactics_ui/fold.js": "293558e154dd66b801e52e5a83617ba1095a3c7b24a7d314445b4fd389a41849",
-  "src/tactics_ui/game-start.css": "2a3e48e2b60bc8e1687b746e7976dbbeefa932b25697f38490250e6abdc82b70",
+  "src/tactics_ui/game-start.css": "0e1b349731f4fa2fcfb848a8fafc3ae0fe37375da934476c3cd18b36a3b2f895",
   "src/tactics_ui/game-start.js": "17a972458a843d067105dd10ca95ec12ab18fadb8356d58d09f4422c85689dfa",
   "src/tactics_ui/i18n-en.js": "fcc93a5eef0943a714c46d19f7af24f371acdd2e15eb5d5bf9bd254df23ccc83",
   "src/tactics_ui/i18n-messages.js": "cd7e3c71fc7a64c08c03f3008f484e300d42856ed658c27b75cd0a97b586d6b4",
