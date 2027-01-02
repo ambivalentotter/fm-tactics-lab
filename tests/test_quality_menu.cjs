@@ -50,9 +50,9 @@ c.catalog.strength={field:[1,2],keeper:[3]};
 const eleven=(field,keeper)=>({lineup:[2,0,1],players:[[0,field,field+1,99],[0,field,field+1,99],[0,1,1,keeper]].map(attributes=>({attributes}))});
 assert.deepEqual([c.teamStrength(eleven(70,80)),c.teamStrength(eleven(50,50))],[72,50]);
 const says=teams=>plain(c.boardTeamsText(teams));
-assert.deepEqual(says({own:[75],other:66,standard:false}),{uneven:true,teams:'两队与战术板相同',strength:'两队实力不同：首发平均属性 75 对 66'});
-assert.deepEqual(says({own:[66],other:66}),{uneven:false,teams:'两队与战术板相同',strength:'首发平均属性 66 对 66'});
-assert.deepEqual(says({own:[66,70],other:66,standard:true}),{uneven:true,teams:'被测球队与战术板相同，对手为标准球员',strength:'两队实力不同：首发平均属性 A 66 / B 70 对 66'});
+assert.deepEqual(says({own:[75],other:66,standard:false}),{uneven:true,teams:'两队与战术板相同',strength:'两队实力不同：首发平均属性 75 对 66',short:'实力不同 75 对 66'});
+assert.deepEqual(says({own:[66],other:66}),{uneven:false,teams:'两队与战术板相同',strength:'首发平均属性 66 对 66',short:''});
+assert.deepEqual(says({own:[66,70],other:66,standard:true}),{uneven:true,teams:'被测球队与战术板相同，对手为标准球员',strength:'两队实力不同：首发平均属性 A 66 / B 70 对 66',short:'实力不同 A 66 / B 70 对 66'});
 const rows=c.catalog.lab_matchups;
 assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:null,matchups:rows.slice(0,2),home_away:false}})),['球队实力 劣势 + 势均力敌']);
 assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home_away:true}})),['球队实力 劣势：CA 138 对 169','主客场各测']);
@@ -67,7 +67,7 @@ assert.deepEqual(plain(c.runConditionsText({run_conditions:{matchup:rows[0],home
   ['球队实力 三种全选','Team quality: All three'],['球队实力 劣势 + 势均力敌','Team quality: Underdog + Even'],['球队实力 势均力敌 + 优势','Team quality: Even + Favourite'],
   ['100 × 3 种实力 = 300 场','100 × 3 qualities = 300 matches'],['100 × 2 套战术 × 3 种实力 = 600 场','100 × 2 tactics × 3 qualities = 600 matches'],
   ['100 × 2 个场地 × 3 种实力 = 600 场','100 × 2 venues × 3 qualities = 600 matches'],[longest,'100 × 2 tactics × 2 venues × 3 qualities = 1200 matches'],['各球队实力的结果','Results by team quality'],
-  ['两队实力不同：首发平均属性 75 对 66','Teams not equally strong: average attribute of the starting XI 75 v 66'],['两队与战术板相同','Teams as on the board']])assert.equal(t(zh),en);
+  ['两队实力不同：首发平均属性 75 对 66','Teams not equally strong: average attribute of the starting XI 75 v 66'],['实力不同 75 对 66','Unequal teams 75 v 66'],['两队与战术板相同','Teams as on the board']])assert.equal(t(zh),en);
  // Under the tactic list: every choice of qualities and venues reads in English, piece by piece as the page translates it.
  const lines=vm.createContext({tacticListDialog:{querySelector:q=>lines[q]??={}},labMatchupNames:null,runQualities:null,$:id=>nodes[id],playsList:()=>true,saveMode:'free',compareCount:String,runMatchCount:{textContent:''},boardTeamsHtml:c.boardTeamsHtml,runTeams:()=>({own:[75],other:66})});
  vm.runInContext(cut(pool,'const labMatchupNames','const labMatchupLabel').replace('const ','')+cut(runs,'function drawTacticRun','const early=')+'}',lines);

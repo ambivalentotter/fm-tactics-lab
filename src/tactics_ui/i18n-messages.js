@@ -1656,6 +1656,7 @@ window.FM27EnglishMessages = {
  "使用战术板上的球员。": "Uses the players on the board.",
  "两队与战术板相同": "Teams as on the board",
  "被测球队与战术板相同，对手为标准球员": "Tested team as on the board, opponents with standard players",
+ "实力不同 {} 对 {}": "Unequal teams {} v {}",
  "首发平均属性 {} 对 {}": "Average attribute of the starting XI: {} v {}",
  "两队实力不同：首发平均属性 {} 对 {}": "Teams not equally strong: average attribute of the starting XI {} v {}",
  "首发平均 CA {}。": "Average CA of the starting XI: {}.",
