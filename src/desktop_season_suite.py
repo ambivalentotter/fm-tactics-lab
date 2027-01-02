@@ -474,7 +474,7 @@ def report(settings, runs):
                        points=3 if scored > conceded else int(scored == conceded),
                        yellow=sum(card['yellow'] for card in notes['cards']), red=sum(card['red'] for card in notes['cards']),
                        suspended=len(notes['suspended']), injured=len(notes['injured']), hurt=len(notes['injuries']),
-                       rotated=len(notes['rotated']))
+                       rotated=len(notes['rotated']), **({'other_seeds': 1} if 'played_seed' in run else {}))
         tables.setdefault(notes['kind'], {}).setdefault(notes['season'], Counter()).update(counted)
         if notes['kind'] == 'S':
             split.setdefault(notes['tactic'], Counter()).update(counted)
@@ -490,10 +490,13 @@ def report(settings, runs):
 
 
 def difference(tables, rounds):
-    """Points per season with tactic B's matches minus the same seasons with tactic A only."""
+    """Points per season with tactic B's matches minus the same seasons with tactic A only.
+
+    A season in which a match had to be played with another seed has no equal partner and is left out."""
     main, plain = tables.get('S', {}), tables.get('P', {})
     pairs = [main[season]['points'] - plain[season]['points'] for season in sorted(main.keys() & plain.keys())
-             if main[season]['played'] == plain[season]['played'] == rounds]
+             if main[season]['played'] == plain[season]['played'] == rounds
+             and not (main[season].get('other_seeds') or plain[season].get('other_seeds'))]
     value = rules.average(pairs)
     if value:
         value['verdict'] = None if value['low'] is None else 'better' if value['low'] > 0 else 'worse' if value['high'] < 0 else 'none'
@@ -563,7 +566,8 @@ def start(app, data):
     workers = app.experiment_workers(data)
     with app.LOCK:
         require_free(library)
-        name = app.new_experiment_name(data, own.get('tactic_name'))
+        name = app.new_experiment_name(data, app.desktop_experiment_names.base(
+            app, 'season', [(own.get('tactic_name'), app.desktop_experiment_names.words.content(own))], club=own['name']))
         key = secrets.token_hex(6)
         directory = app.RUNS/f'{datetime.now():%Y%m%d_%H%M%S}_{key}'
         directory.mkdir()
@@ -678,6 +682,9 @@ def resume_refusal(job):
         return '由早期版本生成，此版本无法继续'
     if 'opponents' not in job['season']:
         return '比赛准备尚未完成，请新建实验'
+    # The match that ended it is not kept and would come out the same again.
+    if job.get('status') == 'error' and str(job.get('error') or '').endswith('赛季无法继续'):
+        return job['error']
 
 
 def resume(app, job, provenance, waited=True):

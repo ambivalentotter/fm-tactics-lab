@@ -70,6 +70,8 @@ Set the matches in the bottom bar, then select **Run matches**. **Matches** coun
 
 **Fast mode still runs complete detailed matches.** Only the collection of events differs.
 
+**Faults are repaired during the run.** An engine that crashes or stands still is started again, and a match that did not finish or failed its checks is played again with the same seed. After three failed tries a match with another seed takes its place, so every tactic keeps the same number of matches against each opponent. Where matches are compared in pairs with the same seed, that pair is left out of the comparison on both sides. The line under the progress counts these repairs. The run ends with an error only when that match fails three more times, or when engines end five times in a row without any match being finished; the message names the cause.
+
 ### Queue and several experiments at once
 
 While matches are being played, every start button (Run matches, save matches, seasons, set pieces, the lab page, more matches and resume) says "Add to queue". The settings and tactics are fixed at that moment; later edits change nothing in what waits. While anything plays, waits or is paused, the queue is one line above the bottom bar that unfolds to a list: what is playing with its progress, speed and time left, what waits with its place and number of matches, and what is paused. Waiting experiments can be moved with the arrows or by dragging, and removed. Pausing one lets the next start; resuming puts it at the front. One that fails or is cancelled does not hold up the others. **Stop queue** lets the matches in progress finish their experiment but starts no further one.
@@ -79,6 +81,8 @@ While matches are being played, every start button (Run matches, save matches, s
 **Running workers** in the queue line changes the total while matches are played: enter a number and select **Apply**. At least one worker per playing experiment is needed. With fewer workers, surplus engines finish the matches they hold and then close, which can take a minute; with more, new engines start. Nothing is played twice, and the results stay the same. The experiments that are playing keep the new number after a pause or a restart, as do the remaining searches of several tactics started together; other waiting experiments keep their own. The setting is missing for experiments whose engine cannot change it while running.
 
 The results page stays on the experiment you opened while others start, play and end. After closing the app the queue is kept in order, and interrupted experiments are marked paused. Nothing starts by itself: **Start queue** goes on. An experiment that was still reading opponents from a save when the app was closed has to be started again.
+
+Steam does not open Football Manager while matches are being played, so start the game before the matches. **Start Football Manager**, at the bottom left of every page, pauses the running experiments, starts the game through Steam and then resumes exactly those it paused.
 
 ## Results
 
@@ -101,9 +105,11 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 
 **Filter.** **Team quality** above the tables limits them, and the estimated points beside them, to the matches at that quality. The verdict above, and which tactics are first or behind, always rest on all matches. If a tactic has fewer than 100 of the chosen matches, two tactics are shown without an estimate, and three or more with the xG difference.
 
-**Dropping tactics early.** With **Drop weak tactics early**, tactics that are clearly behind stop after a quarter and after half of the matches, but never before 100 each. The matches they no longer play go to the others, so the total stays the same. It needs at least 200 matches per tactic. A dropped tactic keeps its results and is marked with the round it left after.
+**Dropping tactics early.** With **Drop weak tactics early**, tactics that are clearly behind stop after a quarter and after half of the matches, but never before 100 each. The matches they no longer play go to the others, so the total stays the same. It needs at least 200 matches per tactic. A dropped tactic keeps its row and its results, marked as clearly behind, with the round it left after.
 
-**Adding matches.** When a comparison of three or more has ended, tick tactics, set **More matches per tactic** and select **Play more with the ticked tactics**. At first those not clearly behind are ticked; dropped ones can be ticked too. After that the ranges are approximate.
+You can also switch this on during a comparison of three or more tactics, while it waits, plays or is paused: tick **Drop weak tactics early** in the queue line and select **Apply**. All finished matches count, and nothing is played twice. What a dropped tactic no longer plays is then saved, not given to the others. No matches can be added to that comparison afterwards. In the last tenth of the matches it can no longer be changed.
+
+**Adding matches.** When a comparison of three or more has ended, and early dropping was not switched on while it ran, tick tactics, set **More matches per tactic** and select **Play more with the ticked tactics**. At first those not clearly behind are ticked; dropped ones can be ticked too. After that the ranges are approximate.
 
 ### Comparing with a saved setup (A/B)
 
@@ -111,11 +117,17 @@ Use A/B when more than the tactic changes. In the **What to run** window of the 
 
 With a team quality chosen, as it is at first, A and B use the same standard players, so different players do not count. To compare players, lineups or attributes, choose **Teams as on the board**. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
 
+### Experiment history
+
+Experiment results has three tabs. **One experiment** shows the experiment that is open. **Experiment history** lists all of them by day, one line each, with the result in a few words. Search by name, tactic or opponent, or narrow the list by kind and state. The searches of one "Find best tactic" for several tactics are one line that unfolds. Tick experiments to delete them or to hide them from the list; Shift ticks everything in between. Hidden ones are found under the state **Hidden**, and their matches still count in the tactic record. With two finished experiments of one tactic each ticked, **Compare these two** opens the later one with the earlier one beside it. When you return from an experiment, the list is where you left it.
+
 ### Tactic record
 
-Experiment results has two tabs. **One experiment** shows the experiments one by one; its list can be narrowed by tactic and by opponent. **Tactic record** shows how one tactic fared against every other, over all experiments. Choose a tactic, then the experiments it was in (all at first). The list shows tactics with more than 200 matches, a limit you can change beside the search box. Each opponent tactic has one row with matches, wins, draws, losses, points won and xG difference per match with 95% ranges, and xG for and against. Opening a row shows the same figures by team quality, familiarity, experiment, and players, set pieces or engine, wherever they differ. The last row is the total of the rows in the table and shows what it is made of. The record describes what was played. Two tactics whose opponents or team qualities differed cannot be compared by it.
+**Tactic record** shows how one tactic fared against every other, over all experiments. Type part of a name or a formation and press Enter, or choose from the list with the mouse or the arrow keys. A heading sorts the list: most played, estimated points or last played. Versions of one tactic are one line that unfolds with the arrow or the right arrow key. The line shows the figures of the version it names, the first one in the chosen order. The arrow above the list folds or unfolds all. Tactics that were only ever an opponent come last. Tactics with fewer than 200 matches are left out until you lower the limit under the list. Estimated points come from matches between evenly matched teams. **Team quality** under the list shows the tactics as favourite or as underdog instead, with points won and xG difference. The chosen tactic is kept for the next start. **Experiments counted** narrows the record to some of the experiments. Each opponent tactic has one row with matches, wins, draws, losses, estimated points and xG difference per match with 95% ranges, points won, and xG for and against. Opening a row shows the same figures by team quality, familiarity, experiment, and players, set pieces or engine, wherever they differ. The last row is the total of the rows in the table and shows what it is made of. The record describes what was played. Two tactics whose opponents or team qualities differed cannot be compared by it.
 
 A tactic is its mentality, team instructions, positions, roles, player instructions and opposition instructions, whatever its name. Other players, another line-up, or other set pieces, takers and captains are another setup of the same tactic, so A and B of a comparison that differ only in these count for one tactic and are told apart in the open row. Every match counts from the tactic's own side, also where it was the opponent, and a match that two experiments played counts once. Changed versions that a lab or search only tried are left out unless you add them.
+
+**Tactics with the same name.** If several different tactics share a name, the one played first keeps the bare name. After the name of every other one stands what sets it apart from the first: the formation, otherwise up to three changes, and "+4" for four more. Only when nothing else tells them apart is it the date. A tactic found by Find best tactic says what was changed, and which tactic it came from if its name does not. Hover over the name to see everything. The saved names do not change, and the words stay the same when more tactics are added.
 
 ### Detailed analysis
 
@@ -297,6 +309,8 @@ If the points really won speak against the estimate by more than luck explains, 
 
 **Going on.** The proof ends early when the answer is clear; **Play the rest of the proof** gives a narrower range, and the verdict can change. If the proof was unclear but in favour of the new tactic, **Prove further** plays a second one, which is judged alone. If nothing was found, **Search further** plays more matches. **Stop and keep this result** ends such an addition. The tactic can be saved as an FMF file.
 
+**Names.** A search and the tactic it finds share one name: **Optimizer-**, the original's name and a number, such as *Optimizer-Press 4-3-3 v2-07*. Long names are shortened, but a version or another word that tells two tactics apart stays. Improving a tactic that was found counts on: *Optimizer-Press 4-3-3 v2-08*. The result names the tactic that the search started from.
+
 **Several tactics** are searched one after another, as a series in the queue. The overview lists every search with its result. **Final round** then plays every original and new version against the same opponents, 500, 1,000 or 2,000 matches each depending on the size of the search, and ranks them by estimated points. Without it there is no ranking between the tactics. **Resume all** continues a stopped series.
 
 The running or latest experiment is one click away at the top of the page. The method is described in [Statistics](STATISTICS.en.md).
@@ -315,9 +329,9 @@ Opponents play an original tactic of the game that fits the style and formation 
 
 **Play the full league slate** plays one home and one away match against every opponent of your league. With **retest with fresh seeds** ticked, a second round on new seeds follows, with its own number of matches per opponent. In both rounds opposition instructions and marking of specific players are then switched off for both teams.
 
-### Save tactics
+### Tactics from a save
 
-On **Save tactics**, read a save and pick any league loaded in it. The page lists the clubs except your own, with the preferences of their head coaches. League and country names come from the game database on this PC and follow the language of the app; where a name is missing, the number of the league is shown.
+On **Tactics from a save**, read a save and pick any league loaded in it. The page lists the clubs except your own, with the preferences of their head coaches. League and country names come from the game database on this PC and follow the language of the app; where a name is missing, the number of the league is shown.
 
 **Presets.** For each coach there are up to two original tactics of the game: tactic 1 for the preferred formation, tactic 2 for the second choice. If the second choice is missing or the same, there is only tactic 1. Presets come close to a coach's style; they are not the tactics of a particular match.
 
@@ -338,7 +352,7 @@ With a team loaded from a save, "Season" in the save area plays its whole league
 The separate season window of the original project is still there. Open PowerShell in the folder with the EXE and run:
 
 ```powershell
-.\FM27-Tactics-Lab-v1216-fork-19.exe --season
+.\FM27-Tactics-Lab-v1216-fork-20.exe --season
 ```
 
 It recognises the Premier League and La Liga, writes an HTML report to `seasons` in the data folder, and can be calibrated with saves of an ongoing career. Its labels are in Chinese.
@@ -359,7 +373,7 @@ This can be combined with opponents from the tactic list. The values of each tea
 - **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls, for one routine or all of them. A file with all set pieces has been checked by reading it back in this app, not by opening it in the game.
 - **CSV:** the results page exports single matches, or the table of a comparison.
 - **Compressed match logs:** the app compresses each experiment's match logs in the background, 64 matches to a file, in the `packs` folder of the experiment. This is lossless: every log comes back byte for byte, and a loose file is deleted only after it has been compared with the compressed copy read back from disk. Downloading a log, continuing an experiment and checking its matches work as before. Experiments of earlier versions stay as they are until you choose **Compress the match logs of finished experiments** under **Data folder**; running and paused ones are never included. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them. Do not continue a paused experiment in an older version: it would be marked as failed. To restore an experiment's loose files, run `python src/match_packs.py unpack <experiment folder>` from the source code.
-- **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs. An experiment that ends without one finished match is not kept; the page says why it ended.
+- **Experiment history:** name, find, hide, rename or delete experiments. Without a name of your own, an experiment is called after its kind and tactics with a number, such as *Press v Wall #03* or *Position Lab-Press-01*. Names given by earlier versions take this form at the first start; the search still finds them by their old name. Names you typed stay. Confirming deletion removes their local results and logs. An experiment that ends without one finished match is not kept; the page says why it ended.
 - **Detailed match events:** on Steam FM27 27.1.1, 27.2.0 and 27.2.1, with fast mode off, **Export detailed match events** adds a JSONL file to every match (off by default). It holds shots with xG and coordinates, passes, changes of possession, and cards. Each event has a match identifier and, when available, an engine tick. Unknown fields are left empty. The separate season window offers the same option and links the compressed match files from its report.
 - **Without the game's reader:** open tactic files (.fmf) can be imported when the engine is not available, for example right after a game update. What cannot be read safely is refused with the reason. Files that the game itself saved and exporting need the engine.
 - **Data folder:** in the **File** menu choose **Game folder and engine check**. The page shows the data folder and can change it; "Open folder" shows it in Explorer. "Remove leftover files" deletes old errors and temporary files left by interrupted work; experiments, saves, imported and exported files stay.

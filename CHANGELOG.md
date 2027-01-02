@@ -11,32 +11,36 @@ Based on v1216 of the original project.
 - 战术按每场估计积分（xP）评判，并给出 95% 区间。估计积分使用每场比赛的积分、进球和机会，旁边列出 xG 差。战术比较、A/B 对比、实验室和「寻找最佳战术」都按此评判。公式和适用范围见[使用说明](docs/GUIDE.md#估计积分xp)。
 - 比较、A/B 对比和验证进行时，页面会说明目前哪套战术领先。「寻找最佳战术」搜索时显示目前最佳战术的估计值。
 - 球队实力默认为「势均力敌」，双方使用标准球员。程序会记住球队实力、场地和战术熟悉度。如果改用战术板上的球队，程序会显示两队的平均属性，并在两队实力不同时说明。
+- 实验按类型、战术和编号命名，例如 Press v Wall #03。一次搜索与它找到的战术使用同一个名称，例如 Optimizer-Press 4-3-3 v2-07。
 - 结果按球队实力和对手列出，并可按球队实力筛选。主场和客场比赛合并计算。
 - 比赛进行时可以更改并行数。
 - 战术列表：一键加入战术板上的两套战术，拖动即可同时移动多行。无法读取的文件会留在列表中并注明原因。
 - 统计数据分为进攻、防守和球权三组。
 - 在第一场比赛完成前就结束的实验不会保留，页面会说明结束的原因。
+- 引擎崩溃或没有进展时，程序会自动换用新引擎并重赛该场比赛，实验继续进行。只有再也无法推进时实验才会停止，并说明原因。
 - 运行开始时，程序会为较慢的引擎等待更长时间。已完成的比赛占用更少内存。
 - 球队每赛季交手超过两次的联赛，现在也能找到真实 AI 战术。
 - 窗口标题显示版本号，新实验会保存该版本号。
 
-v1216 和本分支早期版本的实验可以在本版本打开。第 16、17 版未完成的实验可以继续，并沿用开始时的规则。早期版本的战术比较仍按 xG 差评判。v1216 不显示用本版本完成的实验。要测试自己的球员、阵容或属性，请把球队实力设为「两队与战术板相同」。选择其他选项时，双方都使用标准球员。只在 Windows 的 Steam 27.2.1 上用真实比赛测试过。
+v1216 和本分支早期版本的实验可以在本版本打开。第 16、17 版未完成的实验可以继续，并沿用开始时的规则。早期版本的战术比较仍按 xG 差评判。早期版本自动生成的名称在首次启动时改为新形式，用旧名称仍可搜索到。自行输入的名称不变。v1216 不显示用本版本完成的实验。要测试自己的球员、阵容或属性，请把球队实力设为「两队与战术板相同」。选择其他选项时，双方都使用标准球员。只在 Windows 的 Steam 27.2.1 上用真实比赛测试过。
 
 ### English
 
 - Tactics are judged by estimated points (xP) per match, with a 95% range. xP uses the points, goals and chances of every match and stands beside the xG difference. This holds for comparisons, A/B, the labs and Find best tactic. The [user guide](docs/GUIDE.en.md#estimated-points-xp) explains the formula and its limits.
 - Comparisons, A/B runs and proofs say while they are played which tactic is ahead so far. The search of Find best tactic shows an estimate for its best tactic so far.
 - Team quality starts at Evenly matched, with standard players for both teams. Team quality, venue and tactical familiarity are remembered. If the teams on the board play instead, the app shows the average attribute of both and says if they differ.
+- Experiments are named after their kind and tactics with a number, such as Press v Wall #03. A search and the tactic it finds share one name, such as Optimizer-Press 4-3-3 v2-07.
 - Results are shown by team quality and by opponent and can be filtered by team quality. Home and away matches count together.
 - The number of workers can be changed while matches are played.
 - Tactic list: add both tactics on the board with one button and move several rows at once by dragging. A file that cannot be read stays in the list with the reason.
 - Statistics are grouped into attack, defence and ball.
 - A run that ends before its first finished match is not kept, and the page says why it ended.
+- When an engine crashes or stands still, the app replaces it by itself, plays the match again and goes on. A run stops only when nothing moves forward any more, and then names the cause.
 - The app waits longer for a slow engine at the start of a run. Finished matches take less memory.
 - Real AI tactics are also found in leagues whose clubs meet more than twice a season.
 - The window title shows the version, and new experiments save it.
 
-Experiments made with v1216 or an earlier version of this fork open in this version. Unfinished ones of versions 16 and 17 can be continued and keep the rules they began with. Comparisons from earlier versions stay judged by xG difference. v1216 does not show experiments made with this version. To test your own players, lineups or attributes, set Team quality to Teams as on the board. With any other choice both teams get standard players. Tested with real matches on Windows with Steam 27.2.1 only.
+Experiments made with v1216 or an earlier version of this fork open in this version. Unfinished ones of versions 16 and 17 can be continued and keep the rules they began with. Comparisons from earlier versions stay judged by xG difference. Automatic names given by earlier versions take the new form at the first start. The search still finds them by their old name, and names you typed stay. v1216 does not show experiments made with this version. To test your own players, lineups or attributes, set Team quality to Teams as on the board. With any other choice both teams get standard players. Tested with real matches on Windows with Steam 27.2.1 only.
 
 ## [v1216-fork.17](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.17) · 2027-01-01
 

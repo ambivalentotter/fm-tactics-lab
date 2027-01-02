@@ -6,10 +6,13 @@ const bestView={shown:null,mode:'players',picked:new Set(),side:0,career:{id:'',
 let bestTogether=new Set(); // the tactics last shown together; one that joins them takes over their choice
 const bestNear=20; // positions this far apart on the pitch are next to each other
 
-// Free places next to a player's own.
+// A player of one of these midfield lines can also be put wide in it.
+const bestWide=[[['DML','DMC','DMR'],['WBL','WBR']],[['MCL','MC','MCR'],['ML','MR']]];
+
+// Free places next to a player's own, and the wide ones of his line.
 function nearbyPlaces(row,phase,slot){
- const cells=row.tactic.phases[phase],held=new Set(cells.map(cell=>cell.position)),at=id=>catalog.positions.find(place=>place.id===id),own=at(cells[slot].position);
- return catalog.positions.filter(place=>place.id!=='GK'&&!held.has(place.id)&&Math.hypot(place.x-own.x,place.y-own.y)<=bestNear).map(place=>place.id);
+ const cells=row.tactic.phases[phase],held=new Set(cells.map(cell=>cell.position)),at=id=>catalog.positions.find(place=>place.id===id),own=at(cells[slot].position),wide=bestWide.find(([line])=>line.includes(own.id))?.[1]??[];
+ return catalog.positions.filter(place=>place.id!=='GK'&&!held.has(place.id)&&(wide.includes(place.id)||Math.hypot(place.x-own.x,place.y-own.y)<=bestNear)).map(place=>place.id);
 }
 // The players of another tactic who stand where the given ones stand in the shown tactic.
 function sameSlots(shown,row,phase,slots){
@@ -75,7 +78,7 @@ function openBestTactic(){
  function drawRows(){
   get('list').innerHTML=rows.map(row=>{
    const problem=seriesProblem(row)||sizes.get(sizeKey(row))?.problem;
-   return `<button type="button" id="best-row-${row.id}" data-best-row="${row.id}" aria-pressed="${row===shown}"><b translate="no">${esc(row.name)}</b><small>${seriesSummary(row)}</small>${problem?`<small class="over">${esc(problem)}</small>`:''}</button>`;}).join('');
+   return `<button type="button" id="best-row-${row.id}" data-best-row="${row.id}" aria-pressed="${row===shown}"><b translate="no">${esc(row.name)}</b><small>${seriesSummary(row,seriesShared.same&&rows.length>1)}</small>${problem?`<small class="over">${esc(problem)}</small>`:''}</button>`;}).join('');
   all('row').forEach(button=>button.onclick=()=>{shown=rows.find(row=>row.id===button.dataset.bestRow);bestView.shown=shown.id;bestView.picked.clear();draw();});
   get('source').innerHTML=career?'':ticked()?`<button type="button" class="button small" data-best-list-open>更改战术…</button>${rows.length>seriesMost?`<p class="tiny over">最多 ${seriesMost} 套测试战术</p>`:''}`
    :`<div class="segmented">${[0,1].map(side=>`<button type="button" data-best-side="${side}" aria-pressed="${side===bestView.side}" class="${side===bestView.side?'active':''}">${side?'客队':'主队'}</button>`).join('')}</div> <button type="button" class="button small" data-best-list-open>选择其他战术…</button>`;

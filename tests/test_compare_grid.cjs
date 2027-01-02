@@ -1,6 +1,6 @@
 // "xG difference by opponent" of a comparison: opponents are the rows, tested tactics the columns, and every heading sorts.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Element}=require('./page_stub.cjs');
+const {Element,tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const esc=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -14,7 +14,7 @@ Object.defineProperty(Element.prototype,'outerHTML',{set(html){
 Element.prototype.focus=function(){focused.push(this);};
 const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},labMatchupNames:{even:'实力相当'},FM27Fold:{apply:root=>folded.push(root.querySelector('.compare-results'))},
  labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:selector=>all(selector)[0]??null,$$:all,view:'results',selectedJob:null});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js'),c);
 
@@ -68,6 +68,9 @@ const csv=c.compareCsv(c.selectedJob).split('\r\n\r\n')[1].split('\r\n').slice(1
 assert.deepEqual(csv,opponents);
 show({...job([[.5,-.2,0,.1],[.6,.4,null,.9]]),id:'other'});assert.equal(names(),opponents.join());
 // The opponent on the board has no name of its own: its words are the app's and are translated.
-show({...job([[.5],[.6]],undefined,{opponent_names:['当前对手'],opponent_tactics:[null],contexts:[{matchup:'even',reverse:0}]}),id:'board'});
-assert.equal(names(),'当前对手');assert.equal(table().querySelector('tbody').querySelectorAll('[translate="no"]').length,0);
+const board=(...names)=>({...job([names.map(()=>.5),names.map(()=>.6)],undefined,{opponent_names:names,opponent_tactics:names.map(()=>null),contexts:names.map(()=>({matchup:'even',reverse:0}))}),id:'board'+names.length});
+show(board('当前对手','Wall'));
+assert.equal(names(),'当前对手,Wall');assert.equal(table().querySelector('tbody').querySelectorAll('[translate="no"]').length,1);
+// Against one opponent the table would repeat the ranking.
+show(board('当前对手'));assert.equal(table(),null);
 console.log('Table by opponent verified');

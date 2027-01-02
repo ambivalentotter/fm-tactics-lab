@@ -1,5 +1,5 @@
 // What Run plays from the tactic list, and the comparison of several tactics: the ranking, the grid, more matches and the export.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),form=read('tactic-experiment.js'),pool=read('tactic-pool.js');
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'},'#count':{value:'100',checkValidity:()=>true},'#run-venues':{value:'both'},'#quick-score-mode':{checked:false},'#execution-enabled':{checked:false},'.runbar':{addEventListener(){}}};
@@ -11,7 +11,7 @@ const c=vm.createContext({catalog:{points:{least:100}},select:(options,value,att
  state:{rules:'lab',teams:[{name:'A',players:[1],tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
 c.tacticsTaking=box=>c.ticked[box];
 Object.assign(c,{playsList:()=>true,runPlan:()=>({tests:c.ticked.test,opponents:c.ticked.opponent,compares:false}),drawRunBoard(){}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
  +pool.slice(pool.indexOf('function poolAllocate'),pool.indexOf('\n}',pool.indexOf('function poolAllocate'))+2)+form+';this.choose=value=>{tacticTest={...tacticTest,...value};};',c);
@@ -63,7 +63,7 @@ assert.match(playing,/best-verdict unclear" title="还会变化：全部比赛�
 // The colour of the headline says that all others are behind so far. A dropped tactic is marked as dropped; a stopped run no longer changes.
 {
  const live=job('play','paused');live.tactical_report.behind=[0,2];live.tactical_report.dropped=[1,null,null];const shown=c.tacticalReport(live);
- assert.match(shown,/best-verdict better" title=/);assert.match(shown,/第 1 轮后淘汰/);assert.equal(shown.match(/>目前落后</g).length,1);
+ assert.match(shown,/best-verdict better" title=/);assert.match(shown,/明显落后，第 1 轮后淘汰/);assert.equal(shown.match(/>目前落后</g).length,1);
  const stopped=c.tacticalReport(job('play','cancelled'));assert.match(stopped,/目前落后/);assert.doesNotMatch(stopped,/还会变化/);
 }
 // A page opened while it played ticks the right tactics once it is done.
@@ -78,6 +78,18 @@ assert.match(html,/title="同一套战术">0\.00/);assert.match(html,/<td>—<\/
 const csv=c.compareCsv(done).split('\r\n');
 assert.equal(csv.length,4+1+1+6);assert.match(csv[1],/^"Press"/);assert.match(csv[6],/"Press","Press","10"/);
 assert.equal(c.tacticalReport({tactical_screen:{}}),'other');
+// Early leaving, and after how many matches it was switched, on the page and in the exported table.
+const dropping=(drop,...changes)=>{const made=job();Object.assign(made.tactical_screen,{drop},changes.length?{drop_changes:changes.map(([on,matches])=>({on,matches}))}:{});
+ return [plain(c.compareDrop(made.tactical_screen)),/每套 20|每套 40/.test(text(c.tacticalReport(made)))&&text(c.tacticalReport(made)).match(/每套 40 场([^共]*)/)?.[1].trim(),c.compareCsv(made).split('\r\n').slice(12)];};
+assert.deepEqual(dropping(false),[[],'',[]]);
+assert.deepEqual(dropping(true),[['提前淘汰'],'· 提前淘汰',['','"提前淘汰"']]);
+assert.deepEqual(dropping(true,[true,0])[0],['提前淘汰']);assert.deepEqual(dropping(false,[false,0])[0],[]);
+assert.deepEqual(dropping(true,[true,48]),[['第 48 场后开启提前淘汰'],'· 第 48 场后开启提前淘汰',['','"第 48 场后开启提前淘汰"']]);
+assert.deepEqual(dropping(false,[false,48])[0],['提前淘汰','第 48 场后关闭提前淘汰']);
+// More matches: not once early leaving was switched on during play, nor in runs of older versions that dropped tactics.
+{const can=more=>{const made=job();Object.assign(made.tactical_screen,more);return /data-compare-more/.test(c.tacticalReport(made));};
+ assert.deepEqual([can({drop:false}),can({drop:true}),can({drop:true,looks:[1,2]}),can({drop:false,looks:[1]})],[true,false,false,false]);
+ const plan={...job().tactical_screen.plan,looks:[5,10],rounds:3};assert.deepEqual([can({drop:true,plan}),can({drop:true,looks:[1,2],plan})],[true,true]);}
 // Against the leader, a range as wide as the verdict asks for; against any other tactic the plain one.
 const wide=c.tacticRange({value:-.1,variance:.01,freedom:50,critical:3},'value');assert.ok(Math.abs(wide[0]+.4)<1e-9&&Math.abs(wide[1]-.2)<1e-9);
 assert.ok(c.tacticRange({value:-.1,variance:.01,freedom:50},'value')[1]<.11);

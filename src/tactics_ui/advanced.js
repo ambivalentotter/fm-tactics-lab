@@ -33,7 +33,7 @@ function policyControls(){
   if(strict&&forced&&!noted)e.value=String(forced.id);
   const note=document.createElement('small');note.className='constraint-note';
   if(noted)note.textContent='游戏只在其他位置提供此选项';
-  else if(strict&&forced)note.textContent='🔒 角色固定';else if(strict&&!editable)note.textContent='🔒 该角色不使用此指令';
+  else if(strict&&forced)note.textContent='角色固定';else if(strict&&!editable)label.title='该角色不使用此指令';
   if(note.textContent)label.append(note);
  });
  if(c.duty==='0'&&selector&&!catalog.role_duties[c.role])selector.closest('label').insertAdjacentHTML('afterend',unknownDuty([c.role]));

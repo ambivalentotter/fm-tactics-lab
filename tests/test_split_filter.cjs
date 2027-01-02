@@ -1,7 +1,7 @@
 // Results split by team quality: the tables of several tactics and of two, and the filter above the tables of both.
 // Home and away count together everywhere.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Element}=require('./page_stub.cjs');
+const {Element,tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),career=read('save-mode.js');
 const esc=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -19,7 +19,7 @@ const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc,selec
  comparedName:(job,group)=>'战术 '+group,isComparison:job=>job.mode==='comparison',toast:text=>toasts.push(text),downloadFile(){},
  api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))});
 c.render=()=>{workspace.innerHTML=c.abReport(c.selectedJob)+c.matchStatistics(c.selectedJob);};
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('function experimentOverview'))+results.slice(results.indexOf("document.addEventListener('click'"))
  +career.slice(career.indexOf('// Results against each opponent as'),career.indexOf('function careerOpponentTable'))
  +read('tactic-table.js')+read('compare-results.js'),c);
@@ -65,6 +65,8 @@ const gap=job('gap');gap.tactical_report.groups.matchups[0][0]=null;show(gap);as
 // Nothing to split by: no table and no filter.
 show(job('plain',40,'complete',{contexts:[0,1].flatMap(entry=>[0,1].map(reverse=>({entry,matchup:'even',reverse})))}));
 assert.deepEqual(order(),['compare-grid']);assert.equal(menu('quality'),null);assert.match(workspace.text,/各对手净 xG/);
+// Against one opponent the ranking says it all.
+{const one=job('single');one.tactical_screen.opponent_names=['Diamond'];one.tactical_report.groups.opponents=one.tactical_report.groups.opponents.map(row=>row.slice(0,1));show(one);assert.deepEqual(order(),['compare-matchups']);assert.doesNotMatch(workspace.text,/各对手净 xG/);}
 assert.equal(requests.length,0);
 
 // The filter. Another experiment starts with everything.

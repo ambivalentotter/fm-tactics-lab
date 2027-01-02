@@ -106,11 +106,11 @@ test('every new text has an English one',async()=>{
   q:'未开始：请先确认对已保存战术的修正',r:'己方战术不符合游戏规则，无法运行',
   o:'有球阶段，右中卫（Smith）：职责值“8388608”不属于角色“X”',p:'对手“Rovers”的战术由游戏制定，照常比赛；本工具的规则不允许以下内容'})].map(line=>c.window.FM27I18n.translate(line));
  for(const line of english){assert.doesNotMatch(line,/[\u3400-\u9fff]|\{\}/,line);}
- assert.equal(english[9],'In-possession phase, Right centre-back (Smith): role “X” changed to “Y”');
+ assert.equal(english[9],'In-possession phase, right centre-back (Smith): role “X” changed to “Y”');
 });
 test('the corrections are asked about before every start from the board',()=>{
  const server=fs.readFileSync(path.join(__dirname,'../src/fm27_tactics_server.py'),'utf8');
  const starts=new Set([...server.matchAll(/'(\/api\/(?:[a-z-]+\/)*(?:run[a-z-]*|resume|retest|best-more))'/g)].map(found=>found[1]));
- const saved=['/api/resume','/api/series/resume','/api/jobs/retest','/api/jobs/best-more']; // they play the tactics of a saved experiment
+ const saved=['/api/resume','/api/series/resume','/api/jobs/retest','/api/jobs/best-more','/api/game/resume']; // they play the tactics of a saved experiment
  assert.deepEqual([...page().run('boardStarts'),...saved].sort(),[...starts].sort());
 });

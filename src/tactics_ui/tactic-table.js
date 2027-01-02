@@ -16,7 +16,7 @@
 // row = {
 //   id: 'unique',
 //   name: 'as saved',         never translated
-//   variant: 0,               a number above 0 is shown as #n to tell equal names apart
+//   label: null,              what tells equal names apart (tactic-names.js)
 //   mark: '',                 a short Chinese tag beside the name, e.g. '基准'
 //   lead: html,               before the name, e.g. a tick box
 //   notes: [html],            small lines under the name; the caller escapes them
@@ -68,7 +68,8 @@ function tacticTableCells(model,item){
   +`<td class="ab-first">${abNumber(figures?.xg)}</td><td>${abNumber(figures?.xga)}</td><td>${abSigned(figures?.net)}</td><td>${abBounds(tacticRange(figures,'net'))}</td>`
   +`<td class="ab-first">${abNumber(figures?.gf)}</td><td>${abNumber(figures?.ga)}</td><td>${abNumber(figures?.points)}</td>`;
 }
-const tacticTableName=row=>`<span class="tactic-name" translate="no" title="${esc(row.name||'')}">${esc(row.name||FM27I18n.translate('手动战术'))}</span>${row.variant?` <small translate="no">#${row.variant}</small>`:''}`;
+const tacticTableName=row=>`<span class="tactic-name" translate="no" title="${esc(tacticFullName(row.name||'',row.label,true))}">${esc(row.name||FM27I18n.translate('手动战术'))}</span>${
+ tacticAdded(row.name,row.label)?`<small class="tactic-added" translate="no" title="${esc(tacticAdded(row.name,row.label,true))}">${esc(tacticAdded(row.name,row.label))}</small>`:''}`;
 function tacticTableRow(model,row,width){
  const open=model.open.has(row.id),title=tacticTableName(row)+(row.mark?` <span class="tag">${row.mark}</span>`:'');
  let html=`<tr><th scope="row"><div class="tactic-cell">${row.lead||''}${row.unfolds?`<button type="button" class="ab-toggle" data-table-open="${esc(row.id)}" aria-expanded="${open}"><i aria-hidden="true">${open?'▾':'▸'}</i><span>${title}</span></button>`:`<span>${title}</span>`}</div>${
@@ -82,7 +83,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+sortHeader('delta-range','差值 95% 区间',model.rangeNote?`title="${model.rangeNote}"`:'',model.sort,'table-sort')+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name',(model.rows.some(row=>row.lead)?'<small>继续比赛</small> ':'')+'战术')+(model.compared?header('delta',model.compared,true)+sortHeader('delta-range','差值 95% 区间',model.rangeNote?`title="${model.rangeNote}"`:'',model.sort,'table-sort')+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;
@@ -107,11 +108,11 @@ function tacticTableBind(model,changed){
 // The rows in the order shown, for a spreadsheet.
 function tacticTableCsv(model){
  const quote=value=>'"'+String(value??'').replaceAll('"','""')+'"';
- const header=['战术','版本',...model.counts.map(column=>column[1]),'xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','实得积分',
+ const header=['战术','区别',...model.counts.map(column=>column[1]),'xG','对手 xG','净 xG','95% 下限','95% 上限','进球','失球','实得积分',
   ...(model.compared?[model.compared,'差值下限','差值上限',...(model.shared===false?[]:['共同情境'])]:[])].map(text=>FM27I18n.translate(text));
  const rows=tacticTableSorted(model).map(row=>{
   const figures=row.figures||{},range=tacticRange(row.figures,'net'),delta=tacticRange(row.difference,'value');
-  return [row.name,row.variant||'',...model.counts.map(([key])=>row[key]),figures.xg,figures.xga,figures.net,range?.[0],range?.[1],
+  return [row.name,tacticAdded(row.name,row.label,true),...model.counts.map(([key])=>row[key]),figures.xg,figures.xga,figures.net,range?.[0],range?.[1],
    figures.gf,figures.ga,figures.points,...(model.compared?[row.difference?.value,delta?.[0],delta?.[1],...(model.shared===false?[]:[row.difference?.shared])]:[])];
  });
  return '\ufeff'+[header,...rows].map(row=>row.map(quote).join(',')).join('\r\n');

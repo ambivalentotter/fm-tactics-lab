@@ -455,7 +455,7 @@ def prepare(app, job, runs, step=lambda done: None, solved=None):
         if len(xg) != 2 or not all(map(math.isfinite, xg)):
             excluded['noxg'] += 1
             continue
-        matches.append([resolved[key], run['seed'], *score, *xg])
+        matches.append([resolved[key], run.get('played_seed', run['seed']), *score, *xg])
     return data
 
 

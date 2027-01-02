@@ -33,11 +33,13 @@ function clearCareerSelection(){
  localStorage.removeItem('fm27-career-original');
 }
 const careerRoundLeader=(round,group)=>round.ranking.length>1&&round.ranking[0]===group?'本轮实测领先':'';
+// With one tactic there is nothing to name or to rank.
 function careerRoundResults(j){
  if(!j.test_rounds?.length)return '';
+ const several=isComparison(j);
  const rows=Object.values(j.round_results||{}).flatMap(r=>Object.entries(r.metrics).map(([g,m])=>
-  '<tr><td>'+esc(r.name)+'</td><td>'+esc(comparedName(j,g))+'</td><td>'+(m?.n||0)+'</td><td>'+(m?pct(m.win_rate):'—')+'</td><td>'+(m?m.wins+' / '+m.draws+' / '+m.losses:'—')+'</td><td>'+r.seed_first+'–'+r.seed_last+'</td><td>'+(careerRoundLeader(r,g))+'</td></tr>'));
- return '<section class="card"><div class="card-head"><h3>两轮独立结果</h3></div><p class="tiny muted">两轮双方针对性指令与指定盯人已关闭。</p><div class="table-scroll"><table><thead><tr><th>轮次</th><th>方案</th><th>场数</th><th>胜率</th><th>胜／平／负</th><th>种子范围</th><th>排名</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div></section>';
+  '<tr><td>'+esc(r.name)+(several?'</td><td>'+esc(comparedName(j,g)):'')+'</td><td>'+(m?.n||0)+'</td><td>'+(m?pct(m.win_rate):'—')+'</td><td>'+(m?m.wins+' / '+m.draws+' / '+m.losses:'—')+'</td><td>'+r.seed_first+'–'+r.seed_last+(several?'</td><td>'+careerRoundLeader(r,g):'')+'</td></tr>'));
+ return '<section class="card"><div class="card-head"><h3>两轮独立结果</h3></div><p class="tiny muted">两轮双方针对性指令与指定盯人已关闭。</p><div class="table-scroll"><table><thead><tr><th>轮次</th>'+(several?'<th>方案</th>':'')+'<th>场数</th><th>胜率</th><th>胜／平／负</th><th>种子范围</th>'+(several?'<th>排名</th>':'')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></section>';
 }
 function careerResultScope(job,totals=false){
  if(!job.test_rounds?.length)return '';

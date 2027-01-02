@@ -6,26 +6,12 @@ function completedMatchResult(job){
  return job?.status==='complete'&&Number.isFinite(job.metrics?.B?.win_rate)&&job.metrics.B.n>0;
 }
 
-function winRateComment(job){
- if(!completedMatchResult(job))return '';
- const rate=job.metrics.B.win_rate;
- if(rate<0||rate>1)return '';
- if(rate<.3)return '你就是胡雪飞再世吧';
- if(rate<.4)return '董事会决定再给你三场';
- if(rate<.5)return '球迷群里还在为你吵架';
- if(rate<.6)return '这套战术值得另存一份';
- if(rate<.7)return '董事会连夜上调了你的解约金';
- if(rate<.8)return '全论坛都在等你发战术包';
- if(rate<.9)return '对手开始研究怎么逼平你了';
- if(rate<1)return '瓜迪奥拉发来了好友申请';
- return '全胜！球场门口准备立雕像了';
-}
-
 function historyBaseline(job, jobs, choice){
- if(!completedMatchResult(job)||choice===false)return null;
+ // Compared only with the experiment the user picks.
+ if(!completedMatchResult(job)||!choice)return null;
  const candidates=jobs.filter(other=>other.id!==job.id&&completedMatchResult(other)
   &&(other.experiment_type||'match')===(job.experiment_type||'match'));
- if(choice)return candidates.find(other=>other.id===choice)||null;
+ if(choice!=='auto')return candidates.find(other=>other.id===choice)||null;
  if(!job.comparison_context)return null;
  return candidates.filter(other=>other.created<job.created
   &&other.comparison_context?.settings===job.comparison_context.settings)
@@ -44,7 +30,7 @@ function tacticSnapshotLabel(job, group){
  const legacy=job.experiment_type==='save_opponents'?null:job.variant_names?.[group];
  const name=snapshot?.name||legacy;
  const label=!isComparison(job)?'':comparedName(job,group);
- const title=name?`<strong translate="no">${esc(name)}</strong>`:
+ const title=name?`<strong translate="no">${tacticNameHtml(name,tacticLabelOf(job,group))}</strong>`:
   `<strong>${snapshot?'手动战术':'旧记录无战术名称'}</strong>`;
  return `<div class="tactic-snapshot">${label?`<small>${label}</small>`:''}${title}${
   snapshot?.team?`<span translate="no">${esc(snapshot.team)}</span>`:''
@@ -74,7 +60,7 @@ function abMatches(job){
   const game=job.schedule?.[run.variant],group=game?.group??run.variant;
   if(group!=='A'&&group!=='B')continue;
   const side=game?.tested_side??0,entry=run.tactic_pool_entry,stats=run.statistics?.teams;
-  matches.push({run,group,seed:run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
+  matches.push({run,group,seed:run.played_seed??run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
    key:String(entry?.index??game?.opponent_key??'current'),
    opponent:entry?.name??game?.opponent??job.tactic_snapshots?.[group]?.opponent?.name??'',share:entry?.probability,
    gf:run.result.score[side],ga:run.result.score[1-side],xg:stats?.[side]?.xg,xga:stats?.[1-side]?.xg,own:stats?.[side],other:stats?.[1-side]});
@@ -287,7 +273,7 @@ function abReport(job){
  const gaps=job.points_gaps||{},chosen=splitQuery(abFilter(job)),estimate=row=>row.key==='total'?gaps[chosen]:row.quality&&gaps['quality='+row.quality.id];
  const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against,qualities.some(estimate)?estimate:null):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
- const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
+ const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?' '+tacticNameHtml(name(group.toUpperCase()),tacticLabelOf(job,group.toUpperCase())):''));
  const [tone,verdict]=abVerdict(job,abDifference(all),all),part=chosen&&gaps[chosen];
  // What the verdict rests on, and why these matches have no estimate of their own.
  const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<catalog.points.least?` <span>按此筛选每套不足 ${catalog.points.least} 场：没有估计积分。</span>`:'');
@@ -380,7 +366,6 @@ function experimentOverview(job){
  const difference=(value,base,digits,suffix='',lowerIsBetter=false)=>previous?
   resultDelta(value,base,digits,suffix,lowerIsBetter,comparable):'';
  const side=job.schedule?'己方胜率':'主队胜率';
- const comment=winRateComment(job);
  const scope=careerResultScope(job);
  const mode=baseline?(sameSample?'相同种子及对手安排':comparable?'不同种子或对手安排':
   '比赛设置不同或旧记录缺少校验信息'):'';
@@ -400,11 +385,10 @@ function experimentOverview(job){
     ${range(abBounds(figures.range))}</div>
    <div class="card metric"><small>场均 xG / 对手 xG</small><strong>${abNumber(figures.xg)} <span class="muted">/ ${abNumber(figures.xga)}</span></strong>
     <div class="sub">进球 / 失球 ${goals(figures.gf,figures.ga)}</div></div>`);
- const overview=`${scope?`<h3 class="result-round-scope">主统计 · ${scope}</h3>`:''}
+ const overview=`${!scope?'':`<h3 class="result-round-scope">${scope==='复测'&&!compare?`只计第二轮：${current.n} / ${job.runs?.length||job.completed} 场`:`主统计 · ${scope}`}</h3>`}
   <div class="metric-grid">
    ${lead}<div class="card metric"><small>${side}</small><strong>${pct(current.win_rate)}${difference(current.win_rate*100,previous?.win_rate*100,1,' 个百分点')}</strong>
-    <div class="sub">95% 区间 ${pct(current.win_interval[0])} ～ ${pct(current.win_interval[1])}</div>
-    ${comment?`<div class="win-rate-comment">${comment}</div>`:''}</div>
+    <div class="sub">95% 区间 ${pct(current.win_interval[0])} ～ ${pct(current.win_interval[1])}</div></div>
    <div class="card metric"><small>胜 / 平 / 负</small><strong>${current.wins} <span class="muted">/ ${current.draws} / ${current.losses}</span></strong>
     <div class="sub">${current.n.toLocaleString('en-US')} 场有效完整比赛</div></div>
    ${figures?.xgd==null?`<div class="card metric"><small>场均进球 / 失球</small><strong>${goals(current.goals_for,current.goals_against)}</strong></div>`:''}
@@ -415,40 +399,35 @@ function experimentOverview(job){
  return abReport(job)+more+abDetails('history','B 的胜率与历史对照',overview);
 }
 
-function openExperimentPicker(baseline){
+// The past experiment a result is set against.
+function openBaselinePicker(){
  const id=selectedJob.id;
- const jobs=baseline?history.filter(job=>historyBaseline(selectedJob,[job],job.id)):history;
+ const jobs=history.filter(job=>historyBaseline(selectedJob,[job],job.id));
  const choice=historyBaselines.get(id);
  const dialog=document.createElement('dialog');
  dialog.className='experiment-picker';
- dialog.innerHTML=`<h2>${baseline?'选择历史对照':'历史实验'}</h2>
+ dialog.innerHTML=`<h2>选择历史对照</h2>
   <input type="search" aria-label="查找实验" placeholder="按名称搜索" data-filter>
-  ${baseline?`<div class="experiment-picker-options">
-   <button type="button" class="button small ${choice===undefined?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
-   <button type="button" class="button small ${choice===false?'active':''}" data-baseline="off">关闭历史对照</button></div>`:''}
-  ${baseline?'':'<div data-result-filters></div>'}<div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===(baseline?choice:id)?'active':''}" data-experiment="${esc(job.id)}">
+  <div class="experiment-picker-options">
+   <button type="button" class="button small ${choice==='auto'?'active':''}" data-baseline="auto">自动选最近的同设置实验</button>
+   <button type="button" class="button small ${choice?'':'active'}" data-baseline="off">关闭历史对照</button></div>
+  <div class="experiment-picker-list">${jobs.map(job=>`<button type="button" class="button ${job.id===choice?'active':''}" data-experiment="${esc(job.id)}" data-old-name="${esc(job.old_name||'')}">
    <span translate="no">${esc(FM27I18n.label(job.name)||job.id)}</span><small>${esc(FM27I18n.translate(jobProgress(job)))} · ${[new Date(job.created*1000).toLocaleString(window.FM27I18n.language),...runConditionsText(job).map(part=>esc(FM27I18n.translate(part)))].join(' · ')}</small></button>`).join('')||'<p>没有可选择的实验</p>'}</div>
   <div class="dialog-actions"><button type="button" class="button" data-close>关闭</button></div>`;
- const entries=[...dialog.querySelectorAll('[data-experiment]')];let search='';
+ const entries=[...dialog.querySelectorAll('[data-experiment]')];
  dialog.querySelector('[data-filter]').oninput=event=>{
-  search=event.target.value.trim().toLocaleLowerCase();narrow();
+  const search=event.target.value.trim().toLocaleLowerCase();
+  for(const button of entries)button.hidden=!(button.textContent+' '+(button.dataset.oldName||'')).toLocaleLowerCase().includes(search);
  };
- const narrow=()=>entries.forEach((button,index)=>button.hidden=!button.textContent.toLocaleLowerCase().includes(search)||!baseline&&!resultExperimentShown(jobs[index]));
- if(!baseline)resultFilterBind(dialog.querySelector('[data-result-filters]'),narrow);
  const applyChoice=value=>{
   if(value===undefined)historyBaselines.delete(id);else historyBaselines.set(id,value);
   dialog.close();
   render();
  };
  for(const button of dialog.querySelectorAll('[data-baseline]')){
-  button.onclick=()=>applyChoice(button.dataset.baseline==='auto'?undefined:false);
+  button.onclick=()=>applyChoice(button.dataset.baseline==='auto'?'auto':undefined);
  }
- for(const button of entries)button.onclick=async()=>{
-  if(baseline)return applyChoice(button.dataset.experiment);
-  dialog.close();
-  window.scrollTo(0,0);
-  await openJob(button.dataset.experiment);
- };
+ for(const button of entries)button.onclick=()=>applyChoice(button.dataset.experiment);
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -458,10 +437,8 @@ function openExperimentPicker(baseline){
 const historyPickerBind=bind;
 bind=function(){
  historyPickerBind();
- const button=$('#open-experiment-history');
- if(button)button.onclick=()=>openExperimentPicker(false);
  const baseline=$('#choose-history-baseline');
- if(baseline)baseline.onclick=()=>openExperimentPicker(true);
+ if(baseline)baseline.onclick=()=>openBaselinePicker();
 };
 
 document.addEventListener('click',event=>{

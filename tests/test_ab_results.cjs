@@ -1,10 +1,10 @@
 // A/B summary numbers and 95% ranges on a fixed made-up result set.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const select=(options,value,attributes)=>`<select ${attributes}>${options.map(o=>`<option>${o.label}</option>`).join('')}</select>`;
 const c=vm.createContext({catalog:{points:{least:100}},select,comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:job=>job.mode==='comparison',esc:String,fmt:x=>Number(x).toFixed(2),pct:x=>(x*100).toFixed(1)+'%',FM27I18n:{language:'en',translate:x=>x}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'))
  +';globalThis.setSort=value=>abSort=value;globalThis.open=abOpen;globalThis.statQuality=statQuality;globalThis.abFilters=abFilters',c);
 const near=(got,want)=>{assert.equal(got.length,want.length);got.forEach((value,index)=>assert.ok(Math.abs(value-want[index])<.0006,`${got} v ${want}`));};
@@ -30,6 +30,11 @@ near([rows[1].d.xgd,...rows[1].d.range],[-.4,-.5837,-.2163]);
 near([total.d.xgd],[-.05]);
 assert.deepEqual([...rows.map(row=>row.name)],['Press','Block']);
 near([c.abRow(rows[0].part.filter(m=>m.venue==='A')).d.xgd],[.2]);
+// A match that had to be played with another seed is left out with its partner.
+{
+ const moved=c.abMatches({...job,runs:runs.map((r,i)=>i?r:{...r,played_seed:77})}).matches,d=c.abRow(moved).d;
+ assert.deepEqual([d.paired,d.n],[true,7]);near([d.xgd],[(-.4-.2)/7]);
+}
 // Different seeds: unpaired, Welch.
 const apart=c.abDifference(matches.filter(m=>m.key==='0').map(m=>({...m,seed:m.seed+(m.group==='B'?100:0)})));
 assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]<0&&apart.range[1]>.6);
@@ -225,7 +230,7 @@ console.log('A/B summary, opponent table and ranges verified');
  const old=vm.createContext({catalog:{points:{least:100}},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,esc:String,fmt:String,pct:String,FM27I18n:{language:'en',translate:x=>x}});
  const part=source.slice(source.indexOf('const abT95'),source.indexOf('function experimentOverview'));
  const changed=part.replace('const n=Math.min(...[...parts.values()].map(part=>part.length));','const n=blocks.size;');
- assert.notEqual(changed,part);vm.runInContext(changed,old);
+ assert.notEqual(changed,part);vm.runInContext(tacticNames+changed,old);
  const figures=(context,counts)=>{
   const matches=counts.flatMap((count,quality)=>Array.from({length:count},(_,seed)=>['A','B'].map(group=>({group,seed,venue:'H',key:'0',
    quality:'q'+quality,qualities:counts.length,gf:1,ga:1,xga:1,xg:1+(group==='B')*Math.sin(3*seed+7*quality)}))).flat());

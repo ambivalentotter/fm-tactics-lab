@@ -1,5 +1,5 @@
 // The distributions table, the results' key figure and state line, and the small menus of the calmer pages.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const read=name=>fs.readFileSync(path.join(__dirname,'../src/tactics_ui',name),'utf8');
 const part=(text,start,end)=>text.slice(text.indexOf(start),text.indexOf(end));
 const events=read('match-events.js');
@@ -37,7 +37,7 @@ job.distributions.B_0_A.unverified_goal_matches=1;assert.match(c.distributionBod
 const results=read('experiment-results.js');
 const r=vm.createContext({esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',history:[],FM27I18n:{label:x=>x,translate:x=>x},bind(){},
  comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,sortHeader:()=>"",});
-vm.runInContext(part(results,'const historyBaselines','function openExperimentPicker'),r);
+vm.runInContext(tacticNames+part(results,'const historyBaselines','// The past experiment a result'),r);
 const metrics={n:40,wins:13,draws:7,losses:20,win_rate:.325,win_interval:[.2,.48],goals_for:1,goals_against:1,points:1.1};
 const overview=more=>r.experimentOverview({id:'o',status:'complete',metrics:{B:metrics},tactic_snapshots:{B:{name:'T'}},...more});
 const runs=(variant,...differences)=>differences.map((xg,seed)=>({variant,seed,result:{score:[1,0]},statistics:{teams:[{xg},{xg:0}]}}));
@@ -56,6 +56,12 @@ vm.runInContext('let selectedJob;'+part(read('batch.js'),'const formatDuration',
 const state=s.show({id:'f',batch_schema:1,status:'interrupted',completed:900,total:1000,failures:[{},{}],error:'engine stopped',elapsed_seconds:5,workers:4});
 for(const text of ['实验已中断','900 / 1000','失败 2 场','engine stopped','batch-resume','batch-csv','export-results'])assert.ok(state.includes(text),text);
 assert.equal(state.match(/<strong>/g).length,1);
+// What a run was played for: one tactic, several, or changes to one.
+{
+ const about=job=>{const html=s.show({id:'r',batch_schema:1,status:'complete',completed:4,total:4,workers:1,runtime_mode:'reused_native_worker',...job});return html.slice(html.indexOf('关于本次运行'),html.indexOf('run-state-actions'));};
+ assert.match(about({}),/一套战术的比赛/);assert.match(about({tactical_screen:{}}),/测试对一套战术的改动/);assert.match(about({attribute_screen:{}}),/测试球员属性的改动/);
+ s.isTacticComparison=()=>true;assert.match(about({tactical_screen:{tactics:[1,2,3]}}),/3 套战术对相同的对手/);s.isTacticComparison=()=>false;
+}
 
 // Every setting is in the bar, which is the same on every page; the page opens with both engine and data folder hidden.
 const calm=read('calm.js'),page=read('index.html'),app=read('app.js');

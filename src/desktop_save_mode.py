@@ -991,7 +991,7 @@ class SaveLibrary:
             log=folder/('registry_'+secrets.token_hex(4)+'.log')
             with log.open('wb')as stream:
                 result=subprocess.run([os.environ.get('FM27_SAVE_PYTHON',sys.executable),str(Path(__file__).with_name('desktop_save_worker.py')),str(source),str(folder),'--club-index'],
-                    env=env,stdout=stream,stderr=stream,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+                    env=env,stdout=stream,stderr=stream,timeout=self.app.desktop_engine.CHECK_LIMIT,creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode:raise ValueError('球队唯一ID索引读取失败，请重新导入存档；详情见 '+log.name)
         value=read(registry)
         if value['source_sha256']!=data['source_sha256']:raise ValueError('原始存档已更新，请重新导入以生成对应的球队索引')

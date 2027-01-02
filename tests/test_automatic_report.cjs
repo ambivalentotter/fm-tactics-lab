@@ -94,6 +94,16 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  // One plain label for each of the three chances, and no statistical jargon.
  assert.match(text,/Share of false signals allowed for/);assert.doesNotMatch(text,/p-value|False-signal share|read high/i);
  assert.match(english(call('automaticReport(job)',{job:third})),/Pooled screening[^]*Chance from luck \(before correction\)/);
+ // The finding in a sentence above the table, once there is one.
+ {
+  const head=(stage,...states)=>english(call('automaticReport(job)',{job:{...direct,tactical_report:{stage,look:0,pairs:[],
+   options:states.map(([state,delta])=>({retest:{...retest,state,delta}}))}}})).split('\n').slice(0,8).join('\n');
+  assert.doesNotMatch(head('retest',['running',.4],['unproven',.2]),/roven better/);
+  assert.match(head('retest',['running',.4],['real',.2]),/Proven better than your tactic:\nTempo · Lower\nChange in xG difference\n\+0\.20/);
+  assert.match(head('done',['real',.1],['real',.2],['unproven',.9]),/Tempo · Lower\nChange in xG difference\n\+0\.20\nand 1 more/);
+  assert.match(head('done',['unproven',-.1],['unproven',.2]),/No option is proven better than your tactic\.\nThe closest is\nTempo · Lower/);
+  assert.match(head('done',['real',-.3],['unproven',-.1]),/No option is proven better than your tactic\.\n(?!The closest)/);
+ }
  // The most the run can come to always names its condition.
  // Until a check has measured the spread, the condition is the assumed one.
  assert.match(english(call('automaticReport(job)',{job:{...direct,tactical_screen:{...direct.tactical_screen,sd:1.3}}})),/\nAt most 900 matches if the spread is 1\.3\n/);

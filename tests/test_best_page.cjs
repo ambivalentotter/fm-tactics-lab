@@ -123,6 +123,18 @@ test('positions begin with the free places near each player, and a place goes to
  const [,body]=await p.start();
  assert.deepEqual(body.positions[0],{5:['DMC','AMC'],6:['DMC','AMC'],8:['DMC']});assert.equal(body.experimental,true);
 });
+test('nearest free takes the free wide places of the defensive and central midfield lines, each phase by its own',async()=>{
+ // In possession both wide places of both lines are free; out of possession the left ones are held.
+ const wide=row('Wide','GK DL DCL DCR DR DML DMC MC AML AMR ST'.split(' '),'GK WBL DCL DCR DR DML DMC MC ML AMR ST'.split(' '));
+ const p=await open({tests:[wide]});await p.kind('position');
+ const choice=p.c.choices.get('Wide'),got=()=>[0,1].map(phase=>[5,6,7,2].map(slot=>[...choice.places[phase].get(slot)].sort()));
+ // DML, DMC, MC and, as another line, DCL.
+ const expected=[[['MCL','WBL','WBR'],['DC','DMR','WBL','WBR'],['AMC','MCL','MCR','ML','MR'],['DC']],
+                 [['MCL','WBR'],['DC','DMR','WBR'],['AMC','MCL','MCR','MR'],['DC','DL']]];
+ assert.deepEqual(got(),expected,'as the places start');
+ p.all('[data-best-do=clear]')[0].click();await settle();p.all('[data-best-do=near]')[0].click();await settle();
+ assert.deepEqual(got(),expected,'by the button');
+});
 test('a player who may not change keeps his place, and one phase can be left out',async()=>{
  const p=await open({tests:[A()]});await p.kind('position');
  p.find('[data-best-mode=players]').click();p.player(0,9).click();p.find('[data-best-mode=places]').click();await settle();

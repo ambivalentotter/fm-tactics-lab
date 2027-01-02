@@ -112,7 +112,7 @@ function drawTacticRun(size){
 function bindTacticRun(dialog){
  const early=dialog.querySelector('[data-tactic-early] input');
  early.checked=tacticTest.drop;
- early.onchange=()=>{tacticTest.drop=early.checked;localStorage.setItem(tacticTestKey,JSON.stringify(tacticTest));estimateTacticRun();drawTacticList();};
+ early.onchange=()=>{tacticTest.drop=early.checked;localStorage.setItem(tacticTestKey,JSON.stringify(tacticTest));updateSaveTotal();estimateTacticRun();drawTacticList();};
 }
 // The bar's matches, team quality and venues are part of the same run. After the bar's own handlers.
 for(const type of ['input','change'])$('.runbar').addEventListener(type,()=>setTimeout(()=>{if(state){estimateTacticRun();drawTacticList();}}));

@@ -78,7 +78,7 @@ conditionInputs.innerHTML=`
 runSettings.before(conditionInputs);
 function showConditionNote(){
  const venues=$('#run-venues');
- $('#run-condition-note').textContent=venues.value&&!venues.closest('label').hidden?'每队 23 人':'';
+ $('#run-condition-note').textContent=[venues.value&&!venues.closest('label').hidden&&'每队 23 人',$('#execution-enabled').checked&&'使用战术执行力实验'].filter(Boolean).join(' · ');
 }
 // Team quality: a button that opens a checklist. No quality ticked means the teams of the board, which only the user
 // chooses. The choice is remembered.
@@ -334,7 +334,9 @@ function updateSaveTotal(){
  const total=career?opponents*(count+(careerTwoRounds?careerRetest:0))*tactics:valid&&state?tacticRunSize().total:0;
  // With several opponents the matches of a tactic are rounded up to an equal share for each.
  const each=career||!valid?count:tacticRunSize().matches;
- runMatchCount.textContent=!valid||!total?'':!career&&plan.tests.length&&total!==each?`每套 ${compareCount(each)} 场 · 共 ${compareCount(total)} 场`:`${compareCount(total)} 场`;
+ // Clearly worse tactics can drop out before all matches are played.
+ const most=!career&&plan.tests.length>2&&tacticTest.drop,all=!career&&plan.tests.length&&total!==each;
+ runMatchCount.innerHTML=!valid||!total?'':(all?`<span class="run-each"><span>每套 ${compareCount(each)} 场</span> · </span>`:'')+`<span>${most?'最多 ':all?'共 ':''}${compareCount(total)} 场</span>`;
  runMatchCount.title=!runMatchCount.textContent||!career&&tactics>2||qualities*tactics*(career?1:opponents)===1?'':
   `${count}${tactics>1?' × 2 套战术':''}${opponents>1?' × 2 个场地':''} × ${qualities} 种实力 = ${total} 场`;
 }
@@ -481,7 +483,7 @@ function showLeagueRun(opponents,leagueSize,notes){
  count.oninput=update;
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  start.onclick=()=>{
-  const leagueRun={two_rounds:retest.checked,retest_count:retest.checked?Number(count.value):0,
+  const leagueRun={whole_league:true,two_rounds:retest.checked,retest_count:retest.checked?Number(count.value):0,
                    opponents:opponents.map(({key})=>({key}))};
   dialog.close();
   void run({count:2,leagueRun});
@@ -493,7 +495,7 @@ async function discoverSaveOpponents(request=++saveOpponentRequest,id=saveInfo?.
 function showSaveOpponents(report,{initial=saveChosen,onAccept=null,scope}={}){
  const dialog=document.createElement('dialog');dialog.className='save-dialog opponent-picker';
  dialog.innerHTML=`<h2>选择存档对手方案</h2><p class="tiny muted">${report.save_mode==='online_draft'?'使用同一选秀存档里的球队、球员与存储战术。':'按各队主教练的风格和主次偏好阵型匹配原装预设，完整保留预设中的球队指令、个人指令和双阶段映射。球员属性来自存档，名单按位置补齐；这是教练偏好配置，不代表当天实战战术。'}</p><input data-search placeholder="搜索球队"><div class="career-opponent-list">${report.opponents.map(o=>`<label data-opponent-row="${esc(o.name)}"><input type="checkbox" data-opponent="${esc(o.key)}" ${initial.has(o.key)?'checked':''}><span><b>${esc(o.name)}</b><small>${o.source_kind==='assistant_preference_preset'?esc(o.source):o.source_kind==='coach_preference_preset'?'教练偏好预设':o.source_kind==='saved_template'?'存档保存模板':'已保存方案'} · ${o.roster_pending?'名单按需读取':'比赛名单 '+o.match_roster_count+'人'}</small></span><button type="button" class="button small" data-preview="${o.key}">查看阵容与战术</button></label>`).join('')||'<p>未找到完整的存档对手方案。</p>'}</div><details><summary>未接入的记录（${report.failures.length}）</summary>${report.failures.map(f=>`<p class="tiny">${esc(f.name||f.member||'')}：${esc(f.error)}</p>`).join('')}</details><div class="dialog-actions"><button class="button" data-close>取消</button><button class="button primary" data-accept>使用选中方案</button></div>`;
- document.body.append(dialog);dialog.querySelectorAll('[data-preview]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();previewSaveOpponent(b.dataset.preview);});dialog.querySelector('[data-search]').oninput=e=>dialog.querySelectorAll('[data-opponent-row]').forEach(r=>r.hidden=!r.dataset.opponentRow.toLowerCase().includes(e.target.value.toLowerCase()));dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-accept]').onclick=()=>{const chosen=[...dialog.querySelectorAll('[data-opponent]:checked')].map(e=>e.dataset.opponent),clubs=chosen.map(key=>report.opponents.find(o=>o.key===key).club_uid);if(new Set(clubs).size!==clubs.length){toast('同一球队请选择一套方案');return;}dialog.close();if(onAccept){onAccept(new Set(chosen));return;}saveChosen=new Set(chosen);drawSaveMode();if(view==='opposition')render();};dialog.onclose=()=>dialog.remove();dialog.showModal();
+ document.body.append(dialog);dialog.querySelectorAll('[data-preview]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();previewSaveOpponent(b.dataset.preview,b);});dialog.querySelector('[data-search]').oninput=e=>dialog.querySelectorAll('[data-opponent-row]').forEach(r=>r.hidden=!r.dataset.opponentRow.toLowerCase().includes(e.target.value.toLowerCase()));dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-accept]').onclick=()=>{const chosen=[...dialog.querySelectorAll('[data-opponent]:checked')].map(e=>e.dataset.opponent),clubs=chosen.map(key=>report.opponents.find(o=>o.key===key).club_uid);if(new Set(clubs).size!==clubs.length){toast('同一球队请选择一套方案');return;}dialog.close();if(onAccept){onAccept(new Set(chosen));return;}saveChosen=new Set(chosen);drawSaveMode();if(view==='opposition')render();};dialog.onclose=()=>dialog.remove();dialog.showModal();
  enhanceOpponentPicker(dialog,report,scope);
 }
 function opponentSearchText(o){
@@ -548,7 +550,9 @@ function opponentPreviewPlayer(t,index,p=null,slot=null){
  const pis=cell?`<div class="preview-instructions">${catalog.player_instructions.filter(g=>g.phase===p).map(g=>`<div><span>${esc(g.label||g.name)}</span><b>${esc(g.options.find(o=>o.id===cell.instructions[g.id])?.label||'标准')}</b></div>`).join('')}</div>`:'';
  return `<h3>${esc(displayName(player))}${cell?' · '+(p?'无球':'有球')+' · '+esc(desktopPositionNames[cell.position])+' · '+esc(rs[cell.role]?.label||cell.role):' · 推演替补'}</h3>${pis}<details ${cell?'':'open'}><summary>查看当前存档属性（${player.attributes.length} 项）</summary><div class="preview-attributes">${player.attributes.map((v,a)=>`<span>${esc(catalog.attributes[a].label||catalog.attributes[a].name)} <b>${a<15?v:Number((v/5).toFixed(1))}</b></span>`).join('')}</div></details>`;
 }
-async function previewSaveOpponent(key){
+async function previewSaveOpponent(key,button){
+ const label=button.textContent;
+ button.disabled=true;button.textContent='正在读取…';
  try{
   const id=saveInfo.id,club=saveClub;
   const r=await api('/api/save/preview',{id,club_uid:club,key,scenario:state});
@@ -566,6 +570,7 @@ async function previewSaveOpponent(key){
   if(!generated)showPlayer(t.lineup[0],0,0);
   document.body.append(dialog);dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();
  }catch(e){toast(e.message);}
+ finally{button.disabled=false;button.textContent=label;}
 }
 api=async function(url,data){
  // A comparison of several tactics has the labs' own conditions; what is changed here counts for it too.
@@ -646,8 +651,8 @@ function careerOpponentTable(j,metrics=j.opponent_metrics||{}){
  const specs=new Map(Object.values(j.schedule||{}).map(spec=>[spec.opponent_key,spec]));
  // A league has the same word in every row; the column is for opponents from several.
  const leagues=new Set([...specs.values()].map(spec=>spec.league_name).filter(Boolean)).size>1;
- const rows=Object.entries(metrics).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)} · ${g==='A'?'对照':'本次'}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)} / ${fmt(m.xga)}</td><td>${m.wins}／${m.draws}／${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
- return `<section class="card"><div class="card-head"><h3>逐对手表现 · 己方视角${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手／方案</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均实得积分</th><th>预期进球／预期失球</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
+ const rows=Object.entries(metrics).flatMap(([key,groups])=>Object.entries(groups).filter(([,m])=>m).map(([g,m])=>`<tr><td>${esc(specs.get(key)?.opponent)}${isComparison(j)?' · '+esc(comparedName(j,g)):''}</td>${leagues?`<td>${esc(specs.get(key)?.league_name||'—')}</td>`:''}<td>${m.n}</td><td>${fmt(m.points)}</td><td>${fmt(m.xg)}</td><td>${fmt(m.xga)}</td><td>${m.wins} / ${m.draws} / ${m.losses}</td><td>${pct(m.win_rate)}</td><td>${pct(m.possession)}</td><td>${fmt(m.shots)}</td><td>${pct(m.pass_completion)}</td></tr>`));
+ return `<section class="card"><div class="card-head"><h3>各对手的结果${totalScope?' · '+totalScope:''}</h3></div><div class="table-scroll"><table><thead><tr><th>对手</th>${leagues?'<th>联赛</th>':''}<th>场数</th><th>场均实得积分</th><th>xG</th><th>对手 xG</th><th>胜／平／负</th><th>胜率</th><th>控球</th><th>射门</th><th>传球成功</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 const saveResultsPrevious=resultsView;
 resultsView=function(){
@@ -682,7 +687,6 @@ resultsView=function(){
  if(j.schedule&&!isComparison(j)&&j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
  const busy=['queued','running'].includes(j.status);
  return `<div class="card experiment-heading"><div class="experiment-name"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
-  <button class="button small" id="open-experiment-history">历史实验</button>
   <button class="button small" id="rename-experiment">重命名</button>
   <button class="button small" id="delete-experiment" ${busy?'disabled title="请等待实验结束或取消后再删除"':''}>删除实验</button>
  </div></div>${experimentOverview(j)}<p class="experiment-conditions tiny muted">${[historicalConditions(j),...runConditionsText(j),startConditionText(j)].filter(Boolean).map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
@@ -700,21 +704,25 @@ async function deleteExperiment(button){
   toast(e.message);
   return;
  }
- history=history.filter(job=>job.id!==id);
- if(polledJob?.id===id)polledJob=null;
- if(barJob?.id===id)showRunbar();
- if(selectedJob?.id===id){
+ experimentsGone([id]);
+ render();
+ toast('实验已删除');
+}
+// Deleted experiments leave the page; if the one shown was among them, the newest takes its place.
+function experimentsGone(ids){
+ history=history.filter(job=>!ids.includes(job.id));
+ if(ids.includes(polledJob?.id))polledJob=null;
+ if(ids.includes(barJob?.id))showRunbar();
+ if(ids.includes(selectedJob?.id)){
   selectedJob=null;
   if(history.length)openJob(history[0].id);
  }
- render();
- toast('实验已删除');
 }
 const saveBindPrevious=bind;
 bind=function(){saveBindPrevious();updateRunContext();
  if($('#lineup-player'))[...$('#lineup-player').options].forEach(o=>o.disabled=Number(o.value)>=team().roster_size);
  if($('#sp-strategy')&&view==='setpieces'){const select=$('#sp-strategy'),value=spCurrent().strategy;if(![...select.options].some(o=>+o.value===value)){select.add(new Option('原版存储策略（代码 '+value+'）',value));select.value=value;}}
- if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;if(!activeJob&&barJob?.id===r.id)showRunbar(h);render();}catch(e){toast(e.message)}};
+ if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;if(!activeJob&&barJob?.id===r.id)showRunbar(h);render();toast('名称已保存');}catch(e){toast(e.message)}};
  if($('#delete-experiment'))$('#delete-experiment').onclick=e=>deleteExperiment(e.currentTarget);
  if($('[data-retry-save-leaderboards]'))$('[data-retry-save-leaderboards]').onclick=()=>{
   saveLeaderboardCache.delete(selectedJob.id+':'+selectedJob.completed);render();

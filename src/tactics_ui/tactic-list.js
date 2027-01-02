@@ -38,7 +38,10 @@ const tacticsTaking=box=>{const seen=new Set();return tacticRows.filter(row=>{
  // The same tactic under two names plays once.
  if(!row[box]||!row.tactic||seen.has(tacticSignature(row.tactic)))return false;
  seen.add(tacticSignature(row.tactic));return true;});};
-const tacticsShown=()=>{const text=tacticListView.search.trim().toLocaleLowerCase();return tacticRows.filter(row=>!text||row.name.toLocaleLowerCase().includes(text));};
+const tacticsShown=()=>{const text=tacticListView.search.trim().toLocaleLowerCase();return tacticRows.filter(row=>!text||tacticRowName(row).toLocaleLowerCase().includes(text));};
+// A label belongs to the name it was made for: after a new name the next save brings another.
+const tacticRowLabel=row=>tacticRowLabels.get(row.id);
+const tacticRowName=(row,full=false)=>tacticFullName(row.name,tacticRowLabel(row),full);
 const tacticId=()=>crypto.randomUUID?.()??String(Math.random()).slice(2);
 function tacticTwin(row){return row.tactic&&tacticRows.find(other=>other!==row&&other.tactic&&tacticSignature(other.tactic)===tacticSignature(row.tactic));}
 // Puts rows before another row, or at the end of a side. Crossing the line ticks the box of the new side
@@ -71,8 +74,12 @@ function addTactic(name,tactic,below=false){
 // One save at a time, always of the latest list. Nothing is saved before the stored list has been read.
 let tacticListState='reading',tacticListSaving=null,tacticListUnsaved=false;
 // What the rules refuse in the tactics of the list: {row id: texts}, from the server with every read and save.
-function rememberFindings({findings={}}){
+const tacticRowLabels=new Map(); // what tells rows of one name apart (tactic-names.js), by row id
+function rememberFindings({findings={},labels={}}){
  let changed=false;
+ for(const {id} of tacticRows)if(labels[id]){
+  changed||=JSON.stringify(labels[id])!==JSON.stringify(tacticRowLabels.get(id));tacticRowLabels.set(id,labels[id]);
+ }
  for(const row of tacticRows.filter(row=>row.tactic)){
   const now=findings[row.id]||[];
   changed||=String(now)!==String(entryFindings(row));
@@ -219,9 +226,9 @@ function tacticMatches(row,box,size){
  return `<small${matches?'':' class="over"'}>${compareCount(matches)} 场</small>`;
 }
 function tacticRowHtml(row,size){
- const {selected,focus,renaming}=tacticListView,twin=tacticTwin(row),name=esc(row.name);
+ const {selected,focus,renaming}=tacticListView,twin=tacticTwin(row),name=esc(row.name),label=tacticRowLabel(row),added=tacticAdded(row.name,label);
  const title=renaming===row.id?`<input class="tactic-rename" data-tactic-rename maxlength="80" value="${name}" aria-label="战术名称">`
-  :`<span class="tactic-title"><span translate="no" title="${name}">${name}</span>${twin?`<small class="tactic-twin" title="与“${esc(twin.name)}”战术相同">与“<span translate="no">${esc(twin.name)}</span>”相同</small>`:''}${entryFindings(row).length?`<small class="tactic-rules" title="${esc(entryFindings(row).join('\n'))}">不符合游戏规则</small>`:''}</span>`;
+  :`<span class="tactic-title"><span translate="no" title="${esc(tacticRowName(row,true))}">${name}${added?` <small class="tactic-added">${esc(added)}</small>`:''}</span>${twin?`<small class="tactic-twin" title="与“${esc(twin.name)}”战术相同">与“<span translate="no">${esc(twin.name)}</span>”相同</small>`:''}${entryFindings(row).length?`<small class="tactic-rules" title="${esc(entryFindings(row).join('\n'))}">不符合游戏规则</small>`:''}</span>`;
  const facts=row.tactic?`<span class="tactic-shape">${tacticShape(row.tactic.phases[0])}</span><span class="tactic-shape">${tacticShape(row.tactic.phases[1])}</span><span class="tactic-mentality">${esc(tacticMentality(row.tactic.mentality))}</span>`
   :row.problem?`<span class="tactic-reading failed" role="status"><span title="${esc(row.problem)}">${esc(row.problem)}</span><button type="button" data-tactic-retry tabindex="-1">重试</button></span>`
   :'<span class="tactic-reading" role="status">正在读取…</span>';
@@ -478,7 +485,7 @@ function openTacticList(){
   <button type="button" class="button small" data-tactic-do="from-board">从战术板加入</button><button type="button" class="button small" data-tactic-do="close">关闭</button></span></div>
   <div class="run-board" data-run-board hidden></div>
   <div class="tactic-rows" role="grid" aria-multiselectable="true" aria-labelledby="tactic-list-title" data-tactic-rows>
-   <div class="tactic-columns"><span></span>${tacticBoxes.map(box=>`<label title="${box==='test'?'T':'O'}"><input type="checkbox" data-tactic-all="${box}"><span>${tacticBoxNames[box]}</span><b data-tactic-count="${box}"></b></label>`).join('')}<span data-tactic-run-only title="对手之间的场数比例">比例</span><span>战术</span><span>有球</span><span>无球</span><span>比赛心态</span><span></span></div>
+   <div class="tactic-columns"><span></span>${tacticBoxes.map(box=>`<label title="${box==='test'?'要测试的战术。在一行上按 T 键也可勾选。':'作为对手的战术。在一行上按 O 键也可勾选。'}"><input type="checkbox" data-tactic-all="${box}"><span>${tacticBoxNames[box]}</span><b data-tactic-count="${box}"></b></label>`).join('')}<span data-tactic-run-only title="对手之间的场数比例">比例</span><span>战术</span><span>有球</span><span>无球</span><span>比赛心态</span><span></span></div>
    <div data-tactic-above></div><div class="tactic-line"></div><div data-tactic-below></div></div>
   <div class="tactic-under"><p class="tactic-status tiny" data-tactic-status role="status"></p>
    <span class="tactic-chosen" data-tactic-chosen hidden><span class="tiny" data-tactic-selected role="status"></span><button type="button" class="button small" data-tactic-do="up" title="Alt + ↑">↑ 移到线上</button><button type="button" class="button small" data-tactic-do="down" title="Alt + ↓">↓ 移到线下</button><button type="button" class="button small" data-tactic-do="board" data-tactic-board></button><button type="button" class="button small" data-tactic-do="remove" title="Delete">移除</button></span></div>

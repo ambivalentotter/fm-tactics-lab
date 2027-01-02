@@ -8,12 +8,15 @@ import os
 from pathlib import Path
 import subprocess
 import threading
+import time
 from xml.etree import ElementTree
 
 LEASES = []
 # An engine reads the whole game library before it starts. Beside running matches that took more than half a minute,
 # so only a wait that no working engine reaches counts as a fault.
 CHECK_LIMIT = 600
+CHECK_TRIES = 3  # an engine that crashed, or gave no answer in that time, is asked again
+CHECK_WAIT = 2.  # seconds before that, doubled each time
 PATIENCE = 10  # seconds a start waits for the check; after that it goes on and the check runs behind it
 CHECK = None
 NATIVE_ADAPTER_VARIANTS = {'steam_27_2_1': 'steam', 'steam_27_2_0': 'steam', 'steam_27_1_1': 'steam',
@@ -29,6 +32,40 @@ def close_leases():
 def require_available(status):
     if not status.get('can_simulate'):
         raise ValueError('暂不能模拟：'+status.get('message','请设置游戏目录并检查诊断'))
+
+
+def crashed(returncode):
+    """Whether the host was ended from outside or by a fault: its own codes, each with a reason, are 2 to 255."""
+    return returncode == 1 or not 0 <= returncode <= 255
+
+
+def ask_image(command, env):
+    """(exit code, rows, error text) of the host's check of a game library. TimeoutExpired if it never answers.
+
+    What it says about the library is final. Without a word about it, it failed for another reason, such as
+    a full computer, and is asked again."""
+    for attempt in range(1, CHECK_TRIES + 1):
+        try:
+            checked = subprocess.run(command, env=env, capture_output=True, timeout=CHECK_LIMIT,
+                                     creationflags=subprocess.CREATE_NO_WINDOW)
+            rows = []
+            for line in checked.stdout.decode('utf8', errors='replace').splitlines():
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+            answer = checked.returncode, rows, checked.stderr.decode('utf8', errors='replace')[:2000]
+            told = next((row for row in rows if row.get('event') == 'native_engine_compatibility'), None)
+            if told and (checked.returncode == 0 or not (told.get('compatible') or told.get('trial_allowed'))):
+                return answer
+        except subprocess.TimeoutExpired:
+            if attempt == CHECK_TRIES:
+                raise
+        except OSError as error:
+            answer = None, [], str(error)
+        if attempt < CHECK_TRIES:
+            time.sleep(CHECK_WAIT * 2 ** (attempt - 1))
+    return answer
 
 
 def readable_rows(path):
@@ -268,24 +305,12 @@ def check_installation(root, installation=None, known=lambda status: None):
         env = os.environ.copy()
         env['FM27_EXPECTED_DLL_SHA256'] = actual
         known(status)
-        diagnostic_error=None
-        exit_code=None
         try:
-            checked = subprocess.run([str(executable),'--check-image',str(dll)],
-                                     env=env, capture_output=True, timeout=CHECK_LIMIT,
-                                     creationflags=subprocess.CREATE_NO_WINDOW)
-            exit_code=checked.returncode
-            rows=[]
-            for line in checked.stdout.decode('utf8',errors='replace').splitlines():
-                try: rows.append(json.loads(line))
-                except ValueError: pass
-            diagnostic_error=checked.stderr.decode('utf8',errors='replace')[:2000]
+            exit_code, rows, diagnostic_error = ask_image([str(executable),'--check-image',str(dll)], env)
         except subprocess.TimeoutExpired as error:
             close_leases()
             return {**status,'reason':'check_timed_out','diagnostic_error':str(error),
                     'message':f'比赛引擎检查在 {CHECK_LIMIT//60} 分钟后仍未完成'}
-        except OSError as error:
-            rows=[];diagnostic_error=str(error)
         validation = next((r for r in rows if r.get('event')=='native_engine_compatibility'),None)
         if validation and not (validation.get('compatible') or validation.get('trial_allowed')):
             close_leases()

@@ -200,6 +200,7 @@ class ExperimentQueue:
         self.waiting = []
         self.paused = []    # ids, the one paused last at the end
         self.held = False   # a stopped queue: nothing starts by itself
+        self.blocked = False  # the game is being started: nothing starts at all
         self.at_once = 1
         self.share.several = False
         self.written = None
@@ -267,7 +268,7 @@ class ExperimentQueue:
     # Playing -------------------------------------------------------------------
 
     def _next(self):
-        if self.closing:
+        if self.closing or self.blocked:
             return None
         ready = [entry for entry in self.waiting if not entry.job.get('preparing') and (entry.direct or not self.held)]
         if not ready:
@@ -442,6 +443,8 @@ class ExperimentQueue:
                 keys = ('id', 'name', 'status', 'completed', 'total', 'open_total', 'projected', 'matches_per_minute', 'eta_seconds', 'stage',
                         'preparing', 'pausable', 'workers', 'error', 'resuming')
                 row = {key: job[key] for key in keys if key in job}
+                if drop := self.app.compare_mode.drop_state(job):
+                    row['drop'] = drop
                 if job.get('tactical_screen', {}).get('automatic'):
                     row['tactical_screen'] = {'automatic': True}
                 rows.append({**row, 'state': state, **more})

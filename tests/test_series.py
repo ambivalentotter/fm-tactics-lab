@@ -48,7 +48,7 @@ class SearchCase(HistoryCase):
                     test.familiarity.setdefault(job['id'], set()).add(json.dumps(task['scenario'].get('experimental_execution')))
                     if 'compare' in made:
                         tactic, context = compare.parse_label(made, label)
-                        value = 1.5 * ('· ' in made['tactics'][tactic]['name'])
+                        value = 1.5 * made['tactics'][tactic]['name'].startswith('Optimizer-')
                     else:
                         options, context = best.parse_label(made, label)
                         value = test.gain * (0 in options) - .02 * len(options)
@@ -104,7 +104,7 @@ class Chain(SearchCase):
         """The final round is there, complete, and played no match of a search again."""
         view = self.view()
         self.assertEqual([row['status'] for row in view['searches'] + [view['last']]], ['complete'] * 3)
-        self.assertEqual([name.startswith(f'Tactic {n}') for n, name in zip((0, 1, 0, 1), view['last']['tactics'])], [True] * 4)
+        self.assertEqual(view['last']['tactics'], ['Tactic 0', 'Tactic 1'] + [job['name'] for job in self.jobs()[:2]])
         self.assertIn(view['last']['table']['leader'], (2, 3))
         for row in view['searches']:
             self.assertEqual((row['result']['verdict'], row['result']['low'] > 0, row['changes'] > 0), ('better', True, True))
@@ -116,17 +116,19 @@ class Chain(SearchCase):
         jobs = self.begin()
         self.assertEqual([job['status'] for job in jobs], ['queued'] * 2)
         self.assertEqual([job['series']['tactic'] for job in jobs], ['Tactic 0', 'Tactic 1'])
-        self.assertIn('Tactic 1', jobs[1]['name'])
+        self.assertEqual([job['name'] for job in jobs], ['Optimizer-Tactic 0-01', 'Optimizer-Tactic 1-01'])
         self.assertEqual([row['result'] for row in self.view()['searches']], [None, None])
         # A second series waits behind it, and can be taken out again.
         other = self.post('/api/run-best-series', self.request(), 202)['series']
         waiting = [job['id'] for job in series.members(app, other)]
+        self.assertEqual([app.JOBS[key]['name'] for key in waiting], ['Optimizer-Tactic 0-02', 'Optimizer-Tactic 1-02'])
         self.assertEqual([row['id'] for row in self.get('/api/queue')['experiments']], [job['id'] for job in jobs] + waiting)
         for job_id in waiting:
             self.post('/api/cancel', {'id': job_id})
         self.work()
         self.check_final()
         last = self.jobs()[2]
+        self.assertEqual(last['name'], 'Optimizer final round-Tactic 0 and 3 more #01')
         self.assertEqual((last['completed'], last['tactical_screen']['drop']), (4 * 40, False))
         # The improved tactic is the one the search would save.
         found = last['tactical_screen']['tactics'][2]['tactic']['phases']

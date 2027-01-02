@@ -1,4 +1,4 @@
-"""Continue an interrupted experiment and recover from engine crashes."""
+"""Continue an interrupted experiment."""
 import hashlib
 import os
 import threading
@@ -10,7 +10,6 @@ import match_packs
 from desktop_warm_batch import inspect_saved_run
 
 REPLAYED_FIRST = 24  # tactics whose match is replayed before play goes on; the others are replayed beside it
-MAX_ENGINE_CRASHES = 20  # per run; the same match crashing twice also stops it
 
 
 def validate_saved_run(job,known,planned,run):
@@ -134,14 +133,3 @@ class BackgroundCheck:
                 # every match that was finished at the resume. Matches played since are owed next time.
                 self.job['validated_runs']=self.count if complete else max(self.job.get('validated_runs',0),self.later[self.done][0])
         return self.error
-
-
-def restart_after_crash(job,crashes):
-    """Whether to restart after an engine crash. The same seed is replayed, so results stay unbiased."""
-    failures=job['failures']
-    if job.get('_cancel') or not failures or any(f.get('failure_phase')!='native_session' or not f['errors'][0].startswith('原生会话退出') for f in failures):return False
-    for failure in failures:
-        key=(failure['variant'],failure['seed']);crashes[key]=crashes.get(key,0)+1
-    if max(crashes.values())>1 or sum(crashes.values())>MAX_ENGINE_CRASHES:return False
-    job.setdefault('failure_history',[]).extend(failures);job['failures']=[]
-    return True

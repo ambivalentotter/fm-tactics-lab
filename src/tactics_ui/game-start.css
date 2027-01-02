@@ -1,0 +1,22 @@
+/* "Start Football Manager" in the bottom left corner (game-start.js). The side menu gives way to it, so it covers nothing. */
+.rail { display: flex; flex-direction: column; }
+.rail nav { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; }
+.rail .brand, .rail-foot { flex: none; }
+.rail-foot { margin-block-start: auto; padding-block-start: 12px; }
+.rail-foot .rail-bottom { position: static; margin: 0 0 12px 12px; }
+/* What is said takes the place of the lines about the engine, so the menu keeps its room. */
+.rail-foot:has(#game-start-line:not([hidden])) .rail-bottom { display: none; }
+#game-start-part[hidden], #game-start-part [hidden] { display: none; }
+#game-start-line { margin: 0 0 8px; color: #c9c2d8; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+#game-start-part .button { inline-size: 100%; white-space: normal; padding: 8px 4px; font-size: 12px; line-height: 1.25; text-align: center; }
+#game-resume { margin-block-end: 8px; }
+#game-start-short { display: none; }
+@media (max-width: 850px) {
+  /* Too narrow for a sentence: it is shown as a passing note instead. */
+  #game-start-line, #game-start-long { display: none; }
+  #game-start-short { display: inline; }
+}
+/* Beside what the next run is made of; gives way to everything else in the bar. */
+#game-hint { flex: 4 1 0; contain: inline-size; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+#game-hint[hidden], .runbar:is([data-state="running"], [data-state="queued"], [data-state="paused"]) #game-hint { display: none; }
+@media (max-width: 700px) { #game-hint { display: none; } }

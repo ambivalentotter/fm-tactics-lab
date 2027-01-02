@@ -55,6 +55,8 @@ An estimate describes the matches played: these opponents, venues and team quali
 - `α` is 5% for all looks together: 4% for the matches first planned, divided by the rounds, and half of what is left for each later addition of matches.
 - The range of a difference to the leader uses the limit of its test, so it excludes zero exactly when a tactic is behind. With any other reference it is a plain 95% range for that pair. Under a filter every range to the leader uses the strictest limit. The leader's own figure is on average somewhat too high, because it was picked for being highest.
 - "Drop weak tactics early" tests after a quarter and after half of the matches, but not before each tactic has 100. Tactics that are behind leave, and their remaining matches go to the others. The run ends early when only one is left.
+- It can also be switched on while the comparison plays. The tests after a quarter and after half stay the same and use only the matches planned for them, whatever was played since; if both are already past, only the second is made. What a dropped tactic no longer plays is not given to the others: otherwise the moment of switching would decide how long they are tested, and a moment chosen by the results so far would raise the error. So the final verdict is the same test at any moment and keeps its 4%, each look gets 0.5%, together 5%. Nothing is left for added matches, so none can be added.
+- Simulated with eight equal tactics and 500 matches each, switched on after 0, 25, 50 and 75% of the matches: a tactic was falsely dropped in 0.4% of runs at most, and some tactic was falsely called behind in 3.1%. With one, three or six tactics worse by 0.40 points per match, 9, 28 and 54% of all matches were saved when it was switched on by a quarter of the run, 6, 19 and 37% at half, and 3, 10 and 19% at three quarters; a false verdict came in 3.5% of runs at most.
 - Simulated with ten equal tactics, 16 opponents and 100 to 1,500 matches per tactic, some tactic was falsely called behind in at most 5% of runs: home and away, at home only, with early dropping and with shared matches. With one tactic better than nine others by 0.20 points per match, it was named the only best in 64% of runs with 500 matches per tactic and in 95% with 1,000. With early dropping it was 51% and 94%, and the run of 1,000 took a quarter fewer matches. After additions that were chosen by the result the ranges are approximate.
 
 ## Record of a tactic
@@ -140,7 +142,7 @@ Six settings with two options each, two contexts, a target of 0.11 estimated poi
 | 95% | 15,198 | 84,785 |
 | 99% | 23,280 | 152,935 |
 
-"One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping.
+"One option at a time" gives each option its own baseline and the level `α / 12`, without early stopping. The expected total assumes that one option has an effect of the target size. If none has, it is usually similar or lower with improvements only; a single option tested both ways then takes about a third more.
 
 Other sizes at 95% confidence, improvements only:
 

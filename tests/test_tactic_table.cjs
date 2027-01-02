@@ -1,9 +1,9 @@
 // The shared tactic table: ranges, sorting, unfolded lines, difference columns and export.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const c=vm.createContext({esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js'),c);
 const figures=net=>({xg:1+net,xga:1,net,variance:.01,freedom:9,gf:2,ga:1,points:1.5});
@@ -27,6 +27,11 @@ assert.match(html,/\+0\.07 ～ \+0\.53/);assert.equal(html.match(/class="ab-sub/
 assert.doesNotMatch(html,/NaN|undefined|null/);
 const csv=c.tacticTableCsv(model).split('\r\n');
 assert.equal(csv.length,4);assert.match(csv[0],/"战术".*"估计积分，与对照之差","差值下限","差值上限","共同情境"/);assert.match(csv[2],/^"Block","","30",.*"0.3",.*"2"$/);
+// What sets a tactic apart from others of its name stands after the name, in full in the tooltip and in a column of the export.
+model.rows[1].label={name:'Block',en:'much wider +2',en_full:'much wider, higher tempo, striker roam'};
+html=c.tacticTableHtml(model);
+assert.match(html,/title="Block · much wider, higher tempo, striker roam"[^>]*>Block</);assert.match(html,/much wider \+2/);
+assert.match(c.tacticTableCsv(model),/^"Block","much wider, higher tempo, striker roam","30"/m);
 // The reference leads when the largest difference comes first and closes the table the other way round; a row without matches stays last.
 const against=(id,name,value,variance,reference=false)=>({...row(id,name,value==null&&!reference?null:.5,10),difference:value==null?null:{value,variance,freedom:9},reference});
 const compared={key:'two',counts:[['matches','场数']],compared:'净 xG，与对照之差',shared:false,open:new Set(),

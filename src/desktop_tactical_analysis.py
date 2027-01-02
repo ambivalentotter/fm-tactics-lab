@@ -360,7 +360,7 @@ def supported(settings):
     if 'best' in settings:
         return best_mode().supported(settings)
     if 'compare' in settings:
-        return settings['compare'] == compare_mode().compare.VERSION
+        return settings['compare'] in (compare_mode().compare.VERSION, compare_mode().compare.SWITCHED)
     return settings.get('automatic') in (None, *sampling_plan.READABLE)
 
 
@@ -445,7 +445,7 @@ def add_totals(table, settings, screen, cells, progress, claims=None):
                     real = odds / (1 + odds)
                 steps = claim['steps']
                 reach = lambda played: sum(played[index] * (steps[index] - steps[index - 1]) for index in later) / max(played[look], 1e-9)
-                expected += real * reach(rule['played_real']) + (1 - real) * reach(rule['played_null'])
+                expected += real * reach(rule['played_real']) + (1 - real) * reach(rule['played_null' if claim['sign'] else 'played_both'])
             whole = sum(claim['steps'][-1] - claim['steps'][look] for claim in running)
             share = min(1., expected / whole) if whole else 0.
         most = played + full
@@ -623,7 +623,7 @@ def report(runs, settings):
                 for context in case['entries']:
                     base = indexed.get((context['baseline'], seed))
                     changed = indexed.get((context['variant'], seed))
-                    if base is not None and changed is not None:
+                    if base is not None and changed is not None and points.seed_played(base) == points.seed_played(changed):
                         side = context['side']
                         block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
                                       for run in (base, changed)])

@@ -259,6 +259,11 @@ class Plan(unittest.TestCase):
         for stop in (30, 700, 1300):
             _, again = play(made, strength, play(made, strength, stop=stop)[0])
             self.assertEqual(json.dumps(again), json.dumps(table))
+        # Matches added afterwards leave the plan as it was.
+        more = copy.deepcopy(made)
+        added = compare.add(more, table, [0, 4], 12)
+        self.assertEqual(added, 2 * 6 * 2)
+        self.assertEqual([row['each'] for row in play(more, strength, runs)[1]['tactics']], [122, 120, 120, 20, 22])
         # One tactic left: nothing more to decide.
         _, table = play(made, lambda tactic, context: -3. * (tactic > 0))
         self.assertEqual((table['stage'], table['matches']), ('done', 5 * 6 * 20))
@@ -354,6 +359,101 @@ class Plan(unittest.TestCase):
         _, behind, chances = compare._behind((values, spread, True), [0, 1, 2], .05)
         self.assertEqual((behind, chances), ({1, 2}, {2: .05 / 6, 1: .025}))
 
+    def test_early_leaving_switched_on_during_play_uses_the_looks_of_the_plan(self):
+        strength = lambda tactic, context: -2. * (tactic > 2)
+        total = settings(5, 3, False, 80)['plan']['total']
+        for share, judged, left in ((0, [1, 2], 1), (.1, [1, 2], 1), (.4, [1, 2], 1), (.8, [2], 2)):
+            made = settings(5, 3, False, 80)
+            first = compare.evaluate(made, [])['needs']
+            runs = play(made, strength, stop=round(share * total))[0] if share else []
+            design = compare.design_digest(made)
+            compare.switch(made, runs, True)
+            self.assertEqual((made['drop'], made['looks'], made['drop_changes'], made['compare']),
+                             (True, judged, [dict(on=True, matches=len(runs))], compare.SWITCHED))
+            self.assertEqual(compare.design_digest(made), design)
+            before = list(runs)
+            runs, last = play(made, strength, runs)
+            self.assertEqual(runs[:len(before)], before)          # what was played counts
+            self.assertEqual(len({run['seed'] for run in runs}), len(runs))
+            self.assertEqual((last['dropped'], last['rounds'], last['behind']), ([None] * 3 + [left] * 2, 3, [3, 4]))
+            played = [row['each'] for row in last['tactics']]
+            least = max(80 // 4, int(80 * share))
+            self.assertTrue(all(least <= number <= least + (share > .25) for number in played[3:]))
+            # The others play exactly the matches planned for them; what the two no longer play is saved.
+            self.assertEqual(played[:3], [80] * 3)
+            self.assertEqual({item for item in first if int(item[0][1:3]) < 3},
+                             {(run['variant'], run['seed']) for run in runs if int(run['variant'][1:3]) < 3})
+            self.assertEqual(len(runs), last['matches'])
+            self.assertLessEqual(len(runs), total - 2 * 6 * (80 - least - 1))
+            # A stop at any time, and the matches in any order, decide the same.
+            for stop in (len(before) + 7, len(runs) - 20):
+                part = play(made, strength, before, stop=stop)[0]
+                self.assertEqual(json.dumps(play(json.loads(json.dumps(made)), strength, part[::-1])[1]), json.dumps(last))
+            # The allowed error is used up: no more matches can be added, also not after switching off.
+            self.assertRaises(ValueError, compare.add, made, last, [0, 4], 12)
+            self.assertRaises(ValueError, compare.add, {**made, 'drop': False}, last, [0, 4], 12)
+
+    def test_switched_on_during_play_the_looks_and_the_verdict_share_the_allowed_error(self):
+        made = settings(5, 3, False, 80)
+        runs, before = play(made, lambda *_: 0, stop=240)
+        compare.switch(made, runs, True)
+        limits = [compare._limit(made, look) for look in (1, 2, 3)]
+        for limit, part in zip(limits, (.005, .005, .04)):
+            self.assertAlmostEqual(limit, part)
+        self.assertLessEqual(sum(limits), compare.SURE + 1e-12)
+        # The verdict keeps the limit it had, so the ranges stay as they were.
+        now = compare.evaluate(made, runs)
+        for key in ('leader', 'behind', 'critical', 'pairs', 'groups'):
+            self.assertEqual(now[key], before[key], key)
+        # Each look is held to its own limit, whatever the others are.
+        asked, behind = [], compare._behind
+        with patch.object(compare, '_behind', lambda judged, tactics, sure, limit=None: asked.append(round(sure, 9)) or behind(judged, tactics, sure, limit)):
+            play(made, lambda *_: 0, runs)
+            self.assertEqual(set(asked), {.005, .04})
+            # With early leaving from the start nothing changes.
+            asked.clear()
+            play(settings(5, 3, False, 80, True), lambda *_: 0)
+            self.assertEqual(set(asked), {round(.04 / 3, 9)})
+
+    def test_switched_off_before_a_look_was_judged_nothing_has_changed(self):
+        made = settings(5, 3, False, 80)
+        runs, _ = play(made, lambda *_: 0, stop=100)
+        compare.switch(made, runs, True)
+        compare.switch(made, runs, False)
+        self.assertEqual(made, {**settings(5, 3, False, 80), 'drop_changes': []})
+        runs, table = play(made, lambda *_: 0)
+        self.assertGreater(compare.add(made, table, [0], 12), 0)
+
+    def test_a_look_that_was_passed_is_judged_by_its_own_matches_only(self):
+        """Switched on at 40%, the first look counts a quarter of the matches, whatever came after them."""
+        made = settings(4, 3, False, 80)
+        runs, _ = play(made, lambda *_: 0, stop=round(.4 * made['plan']['total']))
+        plan, inverse = compare.layout(made), pow(made['seed_step'], -1, compare.SEEDS)
+        for run in runs:
+            number = (run['seed'] - made['seed_start']) * inverse % compare.SEEDS // plan.cells
+            tactic, context = compare.parse_label(made, run['variant'])
+            if tactic == 2 and number >= 20:
+                teams = [dict(xg=xg, shots=12, shots_on_target=4) for xg in (0, 9)]
+                run['statistics']['teams'] = teams[::-1] if made['contexts'][context]['side'] else teams
+        self.assertIn(2, compare.evaluate(made, runs)['behind'])
+        compare.switch(made, runs, True)
+        self.assertEqual(compare.evaluate(made, runs)['dropped'], [None] * 4)
+
+    def test_switched_off_again_those_that_left_stay_out_and_no_other_leaves(self):
+        strength = lambda tactic, context: -2. * (tactic == 4) - .4 * (tactic == 3)
+        made = settings(5, 3, False, 80)
+        runs, _ = play(made, strength, stop=700)
+        compare.switch(made, runs, True)
+        self.assertEqual(compare.evaluate(made, runs)['dropped'], [None] * 4 + [1])
+        self.assertEqual(play(made, strength, runs)[1]['dropped'], [None] * 3 + [2, 1])
+        compare.switch(made, runs, False)
+        self.assertEqual((made['drop'], made['looks']), (False, [1]))
+        runs, last = play(made, strength, runs)
+        self.assertEqual((last['dropped'], last['rounds']), ([None] * 4 + [1], 3))
+        self.assertEqual([row['each'] for row in last['tactics']][:4], [80] * 4)
+        # Chosen from the start it stays as planned.
+        self.assertRaises(ValueError, compare.switch, settings(5, 3, False, 80, True), [], False)
+
     def test_more_matches_for_some_tactics(self):
         made = settings()
         runs, table = play(made, lambda *_: 0)
@@ -442,17 +542,7 @@ class Experiment(HistoryCase):
                 for task in tasks:
                     if self.stop.is_set():
                         return
-                    if 'prepare' in task:
-                        task['prepare'](task)
-                    test.assertTrue(task['config'].is_file())
-                    test.played.append((task['variant'], task['seed']))
-                    task['path'].write_text(f"log {task['seed']}", encoding='utf8')
-                    job = app.JOBS[test.id]
-                    made = result(job['tactical_screen'], task['variant'], task['seed'], lambda tactic, _: .3 * tactic)
-                    result_({**match(task['seed'], 0), **made, 'log': task['path'].name})
-                    progress([])
-                    for path in test.stops.pop(len(test.played), ()):
-                        test.post(path, {'id': test.id})
+                    test.play_one(task, result_, progress)
 
         for patcher in (patch.object(app, 'DesktopWarmRunner', Runner), patch.object(desktop_resume, 'validate_saved_run')):
             patcher.start()
@@ -461,6 +551,23 @@ class Experiment(HistoryCase):
     def begin(self, **more):
         self.id = self.post('/api/run-tactical-screen', request(**more), 202)['id']
         return app.JOBS[self.id]
+
+    def play_one(self, task, result_, progress):
+        if 'prepare' in task:
+            task['prepare'](task)
+        self.assertTrue(task['config'].is_file())
+        self.played.append((task['variant'], task['seed']))
+        task['path'].write_text(f"log {task['seed']}", encoding='utf8')
+        job = app.JOBS[self.id]
+        made = result(job['tactical_screen'], task['variant'], task['seed'], lambda tactic, _: self.strength(tactic))
+        result_({**match(task['seed'], 0), **made, 'log': task['path'].name})
+        progress([])
+        for stop in self.stops.pop(len(self.played), ()):
+            path, on = (stop, None) if isinstance(stop, str) else stop
+            self.post(path, {'id': self.id, 'on': on})
+
+    def strength(self, tactic):
+        return .3 * tactic
 
     def work(self):
         function, *args = self.submitted.pop(0)
@@ -569,6 +676,70 @@ class Experiment(HistoryCase):
         self.assertEqual((job['status'], job['completed'], len(set(self.played))), ('complete', total + more, total + more))
         self.assertEqual(job['tactical_screen']['design_sha256'], digest)
         self.assertEqual([row['each'] for row in job['tactical_report']['tactics']], [6, 4, 6])
+
+    def test_early_leaving_is_switched_while_it_waits_plays_and_is_paused(self):
+        made, self.strength = entries(8), lambda tactic: -3. * (tactic == 0)
+        ask = dict(tactics=made[:4], opponents=made[4:], matches=8 * 32)
+        job = self.begin(**ask)
+        total = job['total']
+        self.assertEqual(total, 4 * 8 * 32)
+        self.assertIsNone(app.compare_mode.drop_refusal(job))
+        taken, test = [], self
+
+        # The engines hold a few matches; those nobody holds yet are taken back once, in the middle of a run.
+        def run(runner, tasks, result_, progress):
+            tasks = list(tasks)
+
+            def take_back():
+                taken.append(len(test.played))
+                del tasks[3:]
+                return True
+            runner.take_back = take_back
+            while tasks and not runner.stop.is_set():
+                test.play_one(tasks.pop(0), result_, progress)
+        with patch.object(app.DesktopWarmRunner, 'run', run):
+            self.stops = {450: [('/api/queue/drop', True)], 470: ['/api/pause']}
+            self.work()
+            job = app.JOBS[self.id]
+            # 32 cells: the first look takes 13 matches of each, and was complete at 416.
+            self.assertEqual((job['status'], taken, job['tactical_screen']['drop_changes']), ('paused', [451], [dict(on=True, matches=450)]))
+            self.assertEqual((job['tactical_report']['round'], job['tactical_report']['dropped'][0]), (2, 1))
+            self.start()
+            self.post('/api/resume', {'id': self.id, 'workers': 1}, 202)
+            self.work()
+        job = app.JOBS[self.id]
+        table = job['tactical_report']
+        self.assertEqual((job['status'], len(self.played), len(set(self.played))), ('complete', job['completed'], job['completed']))
+        self.assertEqual([row['each'] for row in table['tactics']][1:], [32] * 3)
+        self.assertEqual(job['completed'], 3 * 8 * 32 + table['tactics'][0]['figures'][0])
+        self.assertEqual(job['total'], job['completed'])
+        self.post('/api/queue/drop', {'id': self.id, 'on': False}, 400)
+        # Before the start and while it is paused it only changes the plan, which the saved record follows.
+        job = self.begin(**ask)
+        for on in (True, False, True):
+            self.post('/api/queue/drop', {'id': self.id, 'on': on})
+            self.assertEqual(json.loads((job['_dir']/'provenance.json').read_text(encoding='utf8'))['tactical_screen'], json.loads(json.dumps(job['tactical_screen'])))
+            self.assertEqual(job['tactical_screen']['drop'], on)
+            self.assertEqual(app.compare_mode.drop_state(job), dict(on=on, refusal=None, planned=False))
+        self.post('/api/queue/drop', {'id': self.id, 'on': 1}, 400)
+
+    def test_where_early_leaving_cannot_be_switched_the_reason_is_given(self):
+        made = entries(5)
+        for more, words in ((dict(tactics=made[:2], opponents=made[3:], matches=64), '三套或更多'), (dict(tactics=made[:3], opponents=made[3:]), '场数太少')):
+            self.begin(**more)
+            self.assertIn(words, self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
+        # The switch is shown for three or more tactics only. Chosen from the start, it stays.
+        self.assertIsNone(app.compare_mode.drop_state(self.begin(tactics=made[:2], opponents=made[3:])))
+        self.assertIsNone(app.compare_mode.drop_state({}))
+        job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50, drop=True)
+        self.assertEqual(app.compare_mode.drop_state(job), dict(on=True, refusal='从一开始就提前淘汰，不能更改', planned=True))
+        self.assertIn('不能更改', self.post('/api/queue/drop', {'id': self.id, 'on': False}, 400)['error'])
+        job = self.begin(tactics=made[:3], opponents=made[3:], matches=4 * 50)
+        job['completed'] = round(.9 * job['total']) + 1
+        self.assertIn('即将结束', self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
+        job['completed'] = 0
+        job['_runner'] = type('Older', (), {'feeds': False})()
+        self.assertIn('不能更改', self.post('/api/queue/drop', {'id': self.id, 'on': True}, 400)['error'])
 
     def test_a_cancelled_comparison_keeps_its_figures(self):
         made = entries(4)

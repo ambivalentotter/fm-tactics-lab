@@ -36,6 +36,11 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  const proof=(look,verdict,gain,low,high)=>({look,looks:4,total:960,won:{own:1.3,new:1.5,against:false},matches:{own:120*look,new:120*look},gain,low,high,own:.2,new:.2+(gain??0),verdict,
   blocks:[{context:0,own:.1,new:.5,gain:.4,matches:120},{context:1,own:.3,new:.6,gain:.3,matches:120},
    {context:2,own:-.1,new:0,gain:.1,matches:90},{context:3,own:.2,new:.5,gain:.3,matches:30}]});
+ // The page names the tactic that a search started from, whatever the search itself is called.
+ const started=more=>english(context.tacticalReport({id:'s',status:'running',tactical_screen:settings,tactical_report:null,...more})).replace(/\n/g,' ');
+ assert.match(started({started_from:'Optimizer-Press-01',series:{id:'x',tactic:'Find best tactic #01'}}),/Started from: Optimizer-Press-01/);
+ assert.match(started({variant_names:{'T0-0':'Press'}}),/Started from: Press/);
+ assert.doesNotMatch(started({}),/Started from/);
  const show=(status,table)=>{
   const html=context.tacticalReport({id:'j1',status,tactical_screen:settings,tactical_report:table});
   return {html,text:english(html)};
@@ -275,11 +280,14 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
   const rows=html.match(/<table class="best-changes">[^]*?<tbody>([^]*?)<\/tbody>/)[1].match(/<tr>[^]*?<\/tr>/g);
   assert.equal(rows.length,2);
   for(const text of ['Ann','Bea','Attacking Midfielder','Central Midfielder','互换位置'])assert.ok(rows[0].includes(text),text);
+  // A changed role names the position once, beside the player; a new position stands before the role.
+  const role={...cell(5,'Ann','MC','MC'),option:'Playmaker',baseline_option:'Box-to-Box'},one=english(context.tacticalReport({id:'j2',status:'complete',tactical_screen:{...settings,options:[role,cell(8,'Bea','AMC','MC')]},tactical_report:{stage:'done',round:6,rounds:6,best:{...best,options:[0,1],changes:undefined},history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}}}));
+  assert.equal(one.match(/Central Midfielder/g).length,2);assert.match(one,/Playmaker\s+Box-to-Box/);assert.match(one,/Your tactic/);
   assert.match(html,/<td>2<\/td><\/tr><\/tbody><\/table><\/div><\/details>/);
  }
  // So are those of a proof, which are not in its matches but were played.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:{...proof(1,'better',.8,.1,1.5),early:'clear',matches:{own:118,new:118},unusable:4},result:{verdict:'better'}});
- assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
+ assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target, or without a partner on the same seed\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
  // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
  {
   const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};

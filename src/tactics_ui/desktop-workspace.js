@@ -8,7 +8,7 @@ toolbar=function(){
  const base=workspaceToolbarPrevious();if(view!=='tactics')return base;
  const sides=editableTeamSides(),single=sides.length===1;
  const rows=sides.map(s=>{
-  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'默认／手动设置';
+  const t=state.teams[s],label=single?'己方':s?'客队':'主队',tactic=t.tactic_name||'手动战术';
   const name=`${t.name===label?'':`<span class="tag">${label}</span>`}<b>${esc(t.name)}</b>`;
   const pick=single?`<span class="team-pick">${name}</span>`:`<button type="button" class="team-pick" data-side="${s}" aria-pressed="${s===side}">${name}</button>`;
   return `<section class="team-row${s===side?' editing':''}" data-loaded-team="${s}">${pick}<span class="team-tactic" title="${esc(tactic)}">${esc(tactic)}</span><div class="team-load-actions"><button class="button small" data-match-import="${s}" title="导入${label}比赛战术 FMF">导入 FMF</button><button class="button small" data-match-export="${s}" title="${matchExportAvailable?'另存战术 FMF':'导出需要比赛引擎，请先设置游戏目录'}">导出 FMF</button>${single?'':`<button class="button small" data-tactic-add="${s}" title="${s?'作为对手加入战术列表':'作为测试战术加入战术列表'}">加入列表</button>`}${single?'':boardRosterControls(s)}${t.players.some(p=>p.source_uid!=null)?rosterFileButton(s):''}</div></section>`;
@@ -66,7 +66,7 @@ if(!desktopInvoke){
  setInterval(()=>desktopPresence('open'),15000);desktopPresence('open');
 }
 let boardRosterSource=null;
-let boardRosterBusy=false;
+let boardRosterLoading=null,boardRosterBusy=false;
 function sampleNames(team,side){
  const pattern=side?/^客队球员\s*\d+$/:/^主队球员\s*\d+$/;
  return team.lineup.every(i=>!team.players[i].source_uid&&pattern.test(team.players[i].name));
@@ -77,7 +77,7 @@ function boardRosterControls(side){
  const current=state.teams[side].roster_source?.club_uid??clubs.find(c=>c.name===state.teams[side].name)?.uid??
   (side?boardRosterSource.opponent:boardRosterSource.own);
  return '<div class="team-load-actions"><label>存档球队 '+select([{id:'',label:'选择球队'},...clubs.map(c=>({id:c.uid,label:c.name+(c.league_name?' · '+c.league_name:'')}))],current??'','data-roster-club="'+side+'"')+
- '</label><button class="button small" data-load-roster="'+side+'">载入球员名单</button></div>';
+ '</label><button class="button small" data-load-roster="'+side+'">'+(boardRosterLoading===side?'正在读取…':'载入球员名单')+'</button></div>';
 }
 async function fetchBoardTeam(source,side,uid,scenario){
  const team=await api('/api/save/board-roster',{id:source.id,club_uid:uid,side,scenario});
@@ -154,13 +154,13 @@ function bindBoardRosterControls(){
    if(choice==='')return toast('请选择存档球队');
    const source=boardRosterSource,scenario=state,before=JSON.stringify(scenario.teams[target]);
    try{
-    boardRosterBusy=true;button.disabled=true;
+    boardRosterBusy=true;boardRosterLoading=target;button.disabled=true;button.textContent='正在读取…';
     const loaded=await fetchBoardTeam(source,target,Number(choice),scenario);
     await refreshPlayerLabels(source.id);
     if(state!==scenario||saveMode!=='free'||boardRosterSource!==source||JSON.stringify(scenario.teams[target])!==before)return;
     replaceBoardRoster(scenario,target,loaded);side=target;slot=player=0;save();saveModeDraft();
    }catch(e){showActionError('载入存档球员失败',e.message);}
-   finally{boardRosterBusy=false;render();}
+   finally{boardRosterBusy=false;boardRosterLoading=null;render();}
   };
  });
 }
