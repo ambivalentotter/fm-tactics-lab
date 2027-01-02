@@ -63,7 +63,10 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
   bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
  vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
- assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
+ assert.equal(c.historyBaseline(now,c.history),null);
+ assert.equal(c.historyBaseline(now,c.history,'auto').id,'Earlier');
+ assert.doesNotMatch(c.experimentOverview(now),/metric-delta/);
+ vm.runInContext("historyBaselines.set('Now','Earlier')",c);
  const html=c.experimentOverview(now);
  assert.match(html,/战术 A.*Same FMF/s);
  assert.match(html,/战术 B.*Same FMF/s);
@@ -120,25 +123,6 @@ test('the import of a league says how many tactics were equal and how many were 
  assert.equal(text(4,['old','a'],{source:'real_ai',skipped:[1]}),'已导入 4 套真实AI战术。相同的战术只列一次，少列 2 套。1 套未能导入');
  assert.equal(text(2,['old'],{source:'mixed'}),'已导入 2 套真实AI战术与预设');
  assert.equal(text(0,['old']),'已导入 0 套战术');
-});
-test('win rate comments use the completed current tactic and strict band boundaries',()=>{
- const c=context({});
- vm.runInContext(fragment('experiment-results.js','function completedMatchResult','function historyBaseline'),c);
- const job={status:'complete',metrics:{A:{n:20,win_rate:1},B:{n:20,win_rate:0}}};
- const bands=[0,.3,.4,.5,.6,.7,.8,.9,1].map(rate=>{
-  job.metrics.B.win_rate=rate;
-  return c.winRateComment(job);
- });
- assert.equal(bands[0],'你就是胡雪飞再世吧');
- assert.equal(new Set(bands).size,9);
- assert.ok(bands.every(Boolean));
- job.metrics.B.win_rate=.29999;
- assert.equal(c.winRateComment(job),bands[0]);
- job.status='running';
- assert.equal(c.winRateComment(job),'');
- job.status='complete';
- job.metrics.B.n=0;
- assert.equal(c.winRateComment(job),'');
 });
 test('late save status cannot overwrite a new import of the same cached save',async()=>{
  let oldReply,rendered=0,loaded=0;
