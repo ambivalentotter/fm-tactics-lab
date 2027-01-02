@@ -32,12 +32,14 @@ You need Windows x64, WebView2, the Microsoft Visual C++ x64 runtime and an inst
 - **Faster batches.** Engines stay open between matches, and each finished match is saved once.
 - **Tactic list.** All tactics to test and to play against in one list, kept between sessions. Import many FMF files at once.
 - **Comparisons** of 2 to 48 tactics against the same opponents, or of your team with a saved setup (A/B), with estimated points, xG, goals, points won and 95% ranges.
-- **Tactic record.** How one tactic fared against every other, over all your experiments.
+- **Experiment history.** All experiments by day with their results, to search, narrow, hide or delete.
+- **Tactic record.** How one tactic fared against every other, over all your experiments, with its own estimated points.
 - **Match conditions.** Underdog, evenly matched or favourite, home and away, with exact shares for several opponents.
 - **Labs that plan their own matches** and say which changes are proven and which are not.
 - **Find best tactic** for up to eight tactics in a row: a search over the changes you allow, checked on fresh matches.
 - **Season** of your club from a save, round by round, with cards, injuries, condition and morale.
 - **Queue.** Experiments wait their turn or run side by side. Pause and resume, also after the app was closed.
+- **Start Football Manager** from the app, with the running experiments paused meanwhile.
 - **Rules check.** Every tactic is checked against the game's own rules, and every problem is named.
 - **Set pieces:** import and export all set pieces of a team in one file.
 - **Compressed match logs**, without losing a byte.

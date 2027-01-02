@@ -2,6 +2,46 @@
 
 Versions named `v1216-fork.N` belong to this fork. All others are releases of the [original project](https://github.com/lqf0624/fm-tactics-lab/releases) by lqf0624 and its contributors.
 
+## [v1216-fork.20](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.20) · 2027-01-02
+
+Based on v1216 of the original project.
+
+### 中文
+
+- 实验结果新增「历史实验」标签页：按日期列出所有实验，每项一行，并用几个字说明结果。可以搜索、按类型和状态筛选，也可以一次删除或隐藏多项。
+- 战术战绩：战术列表可以搜索和排序，同一战术的各个版本合为一行。实力相当的比赛满 100 场后，每套战术都有自己的估计积分和 95% 区间。作为强队或弱队的比赛单独列出。未选择球队实力而双方实力不同的比赛不计入。
+- 同名战术用不同之处区分，例如阵型或某项指令。
+- 估计积分正确计入远射：「远射」设置高于或低于标准的战术，不再只因射门次数而失分或得分。数值见[使用说明](docs/GUIDE.md#如何计算)。
+- 新的默认设置：普通比赛和战术比较在主场和客场进行，双方战术熟悉度为 70。实验室和「寻找最佳战术」只测主场，因为它们的目的是找出作用。程序会记住您的选择。
+- 比较三套或更多战术时，可在等待、进行或暂停期间开启或关闭「提前淘汰落后的战术」。
+- 左下角的「启动 Football Manager」会暂停正在运行的实验，通过 Steam 启动游戏，然后继续这些实验。
+- 实验进行时，底栏同时显示进度和下一项实验将增加的场数。
+- 实验室在表格上方用一句话说明结论。估计积分列在最前，比赛条件列在结果下方。
+- 三种球队实力的战术比较在较窄的窗口中也能完整显示。
+- 「寻找最佳战术」：「相邻空位」也包括两条中场线上空着的边路位置。
+- 存档比赛：由游戏安排主队时，所选的比赛重要性也会传给引擎。此前这类比赛会被拒绝。
+- 只有能继续的实验才显示「继续」，否则页面会说明原因。每场比赛的事件文件都包含每名球员的出场时间。
+
+v1216 和本分支早期版本的实验可以在本版本打开，各自沿用安排时的数值。第 16 至 19 版未完成的实验可以继续，并沿用开始时的规则。首次启动时，程序会根据所有已保存的比赛重新生成战术战绩；实验较多时需要一些时间，期间可以照常使用。v1216 不显示用本版本完成的实验。只在 Windows 的 Steam 27.2.1 上用真实比赛测试过。
+
+### English
+
+- **Experiment history** is a new tab of the results: every experiment by day, one line each, with its result in a few words. Search, narrow the list by kind and state, and delete or hide several at once.
+- **Tactic record:** the list of tactics can be searched and sorted, versions of one tactic fold into one line, and every tactic with 100 matches between even teams has its own estimated points with a 95% range. Matches as favourite or underdog are shown apart. Matches between unequal teams are left out if no team quality was chosen.
+- Tactics that share a name are told apart by what differs, such as the formation or an instruction.
+- Estimated points count long shots correctly: a tactic that plays **Shots from Distance** more or less often than standard no longer loses or gains by the number of its shots alone. The [user guide](docs/GUIDE.en.md#how-it-is-worked-out) has the figures.
+- New defaults: runs and comparisons play home and away, and both teams have a tactic familiarity of 70. The labs and Find best tactic play at home only, because they are there to find effects. What you choose is remembered.
+- **Drop weak tactics early** can be switched on or off while a comparison of three or more tactics waits, plays or is paused.
+- **Start Football Manager**, at the bottom left, pauses the running experiments, starts the game through Steam and resumes them.
+- While an experiment plays, the bottom bar shows both its progress and how many matches the next one adds.
+- Labs say what they found in a sentence above the table. Estimated points come first, and the conditions stand below the results.
+- A comparison at three team qualities fits into a narrow window.
+- Find best tactic: **Nearest free** also offers the free wide places of the two midfield lines.
+- Saves: the chosen match importance also reaches the engine when the game prepares the home team. Such matches were refused before.
+- **Resume** is only offered where an experiment can go on; otherwise the page says why not. The event file of every match has the playing time of each player.
+
+Experiments made with v1216 or an earlier version of this fork open in this version, and each keeps the figures it was planned with. Unfinished ones of versions 16 to 19 can be continued and keep the rules they began with. At the first start the tactic record is made anew from all stored matches. This takes a while with many experiments, and the app can be used meanwhile. v1216 does not show experiments made with this version. Tested with real matches on Windows with Steam 27.2.1 only.
+
 ## [v1216-fork.19](https://github.com/ambivalentotter/fm-tactics-lab/releases/tag/v1216-fork.19) · 2027-01-02
 
 Based on v1216 of the original project.
