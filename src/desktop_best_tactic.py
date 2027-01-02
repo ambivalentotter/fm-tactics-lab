@@ -279,7 +279,15 @@ def _value(run, side):
     return value
 
 
-def _judged(run, side, measure):
+def _lean(settings, options, measure):
+    """What the calm score misses of a tactic for its team instructions, see desktop_points."""
+    team = dict((settings.get('own') or {}).get('team') or {})
+    team.update({str(option['group_id']): option['value'] for option in (settings['options'][index] for index in options)
+                 if option.get('kind') == 'team'})
+    return measure.lean(team)
+
+
+def _judged(run, side, measure, lean=0.):
     """(xG difference, the figures of ``measure``) of one match for the user's side. None without goals or shots."""
     net = _value(run, side)
     try:
@@ -291,12 +299,12 @@ def _judged(run, side, measure):
         figures = [math.nan]
     if not all(math.isfinite(value) and value >= 0 for value in figures):
         return None
-    return net, *measure.measures(*figures)
+    return net, *measure.leant(measure.measures(*figures), lean)
 
 
-def _calm_score(run, context, measure):
+def _calm_score(run, context, measure, lean=0.):
     """The figure of one match with the least luck in it, for the user's side. Less between unequal teams."""
-    found = _judged(run, context['side'], measure)
+    found = _judged(run, context['side'], measure, lean)
     return None if found is None else measure.factors(context.get('matchup'))[-1] * found[-1]
 
 
@@ -312,7 +320,7 @@ def split_runs(settings, runs):
     """
     inverse = pow(settings['seed_step'], -1, SEEDS)
     plan, layout, search, proof, played = settings['plan'], _layout(settings), {}, {}, {}
-    contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
+    contexts, groups, tactics, leans = len(settings['contexts']), _alternatives(settings), {}, {}
     measure, calm = points.stored(settings), {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
         if not run.get('verified'):
@@ -320,6 +328,7 @@ def split_runs(settings, runs):
         label, seed = run['variant'], run['seed']
         if label not in tactics:
             tactics[label] = parse_label(settings, label, groups)
+            leans[label] = _lean(settings, tactics[label][0], measure)
         options, context = tactics[label]
         index = (seed - settings['seed_start']) * inverse % SEEDS
         if label[0] == 'S':
@@ -336,9 +345,9 @@ def split_runs(settings, runs):
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
         where = settings['contexts'][context]
         if place is search:
-            value = options, context, _calm_score(run, where, measure) if calm else _value(run, where['side'])
+            value = options, context, _calm_score(run, where, measure, leans[label]) if calm else _value(run, where['side'])
         else:
-            value = _judged(run, where['side'], measure)
+            value = _judged(run, where['side'], measure, leans[label])
             played[key] = points.seed_played(run)
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')

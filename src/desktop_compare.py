@@ -146,6 +146,8 @@ class Cells:
     def __init__(self, settings, found, limit=None):
         self.layout, self.measure, self.scores = layout(settings), points.stored(settings), {}
         self.qualities = [row.get('matchup') for row in settings['contexts']]
+        # What the calm score misses of each tactic for its team instructions, see desktop_points.
+        self.leans = [self.measure.lean(entry.get('tactic', {}).get('instructions', {})) for entry in settings['tactics']]
         self.rows, self.matches = {}, {}
         for cell, matches in found.items():
             rows = [row for number, row in matches.items() if limit is None or number < limit[cell]]
@@ -234,10 +236,10 @@ class Cells:
                 if len(rows) < 2:
                     continue
                 each = [w * factor for w, factor in zip(weight, self.measure.factors(self.qualities[cell % self.layout.contexts]))]
-                count, sides = len(rows), {turned for _, _, turned in self.layout.played[cell]}
+                count, sides = len(rows), {turned: self.leans[tactic] for tactic, _, turned in self.layout.played[cell]}
                 means, offs = [0., 0.], [(), ()]    # the other side only where the match counts for both
-                for turned in sides:
-                    values = [sum(map(mul, each, _measures(self.measure, row, turned))) for row in rows]
+                for turned, lean in sides.items():
+                    values = [sum(map(mul, each, self.measure.leant(_measures(self.measure, row, turned), lean))) for row in rows]
                     means[turned] = math.fsum(values) / count
                     offs[turned] = [value - means[turned] for value in values]
                 found[cell] = count, means, [sum(map(mul, offs[one], offs[two])) / (count - 1) for one, two in ((0, 0), (1, 1), (0, 1))]

@@ -723,6 +723,7 @@ def create_save_job(data):
              'tactic_snapshots':{label:experiment_context.tactic_description(item)
                                  for label,item in (('A',reference),('B',scenario)) if item is not None}}
         if setups:job['setups']=setups
+        job.update(ab_leans({'A':reference,'B':scenario}))
         JOBS[key]=job;persist(job)
     def stage(text):
         with LOCK:
@@ -1335,6 +1336,7 @@ def tactical_screen_plan(data, scenario):
         raise ValueError('当前战术没有符合条件的候选项')
     for change in changes:
         change['edit'] = tactical_analysis.smallest_edit(scenario['teams'][side], change)
+    tactical_analysis.add_leans(scenario['teams'][side], changes)
     keys = data.get('opponents')
     if data.get('save_id') is not None:
         if not isinstance(keys, list) or not 1 <= len(keys) <= MAX_SAVE_OPPONENTS:
@@ -1786,20 +1788,26 @@ def episode_metrics(runs,side):
     valid=[r for r in runs if r.get('episode',{}).get('found')];n=len(valid)
     return {'generated':len(runs),'n':n,'unavailable':len(runs)-n,'goals_for':sum(r['result']['score'][side]for r in valid),'goals_against':sum(r['result']['score'][1-side]for r in valid),'goals_per_100':sum(r['result']['score'][side]for r in valid)*100/n if n else None,'conceded_per_100':sum(r['result']['score'][1-side]for r in valid)*100/n if n else None,'shots_per_100':sum(r['statistics']['teams'][side]['shots']for r in valid)*100/n if n else None,'xg_per_100':sum(r['statistics']['teams'][side]['xg']for r in valid)*100/n if n else None}
 
+def ab_leans(items,side=0):
+    """What a new A/B experiment keeps for its points gap: what the calm score misses of each tactic for its team instructions."""
+    if not items.get('A') or not items.get('B'):return {}
+    leans={group:desktop_points.now().lean(items[group]['teams'][side]['instructions'])for group in 'AB'}
+    return {'leans':leans}if any(leans.values())else {}
+
 def points_gaps(job,runs):
     """Estimated points gap of B over A per match, [gap, low, high], from the matches both played, or None.
 
     By the filter of the results page (splitQuery): '' for all matches, 'quality=even' and so on.
     """
-    pairs,measure={},desktop_points.stored(job)
+    pairs,measure,leans={},desktop_points.stored(job),job.get('leans')or{}
     for run in runs:
         # Without a schedule A and B play at home.
         spec=(job.get('schedule') or {}).get(run['variant']) or {'group':run['variant'],'venue':'H','tested_side':0,'opponent_key':None}
         side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
         if any(value is None for team in both for value in team):continue
-        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],desktop_points.seed_played(run)),{})[spec['group']]=measure.measures(
-            goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],desktop_points.seed_played(run)),{})[spec['group']]=measure.leant(measure.measures(
+            goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair)),leans.get(spec['group'],0.))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
     gaps={'':measure.of_pairs(pairs)}
     for quality in {key[1]for key in pairs}-{None}:
@@ -2848,6 +2856,7 @@ class TacticsApi:
                                                     'opponent':None,'opponent_key':'opponent',
                                                     **({'matchup':qualities[int(label.split('_')[1])]['id']}if qualities else {})} for label,_ in variants}
                     job['mode']='comparison'if reference else'single'
+                    job.update(ab_leans(dict(groups),tested_side))
                     if setups:job['setups']=setups
                     job['variant_names']={label:item['teams'][0].get('tactic_name','')for label,item in variants}
                     job['team_names']={label:[t['name']for t in item['teams']]for label,item in variants}

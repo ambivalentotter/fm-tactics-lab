@@ -968,6 +968,25 @@ class EndsByItself(unittest.TestCase):
             self.assertRaises(ValueError, best._layout, {**s, 'more': wrong})
 
 
+class LongShots(unittest.TestCase):
+    def test_search_and_proof_add_what_the_calm_score_misses(self):
+        s = make(sizes=(2, 1))
+        s.update(measure='points', own={'team': {'27': 1951290700, '1': 7}}, figures=points.saved())
+        s['options'] = [dict(factor=0, kind='team', group_id=27, value=value) for value in (2021157752, 1799907952)] + [
+            dict(factor=1, kind='team', group_id=1, value=8)]
+        labels = {options: best._label(s, 'T', options, 0) for options in ((), (0,), (1,), (2,), (1, 2))}
+        runs = [played(s, label, best.seed_at(s, s['plan']['search']), 1.5, 1.2, (2, 1)) for label in labels.values()]
+        def proof(**more):
+            return {options: row for (options, _, _), row in best.split_runs({**s, **more}, runs)[1].items()}
+        found, before = proof(), proof(figures=None)
+        for options, lean in (((), 0), ((0,), -.034), ((1,), .034), ((2,), 0), ((1, 2), .034)):
+            self.assertEqual(found[options][:3], before[options][:3])       # xG, points and goal score stay
+            self.assertAlmostEqual(found[options][3] - before[options][3], lean)
+        label, seed = best.evaluate(s, *best.split_runs(s, []))['needs'][0]
+        (options, _, value), = best.split_runs(s, [played(s, label, seed, 1.5, 1.2, (2, 1))])[0].values()
+        self.assertAlmostEqual(value - before[()][3], {0: -.034, 1: .034}.get(next(iter(options), None), 0))
+
+
 class ErrorRates(unittest.TestCase):
     """The shares named on the page and in docs/STATISTICS, with the usual luck and misfit of desktop_points."""
 

@@ -81,6 +81,32 @@ class Points(unittest.TestCase):
         self.assertIsNone(MEASURE.of_pairs({('H', 'even'): list(zip(one, two))[:99]}))
         self.assertIsNone(MEASURE.of_pairs({}))
 
+    def test_long_shots(self):
+        """One step more long shots is worth as much more as the calm score misses of it, and only there."""
+        less, standard, more = (MEASURE.lean({'27': value, '5': 1}) for value in (2021157752, 1951290700, 1799907952))
+        self.assertEqual((less, standard, more), (-.034, 0, .034))
+        self.assertEqual(MEASURE.lean({27: 1799907952}), more)
+        self.assertEqual(MEASURE.lean({}), 0)
+        row = MEASURE.measures(*FIRST[0])
+        self.assertEqual(MEASURE.leant(row, 0.), row)
+        plain, leant = ({('one', 'home', 'even'): MEASURE.summary([MEASURE.leant(MEASURE.measures(*row), lean) for row in SECOND] * 100)}
+                        for lean in (0., more))
+        base = tactic(FIRST, 100, ['home'])
+        gaps = [MEASURE.of_pair(base, side) for side in (plain, leant)]
+        self.assertAlmostEqual(gaps[1][0] - gaps[0][0], more * MEASURE.weights(2 / 300)[-1], 3)
+        self.assertAlmostEqual(gaps[1][2] - gaps[1][1], gaps[0][2] - gaps[0][1], 3)     # as wide as before
+        # What extra shots take off the calm score for the same goals: as in the matches this rests on.
+        usual, extra = (1.2, 1.3, 1.45, 1.3, 13., 12., 5., 4.6), (1.2, 1.3, 1.45 - .069, 1.3, 13 + 2.42, 12., 5.92, 4.6)
+        self.assertLess(MEASURE.measures(*extra)[2], MEASURE.measures(*usual)[2] - .04)
+
+    def test_measures_from_before_have_no_lean(self):
+        old = points.stored({})
+        self.assertEqual((old.version, old.lean({'27': 1799907952})), (3, 0))
+        self.assertEqual({**old.figures, 'version': 4, 'leans': MEASURE.figures['leans']}, MEASURE.figures)
+        run = {'result': {'score': [2, 1]}, 'statistics': {'teams': [{'xg': 1.5, 'shots': 12, 'shots_on_target': 4}] * 2}}
+        self.assertEqual(old.match(run, 0), MEASURE.match(run, 0))
+        self.assertAlmostEqual(MEASURE.match(run, 0, 'underdog', .034)[2] - MEASURE.match(run, 0, 'underdog')[2], .034 * .75)
+
     def test_a_round_is_ranked_by_the_gap_or_else_by_net_xg(self):
         round_ = {'A': {'xg': 1.5, 'xga': 1}, 'B': {'xg': 1.2, 'xga': 1}}
         self.assertEqual([ranking(round_, gap) for gap in ([.1, -.1, .3], [-.1, -.3, .1], None)], [['B', 'A'], ['A', 'B'], ['A', 'B']])
