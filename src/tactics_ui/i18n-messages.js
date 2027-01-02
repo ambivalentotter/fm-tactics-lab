@@ -1420,6 +1420,8 @@ window.FM27EnglishMessages = {
  "导出表格 CSV": "Export table as CSV",
  "单个实验": "One experiment",
  "版本": "Version",
+ "最早的版本": "first version",
+ "区别": "What is different",
  "95% 下限": "95% low",
  "95% 上限": "95% high",
  "差值下限": "Difference low",

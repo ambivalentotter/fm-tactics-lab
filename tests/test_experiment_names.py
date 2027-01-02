@@ -50,7 +50,7 @@ class TacticNames(NameCase):
         for name, short in zip(long, found):
             self.assertLessEqual(len(short), names.ROOM)
             self.assertTrue(short.startswith('Turtle') and short.endswith(name[-9:]), short)
-            self.assertEqual([names._could_be(short.replace('…', '').split(), other) for other in long], [other == name for other in long])
+            self.assertEqual([words._could_be(short.replace('…', '').split(), other) for other in long], [other == name for other in long])
 
     def test_words_that_only_one_has_are_not_dropped(self):
         pair = ['Ajax Possession Wonderful Football Extraordinary Edition', 'Ajax Possession Wonderful Football Conservative Edition']

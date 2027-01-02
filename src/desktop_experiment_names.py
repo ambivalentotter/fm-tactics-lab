@@ -15,16 +15,15 @@ import re
 import desktop_match_files as match_files
 import desktop_tactic_words as words
 from desktop_storage import write_text_atomic
+from desktop_tactic_words import FOUND_BEFORE, OPTIMIZER, WIDE, shorten
 
 FILE = 'tactic-short-names.json'  # beside the list of tactics
 BESIDE = 'name.json'  # in the folder of an experiment of an earlier version, whose one file holds its matches too
 BESIDE_KEYS = ('name', 'old_name', 'auto_name_base', 'auto_name_number', 'auto_name_form', 'started_from')
-ROOM, WIDE, WHOLE = 40, 56, 97  # letters of a tactic's name; where it says what differs; of an experiment's without its number
+ROOM, WHOLE = 40, 97  # letters of a tactic's name; of an experiment's without its number
 FORM = 2  # marks an automatic name of this form
 UNNAMED = 'Manual tactic'
 SIDES = {'主队': 'Home', '客队': 'Away'}
-OPTIMIZER = re.compile(r'Optimizer-(.+)-(\d{2,})')
-FOUND_BEFORE = re.compile(r'(Find best tactic|寻找最佳战术)( · .+)? #\d{2,}|.+ · (新版|new)')
 KINDS = {'role': 'Role Lab', 'position': 'Position Lab', 'player': 'Player Lab', 'team': 'Team Lab', 'attribute': 'Attribute Lab',
          'match': 'Match', 'save': 'Match', 'season': 'Season', 'episode': 'Set Piece', 'final': 'Optimizer final round'}
 DAMAGED = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
@@ -36,57 +35,6 @@ def clean(name):
     """A name without what a file name cannot hold."""
     name = re.sub(r'\s*[\\/]\s*', ' & ', str(name or '')) if re.search(r'\s[\\/]\s', str(name or '')) else str(name or '')
     return ' '.join(''.join(' ' if letter in '\\/:*?"<>|' or ord(letter) < 32 else letter for letter in name).split()).strip(' .')
-
-
-def _could_be(kept, name):
-    """Whether these words, in their order, are all in a name."""
-    rest = iter(re.findall(r'\([^()]*\)\S*|\S+', name.casefold()))
-    return all(word.casefold() in rest for word in kept)
-
-
-def shorten(name, room, others=()):
-    """The name within ``room`` letters, without ordinary words from its middle, so that it fits none of the others.
-
-    Words and brackets stay whole. Up to WIDE letters stay if more words are needed to tell the name apart; beyond that it
-    gets a number for it.
-    """
-    if len(name) <= room:
-        return name
-    parts, others = re.findall(r'\([^()]*\)\S*|\S+', name), [other for other in others if other.casefold() != name.casefold()]
-    kept = dict(enumerate(parts))
-
-    def text():
-        shown, last = '', -1
-        for at, word in kept.items():
-            shown += ('' if not shown else '… ' if at > last + 1 else ' ') + word
-            last = at
-        return shown + ('…' if last < len(parts) - 1 else '')
-
-    def worth(at):
-        # Version numbers, brackets and markers such as P100 or ATT go last, the first word never.
-        word = parts[at]
-        return bool(re.search(r'\d|\(', word)), word.isupper() and len(word) <= 4, -len(word)
-    for at in sorted(range(1, len(parts)), key=worth):
-        word = kept.pop(at)
-        if any(_could_be(kept.values(), other) for other in others):
-            kept = dict(sorted([*kept.items(), (at, word)]))
-        elif len(text()) <= room:
-            break
-    shown, taken, number = text(), {other.casefold() for other in others}, 2
-    if len(shown) > max(room, WIDE):
-        end = next((word for word in reversed(parts[1:]) if re.search(r'\d', word) and len(word) <= 12), '')
-        shown, room = parts[0], max(room, WIDE) - 5 - len(end)
-        if len(shown) > room:
-            shown = shown[:room]  # a single word longer than any name can be
-        for word in parts[1:]:
-            if word == end or len(shown) + 1 + len(word) > room:
-                break
-            shown += ' ' + word
-        shown += '…' + (' ' + end if end else '')
-    first = shown
-    while shown.casefold() in taken:
-        shown, number = f'{first} ({number})', number + 1
-    return shown
 
 
 _books = {}
@@ -129,19 +77,14 @@ def listed(app):
         return []
 
 
-def _without_duties(what):
-    """A content without duties: a role has one only, and tactics of earlier versions may lack it."""
-    return {**what, 'cells': [[[*cell[:2], '', *cell[3:]] for cell in cells] for cells in what['cells']]}
-
-
 def _mark(what):
-    return words.mark(_without_duties(what))
+    return words.mark(words.without_duties(what))
 
 
 def tactic_name(app, name, what=None, rows=None):
     """What a tactic is called in the names of experiments; ``what`` is its content, if known. Needs LOCK."""
     book, name, rows = _book(app), clean(name) or UNNAMED, listed(app) if rows is None else rows
-    what = _without_duties(what) if what else None
+    what = words.without_duties(what) if what else None
     mark = words.mark(what) if what else ''
     if mark in book['found'] and FOUND_BEFORE.fullmatch(name):
         return book['found'][mark]['as']
@@ -155,7 +98,7 @@ def tactic_name(app, name, what=None, rows=None):
         # Of several in the list with one name, only the first is called by the name alone.
         if clean(other).casefold() == name.casefold():
             try:
-                first = _without_duties(words.content(tactic))
+                first = words.without_duties(words.content(tactic))
             except DAMAGED:
                 continue
             if not same and words.mark(first) != mark:
@@ -412,7 +355,7 @@ def rename_all(app):
                     job.update(before)
                     continue
             if found and OPTIMIZER.fullmatch(job['name']):
-                book['found'].setdefault(_mark(found), {'as': job['name'], 'content': _without_duties(found)})
+                book['found'].setdefault(_mark(found), {'as': job['name'], 'content': words.without_duties(found)})
                 _keep(app)
     with app.LOCK:
         if not book.get('read'):

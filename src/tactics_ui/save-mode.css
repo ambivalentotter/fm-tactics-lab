@@ -228,6 +228,8 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .tactic-cell{display:flex;align-items:flex-start;gap:6px}.tactic-cell>input{flex:none;margin:3px 0 0}.tactic-cell .tactic-name{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .tactic-table tr>th:first-child{position:sticky;inset-inline-start:0;z-index:1;background:var(--card)}
 .tactic-note{display:block;padding-inline-start:14px;font-weight:400}
+/* What tells equal names apart: after the name, smaller, cut where a table has no room. */
+.tactic-added{color:var(--muted);font-weight:400}.tactic-cell .tactic-added{display:block;overflow:hidden;max-width:34ch;text-overflow:ellipsis;white-space:nowrap}
 .ab-table .tactic-heading th{font-weight:600}
 .result-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block-end:10px}
 .result-filters label{display:flex;gap:6px;align-items:center;margin:0}

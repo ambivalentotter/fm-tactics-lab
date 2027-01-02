@@ -119,6 +119,8 @@ Experiment results has two tabs. **One experiment** shows the experiments one by
 
 A tactic is its mentality, team instructions, positions, roles, player instructions and opposition instructions, whatever its name. Other players, another line-up, or other set pieces, takers and captains are another setup of the same tactic, so A and B of a comparison that differ only in these count for one tactic and are told apart in the open row. Every match counts from the tactic's own side, also where it was the opponent, and a match that two experiments played counts once. Changed versions that a lab or search only tried are left out unless you add them.
 
+**Tactics with the same name.** If several different tactics share a name, the one played first keeps the bare name. After the name of every other one stands what sets it apart from the first: the formation, otherwise up to three changes, and "+4" for four more. Only when nothing else tells them apart is it the date. A tactic found by Find best tactic says what was changed, and which tactic it came from if its name does not. Hover over the name to see everything. The saved names do not change, and the words stay the same when more tactics are added.
+
 ### Detailed analysis
 
 Ordinary, two-tactic and save match results have a section with results by opponent strength, goals by 15-minute period, and every player's goals, assists, cards and minutes. Choose the columns. Player figures are only there when fast mode was off. The section describes the matches played; whether A and B differ is answered by the verdict above it.

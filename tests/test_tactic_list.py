@@ -18,6 +18,15 @@ def rows(count):
                  weight=1 + number % 4, tactic={'tactic_name': str(number), **tactic}) for number in range(count)]
 
 
+def without_labels(answer):
+    """An answer without the words beside the names, which have tests of their own; every tactic has some."""
+    answer = dict(answer)
+    labels = answer.pop('labels', {})
+    for row in answer.get('rows') or []:
+        assert labels[row['id']]['name'] == row['name']
+    return answer
+
+
 class OnDisk(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -33,7 +42,7 @@ class OnDisk(unittest.TestCase):
         return value
 
     def get(self):
-        return app.TacticsApi('/api/tactic-list').get()[0]
+        return without_labels(app.TacticsApi('/api/tactic-list').get()[0])
 
     def test_a_list_reads_back_as_it_was_saved(self):
         self.assertEqual(self.get(), {'rows': None})
@@ -84,7 +93,7 @@ class Restart(unittest.TestCase):
                 frame = {'id': number, 'method': method, 'target': '/api/tactic-list', **({'body': json.dumps(body)} if body else {})}
                 process.stdin.write(json.dumps(frame).encode('utf8') + b'\n')
                 process.stdin.flush()
-                answers.append(json.loads(process.stdout.readline())['data'])
+                answers.append(without_labels(json.loads(process.stdout.readline())['data']))
             return answers
         finally:
             process.stdin.close()

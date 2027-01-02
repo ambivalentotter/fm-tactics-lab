@@ -1,5 +1,5 @@
 // What Run plays from the tactic list, and the comparison of several tactics: the ranking, the grid, more matches and the export.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),form=read('tactic-experiment.js'),pool=read('tactic-pool.js');
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'42'},'#workers':{value:'4'},'#count':{value:'100',checkValidity:()=>true},'#run-venues':{value:'both'},'#quick-score-mode':{checked:false},'#execution-enabled':{checked:false},'.runbar':{addEventListener(){}}};
@@ -11,7 +11,7 @@ const c=vm.createContext({catalog:{points:{least:100}},select:(options,value,att
  state:{rules:'lab',teams:[{name:'A',players:[1],tactic_name:'board'},{name:'B'}]},ticked:{test:rows,opponent:rows.slice(1)}});
 c.tacticsTaking=box=>c.ticked[box];
 Object.assign(c,{playsList:()=>true,runPlan:()=>({tests:c.ticked.test,opponents:c.ticked.opponent,compares:false}),drawRunBoard(){}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
  +pool.slice(pool.indexOf('function poolAllocate'),pool.indexOf('\n}',pool.indexOf('function poolAllocate'))+2)+form+';this.choose=value=>{tacticTest={...tacticTest,...value};};',c);

@@ -54,6 +54,7 @@ import desktop_lab_conditions as lab_conditions
 import desktop_locale
 import desktop_queue
 import desktop_match_files as match_files
+import desktop_names
 import desktop_experiment_names
 import desktop_generation_catalog
 import desktop_legality as legality
@@ -1001,7 +1002,7 @@ def tactic_list():
         try:
             rows = json.loads(TACTIC_LIST.read_text(encoding='utf8'))['rows']
             desktop_experiment_names.rename_listed(sys.modules[__name__], rows, write_tactic_list)
-            return {'rows': rows, 'findings': listed_findings(rows)}
+            return {'rows': rows, 'findings': listed_findings(rows), 'labels': desktop_names.listed(sys.modules[__name__], rows)}
         except FileNotFoundError:
             return {'rows': None}
         except (ValueError, KeyError, TypeError):
@@ -1021,7 +1022,7 @@ def save_tactic_list(data):
         raise ValueError('战术列表格式无效')
     with TACTIC_LIST_LOCK:
         write_tactic_list(rows)
-    return {'saved': len(rows), 'findings': listed_findings(rows)}
+    return {'saved': len(rows), 'findings': listed_findings(rows), 'labels': desktop_names.listed(sys.modules[__name__], rows)}
 
 
 def import_pool_fmf(data):
@@ -2504,6 +2505,7 @@ class TacticsApi:
     def answer(self, data):
         try:
             path=urlparse(self.path).path
+            if path=='/api/tactic-names':return self.send(desktop_names.request(sys.modules[__name__],data))
             if path=='/api/combined':
                 import desktop_combined_results
                 return self.send(desktop_combined_results.request(sys.modules[__name__],data))
@@ -2988,7 +2990,7 @@ class Handler(BaseHTTPRequestHandler):
         'batch.js', 'style.css', 'save-mode.js', 'save-mode.css', 'engine-settings.js',
         'squad-editor.js', 'tactic-pool.js', 'tactic-library.js', 'i18n.js', 'i18n-en.js',
         'desktop-transport.js', 'i18n-messages.js', 'league-testing.js', 'player-display.js', 'attribute-analysis.js', 'tactical-analysis.js',
-        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'combined-results.js', 'result-filters.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js', 'calm.js', 'calm.css',
+        'experiment-results.js', 'tactic-table.js', 'compare-results.js', 'combined-results.js', 'tactic-names.js', 'result-filters.js', 'tactic-experiment.js', 'best-series.js', 'best-page.js', 'best-page.css', 'tactic-list.js', 'tactic-list.css', 'run-choice.js', 'run-choice.css', 'fold.js', 'fold.css', 'queue.js', 'queue.css', 'best-tactic.js', 'calm.js', 'calm.css',
         'season-panel.js', 'enhanced.css', 'enhanced-analytics.js', 'match-packs.js',
     }
 

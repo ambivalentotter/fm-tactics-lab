@@ -1,6 +1,6 @@
 // "xG difference by opponent" of a comparison: opponents are the rows, tested tactics the columns, and every heading sorts.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Element}=require('./page_stub.cjs');
+const {Element,tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js');
 const esc=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -14,7 +14,7 @@ Object.defineProperty(Element.prototype,'outerHTML',{set(html){
 Element.prototype.focus=function(){focused.push(this);};
 const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},labMatchupNames:{even:'实力相当'},FM27Fold:{apply:root=>folded.push(root.querySelector('.compare-results'))},
  labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:selector=>all(selector)[0]??null,$$:all,view:'results',selectedJob:null});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js'),c);
 

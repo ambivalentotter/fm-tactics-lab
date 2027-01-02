@@ -10,6 +10,11 @@ from pathlib import Path
 
 SHORT = {'zh': 24, 'en': 46}  # letters of the changes named in a table
 MOST = 3  # changes named in a table
+WIDE = 56  # letters of a name that needs more of its words, or that says what differs
+
+# The names the program gives to what Find best tactic finds: the present form, and those of earlier versions.
+OPTIMIZER = re.compile(r'Optimizer-(.+)-(\d{2,})')
+FOUND_BEFORE = re.compile(r'(Find best tactic|寻找最佳战术)( · .+)? #\d{2,}|.+ · (新版|new)')
 
 # What a tactic is ---------------------------------------------------------------
 
@@ -26,6 +31,11 @@ def content(tactic):
                         {str(key): int(value) for key, value in sorted(cell['instructions'].items(), key=lambda row: int(row[0])) if value},
                         cell.get('target_player', 255), cell.get('target_position', 0)] for cell in cells]
                       for cells in tactic['phases']]}
+
+
+def without_duties(what):
+    """A content without duties: a role has one only, and tactics of earlier versions may lack it."""
+    return {**what, 'cells': [[[*cell[:2], '', *cell[3:]] for cell in cells] for cells in what['cells']]}
 
 
 def mark(what):
@@ -70,7 +80,9 @@ TEAM_ORDER = (21, 1, 9, 8, 10, 4, 24, 11, 3, 18, 30, 25, 26, 20, 5, 15, 19, 27, 
 
 
 def changes(before, after):
-    """What one content has different from another, the most telling first."""
+    """What one content has different from another, the most telling first. A duty that one of them lacks is no difference:
+    a role has one only, and earlier versions did not always write it.
+    """
     if before == after:
         return []
     found = []
@@ -79,18 +91,15 @@ def changes(before, after):
         found.append({'kind': 'shape', 'phases': [phase for phase, (a, b) in enumerate(shapes) if a != b], 'value': [b for _, b in shapes]})
     if before['mentality'] != after['mentality']:
         found.append({'kind': 'mentality', 'value': after['mentality']})
-    moves, roles, players, rest, duties = [], {}, {}, {}, [0, 0]
+    moves, roles, players, rest = [], {}, {}, {}
     for phase in (0, 1):
         for old, new in _pairs(before['cells'][phase], after['cells'][phase]):
             if old[0] != new[0]:
                 moves.append({'kind': 'move', 'phase': phase, 'places': [old[0]], 'to': new[0], 'role': new[1]})
             elif old[1] != new[1]:
                 roles.setdefault((phase, new[1]), []).append(new[0])
-            elif old[2] != new[2]:
-                if '0' in (old[2], new[2]):  # earlier versions wrote no duty beside a changed role
-                    duties[old[2] == '0'] += 1
-                else:
-                    rest.setdefault((phase, 'duty', True), []).append(new[0])
+            elif old[2] != new[2] and '0' not in (old[2], new[2]):
+                rest.setdefault((phase, 'duty', True), []).append(new[0])
             for group in sorted({*old[3], *new[3]}, key=int):
                 # A new role or place brings its own standard instructions; only those it has are worth a word.
                 if old[3].get(group, 0) != new[3].get(group, 0) and (old[:2] == new[:2] or new[3].get(group)):
@@ -108,7 +117,6 @@ def changes(before, after):
     found += [{'kind': 'player', 'phase': phase, 'group': group, 'value': value, 'places': places}
               for (phase, group, value), places in sorted(players.items())]
     found += [{'kind': kind, 'phase': phase, 'places': places, 'value': value} for (phase, kind, value), places in sorted(rest.items())]
-    found += [{'kind': 'duties', 'given': bool(given), 'value': count} for given, count in enumerate(duties) if count]
     if before['extra'] != after['extra']:
         found.append({'kind': 'extra'})
     if before.get('opposition', '') != after.get('opposition', ''):
@@ -117,7 +125,7 @@ def changes(before, after):
         # The same places and roles, but other players hold them in the two phases.
         joined = [{with_ball[0]: without[0] for with_ball, without in zip(*side['cells'])} for side in (before, after)]
         found += [{'kind': 'link', 'places': [place], 'to': to} for place, to in joined[1].items() if joined[0].get(place) != to and place != to]
-    return found or [{'kind': 'order'}]
+    return found or ([] if without_duties(before) == without_duties(after) else [{'kind': 'order'}])
 
 
 # Words --------------------------------------------------------------------------
@@ -257,10 +265,6 @@ def describe(change, language, short=False):
         return ('心态' + name, name + ' mentality')[at]
     if kind == 'team':
         return TEAM.get(change['group'], {}).get(change['value'], (f'球队指令 {change["group"]}', f'team instruction {change["group"]}'))[at]
-    if kind == 'duties':
-        count, many = change['value'], 's' * (change['value'] > 1)
-        return ((f'{count} 个角色补上职责', f'{count} role{many} with duty added') if change['given']
-                else (f'{count} 个角色无职责', f'{count} role{many} without duty'))[at]
     if kind in ('extra', 'order', 'opposition', 'no opposition'):
         return {'extra': ('其他球队指令', 'another team instruction'), 'order': ('球员顺序不同', 'players in another order'),
                 'opposition': ('针对性指令不同', 'own opposition instructions'), 'no opposition': ('无针对性指令', 'no opposition instructions')}[kind][at]
@@ -323,3 +327,56 @@ def short(found, clash=lambda text: False, languages=('zh', 'en')):
             more = len(found) - len(some)
             return {language: written(some, language) + (f' +{more}' if more and found[some[0]]['kind'] != 'shape' else '') for language in languages}
     return None
+
+
+# Names ----------------------------------------------------------------------------
+
+def _could_be(kept, name):
+    """Whether these words, in their order, are all in a name."""
+    rest = iter(re.findall(r'\([^()]*\)\S*|\S+', name.casefold()))
+    return all(word.casefold() in rest for word in kept)
+
+
+def shorten(name, room, others=()):
+    """The name within ``room`` letters, without ordinary words from its middle, so that it fits none of the others.
+
+    Words and brackets stay whole. Up to WIDE letters stay if more words are needed to tell the name apart; beyond that it
+    gets a number for it.
+    """
+    if len(name) <= room:
+        return name
+    parts, others = re.findall(r'\([^()]*\)\S*|\S+', name), [other for other in others if other.casefold() != name.casefold()]
+    kept = dict(enumerate(parts))
+
+    def text():
+        shown, last = '', -1
+        for at, word in kept.items():
+            shown += ('' if not shown else '… ' if at > last + 1 else ' ') + word
+            last = at
+        return shown + ('…' if last < len(parts) - 1 else '')
+
+    def worth(at):
+        # Version numbers, brackets and markers such as P100 or ATT go last, the first word never.
+        word = parts[at]
+        return bool(re.search(r'\d|\(', word)), word.isupper() and len(word) <= 4, -len(word)
+    for at in sorted(range(1, len(parts)), key=worth):
+        word = kept.pop(at)
+        if any(_could_be(kept.values(), other) for other in others):
+            kept = dict(sorted([*kept.items(), (at, word)]))
+        elif len(text()) <= room:
+            break
+    shown, taken, number = text(), {other.casefold() for other in others}, 2
+    if len(shown) > max(room, WIDE):
+        end = next((word for word in reversed(parts[1:]) if re.search(r'\d', word) and len(word) <= 12), '')
+        shown, room = parts[0], max(room, WIDE) - 5 - len(end)
+        if len(shown) > room:
+            shown = shown[:room]  # a single word longer than any name can be
+        for word in parts[1:]:
+            if word == end or len(shown) + 1 + len(word) > room:
+                break
+            shown += ' ' + word
+        shown += '…' + (' ' + end if end else '')
+    first = shown
+    while shown.casefold() in taken:
+        shown, number = f'{first} ({number})', number + 1
+    return shown
