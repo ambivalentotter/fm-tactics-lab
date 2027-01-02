@@ -360,7 +360,7 @@ def supported(settings):
     if 'best' in settings:
         return best_mode().supported(settings)
     if 'compare' in settings:
-        return settings['compare'] == compare_mode().compare.VERSION
+        return settings['compare'] in (compare_mode().compare.VERSION, compare_mode().compare.SWITCHED)
     return settings.get('automatic') in (None, *sampling_plan.READABLE)
 
 

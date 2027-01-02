@@ -1557,14 +1557,22 @@ def decide_next(job, runner, runs, settings):
 def play_automatic_plan(job, runner, settings, result, progress, made=lambda *item: None):
     planned = job['_planned']
     directory = job['_dir']
+    def followed(active):
+        progress(active)
+        # The plan was changed: what no engine holds yet is asked for anew.
+        if job.get('_plan_changed') == 'new' and runner.take_back():
+            job['_plan_changed'] = 'seen'
     while True:
         with LOCK:
+            job.pop('_plan_changed', None)
             runs = list(job['runs'])
         table = decide_next(job, runner, runs, settings)
         if table is None:
             return
         needs = table.pop('needs')
         with LOCK:
+            if '_plan_changed' in job:
+                continue
             job['tactical_report'] = table
             if 'best' in settings:
                 # The total is the most it can be: the proof may end before it.
@@ -1621,7 +1629,32 @@ def play_automatic_plan(job, runner, settings, result, progress, made=lambda *it
                 for label in {label for label, _ in needs if label[0] == 'P'} - set(mixes):
                     active, context = sampling_plan.parse_label(settings, label)
                     mixes[label] = [len(active), context]
-        runner.run(tasks, result, progress)
+        runner.run(tasks, result, followed)
+
+
+def switch_drop(job, on):
+    """Early leaving of weak tactics in a comparison that plays, waits or is paused."""
+    load_runs(job)
+    with LOCK:
+        if not job or job['status'] not in ('queued', 'running', 'paused') or type(on) is not bool:
+            raise ValueError('实验不存在')
+        if refusal := compare_mode.drop_refusal(job):
+            raise ValueError(refusal)
+        settings, runs = job['tactical_screen'], list(job['runs'])
+        if settings['drop'] == on:
+            return
+        changed = copy.deepcopy(settings)
+        compare_mode.compare.switch(changed, runs, on)
+        save_plan(job, changed)
+        # The plan that is being played holds the same object.
+        settings.update(changed)
+        for key in set(settings) - set(changed):
+            del settings[key]
+        if job.get('_picked') or '_runner' in job:
+            job['_plan_changed'] = 'new'
+        else:
+            job['tactical_report'] = tactical_table(runs, settings)
+        persist(job)
 
 
 def tactical_table(runs, settings):
@@ -2953,6 +2986,9 @@ class TacticsApi:
                 return self.send(POOL.status())
             if path=='/api/queue/workers':
                 POOL.resize(integer(data.get('workers'),1,worker_limits()['maximum'],'并行数'))
+                return self.send(POOL.status())
+            if path=='/api/queue/drop':
+                switch_drop(JOBS.get(data.get('id')),data.get('on'))
                 return self.send(POOL.status())
             if path in ('/api/queue/start','/api/queue/stop'):
                 POOL.change(held=path.endswith('stop'))

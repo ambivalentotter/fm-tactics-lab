@@ -12,6 +12,10 @@
 .queue-head label { display: inline-flex; align-items: center; gap: 7px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 #queue-workers-part { display: inline-flex; align-items: center; gap: 7px; margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 #queue-workers-part label, #queue-workers-part:not([hidden]) + label { margin-inline-start: 0; }
+#queue-workers-part { gap: 7px 14px; flex-wrap: wrap; }
+#queue-drop-name { overflow: hidden; max-inline-size: 11rem; color: var(--text); text-overflow: ellipsis; }
+#queue-drop-name:empty, #queue-drop-part[hidden], #queue-drop-note[hidden], #queue-workers-label[hidden] { display: none; }
+.queue-head input[type="checkbox"] { inline-size: auto; block-size: auto; }
 .queue-head input { inline-size: 56px; block-size: 28px; padding-block: 0; font-size: 12px; }
 #queue-list { max-block-size: min(25vh, 272px); margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
 #queue-list[hidden], #queue-hold[hidden], #queue-workers-part[hidden] { display: none; }

@@ -11,6 +11,7 @@ import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import fm27_tactic_pool
 
+NEARLY = .9  # the part of its matches after which early leaving is no longer switched
 PARTS = ('mentality', 'instructions', 'native_extra_team_bits', 'phases')
 
 
@@ -131,6 +132,32 @@ split = compare.split
 
 def stage_text(table):
     return f'比较战术 · 第 {table["round"]}/{table["rounds"]} 轮' if table['rounds'] > 1 else '比较战术'
+
+
+def drop_state(job):
+    """What the page shows of early leaving in a comparison of three or more tactics; None for other experiments."""
+    settings = job.get('tactical_screen') or {}
+    if 'compare' not in settings or len(settings['tactics']) < 3 or 'series' in job:
+        return None
+    return dict(on=settings['drop'], refusal=drop_refusal(job), planned=settings['plan']['rounds'] > 1)
+
+
+def drop_refusal(job):
+    """Why early leaving cannot be switched on or off in this experiment now, or None."""
+    settings, runner = job.get('tactical_screen') or {}, job.get('_runner')
+    if 'compare' not in settings or len(settings['tactics']) < 3 or 'series' in job:
+        return '提前淘汰只用于三套或更多战术的比较'
+    if not tactical_analysis.supported(settings) or runner and not getattr(runner, 'feeds', True):
+        return '此实验进行中不能更改'
+    if settings.get('more'):
+        return '追加的比赛不提前淘汰'
+    if settings['plan']['rounds'] > 1:
+        return '从一开始就提前淘汰，不能更改'
+    if not compare.looks(settings):
+        return '每套战术的场数太少，不能提前淘汰'
+    if job['completed'] >= NEARLY * settings['plan']['total']:
+        return '比较即将结束'
+    return None
 
 
 def more(job, tactics, matches, dry=False):

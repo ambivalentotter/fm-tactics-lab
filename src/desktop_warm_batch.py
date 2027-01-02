@@ -242,7 +242,7 @@ class EngineSessions:
         self.slots=runner.slots;self.leaving=set();self.idle_since={};self.unplayed=0
         most=max(1,min(runner.startup_workers,(os.cpu_count()or 2)//4))
         self.startup_slot=self.slots.share.starts(most)if self.slots else threading.BoundedSemaphore(most)
-        self.waiting=deque();self.changed=threading.Condition();self.closing=False;self.threads=[];self.paths={}
+        self.waiting=deque();self.changed=threading.Condition();self.closing=False;self.threads=[];self.paths={};self.left=0
 
     def add(self,tasks):
         """Matches for a fed runner. Engines still running take them at once; missing ones are started."""
@@ -251,6 +251,10 @@ class EngineSessions:
             self.paths={id(task):task['path']for task in tasks}
             self.waiting.extend(tasks);self.changed.notify_all()
         self.staff(len(tasks))
+
+    def take_back(self):
+        """Withdraw the matches that no engine holds yet: how many."""
+        with self.changed:count=len(self.waiting);self.waiting.clear();return count
 
     def staff(self,matches=None):
         """Start the engines that are missing for this many matches, or for those that wait while others are played."""
@@ -702,6 +706,13 @@ class DesktopWarmRunner(BatchRunner):
         engines=self._engines or self._lists
         return engines.demand()if engines else 0
 
+    def take_back(self):
+        """Called from on_progress: the run ends with the matches the engines hold now, and they stay for the next one.
+        False while the run has not begun to hand out its matches."""
+        engines=self._engines
+        if not engines or engines.left<=0:return False
+        engines.left-=engines.take_back();return True
+
     def session_size(self, lanes, execution):
         if self.counted_sessions:return min(max(map(len,lanes)),self.capabilities['max_jobs'])
         return 1 if execution else self.jobs_per_session
@@ -838,18 +849,18 @@ class DesktopWarmRunner(BatchRunner):
             limit=1 if single else self.capabilities['max_jobs'];engines=self._engines
             if engines and(engines.details,engines.telemetry,engines.limit)!=(details,has_telemetry,limit):self.close_engines()
             if self._engines is None:self._engines=EngineSessions(self,details,has_telemetry,limit)
-            engines=self._engines;left=[len(tasks)]
-            def delivered(run):left[0]-=1;on_result(run)
+            engines=self._engines;engines.left=len(tasks)
+            def delivered(run):engines.left-=1;on_result(run)
             try:
                 engines.add(tasks)
-                error=self._collect(engines,lambda:engines.busy()if self.stop.is_set()else left[0]>0 and engines.revive(),
+                error=self._collect(engines,lambda:engines.busy()if self.stop.is_set()else engines.left>0 and engines.revive(),
                                     delivered,on_progress,engines.put_back)
             except BaseException:
                 self._abort=True;self.cancel();self.close_engines()
                 raise
             if error is not None or self.stop.is_set()or not self.holding:self.close_engines()
             if error is not None:raise error
-            if left[0]>0 and not self.stop.is_set():raise RuntimeError('原生会话异常；已完成场次和失败现场均保留')
+            if engines.left>0 and not self.stop.is_set():raise RuntimeError('原生会话异常；已完成场次和失败现场均保留')
             return
         again=[];names={id(task):task['path']for task in tasks}
         def later(task):task['path']=names[id(task)];again.append(task)

@@ -48,8 +48,8 @@ function compareQualityNames(job){
  const ca=id=>{const row=settings.matchups?.find(row=>row.id===id);return row?` <small>CA ${row.tested_ca} 对 ${row.opponent_ca}</small>`:'';};
  return ids.length>1?ids.map(id=>labMatchupNames[id]+ca(id)):[];
 }
-// Older versions dropped tactics by other rules; such a run cannot go on.
-const compareMore=({status,tactical_screen:settings,tactical_report:table})=>status==='complete'&&table.stage==='done'&&!(settings.drop&&!settings.plan.looks);
+// Older versions dropped tactics by other rules, and early leaving switched on during play uses up the allowed error.
+const compareMore=({status,tactical_screen:settings,tactical_report:table})=>status==='complete'&&table.stage==='done'&&!((settings.drop||settings.looks)&&!settings.plan.looks);
 function compareLines(job,table,tactic){
  const settings=job.tactical_screen;
  return [['matchups','球队实力',compareQualityNames(job)],['opponents','对手',settings.opponent_names.map((_,index)=>compareOpponent(job,index))]]
@@ -65,7 +65,7 @@ function compareModel(job,table=compareShown(job).table){
   rows:compareOrder(table).map(tactic=>{
    const figures=compareFigures(table,table.tactics[tactic].figures),dropped=table.dropped?.[tactic];
    return {id:String(tactic),name:settings.tactics[tactic].name,label:tacticLabelOf(job,tactic),figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),reference:tactic===reference,
-    mark:part?'':tactic===table.leader?'第一':dropped?`第 ${dropped} 轮后淘汰`:compareBehind(table).includes(tactic)?table.stage==='done'?'落后':'目前落后':'',
+    mark:part?'':tactic===table.leader?'第一':dropped?`明显落后，第 ${dropped} 轮后淘汰`:compareBehind(table).includes(tactic)?table.stage==='done'?'落后':'目前落后':'',
     lead:more?`<input type="checkbox" data-compare-tick="${tactic}" ${view.ticked.has(tactic)?'checked':''} aria-label="继续比赛">`:'',
     unfolds:!!figures,lines:view.open.has(String(tactic))?compareLines(job,table,tactic):null};
   })};
@@ -133,13 +133,18 @@ function compareVerdict(job){
  ${level.length?`<span title="任何战术被误判为落后的机会不超过 5%，已计入所有战术和轮次。">未明显落后（${level.length} 套）：</span> ${level.map(tactic=>compareName(job,tactic)).join(separator)}`:'<span>其他战术都明显落后。</span>'}</div>
  <p class="tiny muted"><span title="它正是因最高而排在第一。">第一名的数值多半略偏高。</span>${chosen?' <span>差值区间只针对单独两套战术。</span>':''}${settings.more?.length?' <span>追加比赛后，区间是近似值。</span>':''}${rests}${short}</p>`;
 }
+// Early leaving, and when it was switched during play. A match count of 0 is the start.
+function compareDrop(settings){
+ const changes=settings.drop_changes||[],started=changes.filter(change=>!change.matches).at(-1)?.on??(changes.length?!changes[0].on:settings.drop);
+ return [started?'提前淘汰':'',...changes.filter(change=>change.matches).map(change=>change.on?`第 ${compareCount(change.matches)} 场后开启提前淘汰`:`第 ${compareCount(change.matches)} 场后关闭提前淘汰`)].filter(Boolean);
+}
 // Why a part of the matches is not shown in estimated points, when all of them are.
 const comparePartNote=({tactical_report:all},table)=>compareEstimated(all)&&compareShort(table)?`<p class="tiny muted">按此筛选每套不足 ${catalog.points.least} 场：改为显示净 xG 差。</p>`:'';
 function compareReport(job){
  const settings=job.tactical_screen,table=compareReported(job),view=compareView(job);
  const progress=!table?'':table.stage==='done'?'分析完成':table.rounds>1?`第 ${table.round}/${table.rounds} 轮`:'';
  const head=`<section class="card match-statistics tactical-lab-results compare-results" aria-busy="${splitQuery(view.filter)!==splitQuery(compareShown(job).filter)}"><div class="card-head"><div><h3>战术比较</h3>${progress?`<div class="subtitle">${progress}</div>`:''}</div></div><div class="card-body">`;
- const plan=`<p>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareMatches(job,job.tactical_report)} 场${settings.drop?' · 提前淘汰':''}</p>`;
+ const plan=`<p><span>${settings.tactics.length} 套战术 · ${settings.opponent_names.length} 个对手 · 每套 ${compareMatches(job,job.tactical_report)} 场</span>${compareDrop(settings).map(text=>` · <span>${text}</span>`).join('')}</p>`;
  if(job.earlier_version)return head+'<p class="notice">由早期版本生成，此版本无法显示。</p></div></section>';
  if(!table?.tactics)return head+plan+labConditionsSummary(settings)+'</div></section>';
  const model=compareModel(job),more=compareMore(job);
@@ -157,6 +162,8 @@ function compareCsv(job){
   const figures=compareFigures(table,table.groups.opponents[tactic][opponent])||{},range=figures.variance==null?null:tacticRange(figures,'net');
   rows.push([tacticFullName(settings.tactics[tactic].name,tacticLabelOf(job,tactic)),tacticFullName(FM27I18n.label(name),tacticLabelOf(job,'o'+opponent)),figures.matches,figures.xg,figures.xga,figures.net,range?.[0],range?.[1],figures.gf,figures.ga,figures.points]);
  });
+ const drop=compareDrop(settings);
+ if(drop.length)rows.push([],drop.map(text=>FM27I18n.translate(text)));
  return tacticTableCsv(compareModel(job,table))+'\r\n\r\n'+rows.map(row=>row.map(quote).join(',')).join('\r\n');
 }
 // Matches of each tactic: as planned while the first plan is played, then as played, "120–160" where they differ.
