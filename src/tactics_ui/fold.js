@@ -6,7 +6,7 @@
 const FM27Fold=(()=>{
  const STORE='fm27-fold';
  // Blocks that are not sections: the page heading, one-line messages and empty states.
- const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','result-tabs','small-note'];
+ const PLAIN=['result-head','experiment-heading','batch-status','notice','results-error','empty','fold-bar','result-tabs','history-view','small-note'];
  // Blocks that only lay out the sections inside them.
  const LAYOUT=['result-layout','result-columns','dual-boards','combined-view'];
  // Headings a section may already have, in order of preference.

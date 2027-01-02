@@ -33,12 +33,11 @@ function resultFilterChoices(){
  })};
 }
 function resultFilterBar(){
- const choices=resultFilterChoices(),hidden=history.filter(job=>!resultExperimentShown(job)).length;
- const field=(kind,title,options)=>`<label>${title} <input type="search" list="result-filter-${kind}" data-result-filter="${kind}" placeholder="输入以搜索"></label>
+ const choices=resultFilterChoices();
+ const field=(kind,title,options)=>`<input type="search" list="result-filter-${kind}" data-result-filter="${kind}" aria-label="${title}" placeholder="${title}">
   <datalist id="result-filter-${kind}">${options.map(option=>`<option value="${esc(option.label)}"></option>`).join('')}</datalist>${
   resultFilters[kind].map((item,index)=>`<button type="button" class="button small filter-chip" data-result-filter-remove="${kind}:${index}" aria-label="移除"><span translate="no">${esc(item.label)}</span> ×</button>`).join('')}`;
- return `<div class="result-filters">${field('tactics','战术',choices.tactics)}${field('opponents','对手',choices.opponents)}${
-  resultFiltering()?`<span class="tiny muted">已隐藏 ${hidden} 个实验</span><button type="button" class="button small" data-result-filter-clear>清除筛选</button>`:''}</div>`;
+ return `<div class="result-filters">${field('tactics','战术',choices.tactics)}${field('opponents','对手',choices.opponents)}</div>`;
 }
 async function resultFilterLoad(){
  const key=history.map(job=>`${job.id}:${job.status}`).join();
@@ -61,7 +60,6 @@ function resultFilterBind(place,changed){
    const [kind,index]=button.dataset.resultFilterRemove.split(':');
    resultFilters[kind].splice(+index,1);redraw(`[data-result-filter="${kind}"]`);
   });
-  all('-clear','onclick',()=>{resultFilters.tactics=[];resultFilters.opponents=[];redraw('[data-result-filter]');});
   if(focus)place.querySelector(focus)?.focus({preventScroll:true});
  };
  redraw();

@@ -672,7 +672,6 @@ resultsView=function(){
  if(j.schedule&&!isComparison(j)&&j.experiment_type==='save_opponents')html=careerOpponentTable(j)+html;
  const busy=['queued','running'].includes(j.status);
  return `<div class="card experiment-heading"><div class="experiment-name"><h2 translate="no">${esc(FM27I18n.label(j.name)||j.id)}</h2>
-  <button class="button small" id="open-experiment-history">历史实验</button>
   <button class="button small" id="rename-experiment">重命名</button>
   <button class="button small" id="delete-experiment" ${busy?'disabled title="请等待实验结束或取消后再删除"':''}>删除实验</button>
  </div></div>${experimentOverview(j)}<p class="experiment-conditions tiny muted">${[historicalConditions(j),...runConditionsText(j),startConditionText(j)].filter(Boolean).map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
@@ -690,15 +689,19 @@ async function deleteExperiment(button){
   toast(e.message);
   return;
  }
- history=history.filter(job=>job.id!==id);
- if(polledJob?.id===id)polledJob=null;
- if(barJob?.id===id)showRunbar();
- if(selectedJob?.id===id){
+ experimentsGone([id]);
+ render();
+ toast('实验已删除');
+}
+// Deleted experiments leave the page; if the one shown was among them, the newest takes its place.
+function experimentsGone(ids){
+ history=history.filter(job=>!ids.includes(job.id));
+ if(ids.includes(polledJob?.id))polledJob=null;
+ if(ids.includes(barJob?.id))showRunbar();
+ if(ids.includes(selectedJob?.id)){
   selectedJob=null;
   if(history.length)openJob(history[0].id);
  }
- render();
- toast('实验已删除');
 }
 const saveBindPrevious=bind;
 bind=function(){saveBindPrevious();updateRunContext();

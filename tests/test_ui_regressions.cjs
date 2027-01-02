@@ -63,7 +63,7 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const different=job('Different opponent',4,'other','new',.5,.8);
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
   bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
- vm.runInContext(tacticNames+fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
+ vm.runInContext(tacticNames+fragment('experiment-results.js','const historyBaselines','function openBaselinePicker'),c);
  assert.equal(c.historyBaseline(now,c.history),null);
  assert.equal(c.historyBaseline(now,c.history,'auto').id,'Earlier');
  assert.doesNotMatch(c.experimentOverview(now),/metric-delta/);
@@ -78,41 +78,6 @@ test('result overview identifies both tactic snapshots and compares B with a com
  assert.equal(c.historyBaseline(now,c.history,'Different opponent').id,'Different opponent');
  assert.equal(c.historyBaseline(now,c.history,false),null);
  assert.match(c.resultDelta(.1,.2,2,'',false,false),/neutral/);
-});
-test('the experiment history gives the same progress as the page of the experiment',()=>{
- let shown;const button={set onclick(_){}};
- const dialog={set innerHTML(html){shown=html;},querySelectorAll:()=>[],querySelector:()=>button,append(){},showModal(){}};
- const job={id:'a',name:'Lab',status:'cancelled',completed:8,total:218780,projected:9537,created:1,tactical_screen:{automatic:7}};
- const c=context({selectedJob:job,history:[job,{id:'b',name:'Run',completed:1200,total:1500,created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],resultFilterBind(){},
-  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('tactical-analysis.js','function jobProgress','function automaticReport')+fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
- c.openExperimentPicker(false);
- // One that did not simply finish says how it stands.
- assert.match(shown,/<small><b>已取消<\/b> · 8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
- const now=new Date(2027,0,2,12),at=(...day)=>c.historyTime(new Date(...day)/1000,now);
- assert.match(at(2027,0,2,9,5),/^今天 09:05/);assert.match(at(2027,0,1,23,59),/^昨天 11:59/);assert.match(at(2026,11,24,8),/^Dec 24, 2026 08:00/);
-});
-test('a search of the history without a match says so',()=>{
- const element=more=>({hidden:false,textContent:'',dataset:{},...more}),entry=element({textContent:'Adelaide',dataset:{experiment:'a'}}),none=element({hidden:true}),search=element();
- const dialog={set innerHTML(_){},querySelectorAll:what=>what==='[data-experiment]'?[entry]:[],querySelector:what=>what==='[data-filter]'?search:what==='[data-no-match]'?none:element(),showModal(){}};
- const c=context({selectedJob:{id:'a'},history:[{id:'a',name:'Adelaide',status:'complete',created:1}],historyBaselines:new Map(),esc:String,runConditionsText:()=>[],jobProgress:()=>'',resultFilterBind(){},resultExperimentShown:()=>true,
-  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
- c.openExperimentPicker(false);
- const type=value=>{search.oninput({target:{value}});return [entry.hidden,none.hidden];};
- assert.deepEqual(type('lions'),[true,false]);assert.deepEqual(type('ade'),[false,true]);
-});
-test('the experiment history also finds an experiment by the name it had before',()=>{
- const input={},button={set onclick(_){}};let entries=[];
- const dialog={set innerHTML(html){entries=[...html.matchAll(/data-experiment="(.)" data-old-name="([^"]*)">\s*<span[^>]*>([^<]*)/g)].map(([,id,oldName,textContent])=>({id,dataset:{experiment:id,oldName},textContent}));},
-  querySelectorAll:()=>entries,querySelector:selector=>selector==='[data-filter]'?input:button,append(){},showModal(){}};
- const c=context({selectedJob:{id:'b'},history:[{id:'a',name:'Optimizer-Press-01',old_name:'Find best tactic #03',created:1},{id:'b',name:'Cup final',created:1}],historyBaselines:new Map(),
-  esc:String,jobProgress:()=>'',runConditionsText:()=>[],resultFilterBind(){},resultExperimentShown:()=>true,
-  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
- vm.runInContext(fragment('experiment-results.js','function historyTime','const historyPickerBind'),c);
- c.openExperimentPicker(false);
- const found=text=>{input.oninput({target:{value:text}});return entries.filter(entry=>!entry.hidden).map(entry=>entry.id).join('');};
- assert.deepEqual(['best tactic #03','optimizer','cup','undefined',''].map(found),['a','a','b','','ab']);
 });
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});

@@ -136,7 +136,7 @@ async function readQueue(){
    if(job)for(const key of ['status','completed','total','open_total','projected','stage'])if(key in row)job[key]=row[key];
   }
   for(const row of next.ended||[])experimentUnkept(row);
-  labelStarts();drawQueue();
+  labelStarts();drawQueue();if(typeof historyRefresh==='function')historyRefresh();
   // An experiment that has just ended is read once more by poll, which then lets go of it.
   const active=next.experiments.find(row=>row.id===activeJob&&row.state!=='paused'),wanted=followedExperiment();
   if(wanted&&wanted!==activeJob&&(!activeJob||active)){activeJob=wanted;void poll();}
@@ -186,7 +186,7 @@ showRunbar=function(job){
 
 async function queueAct(id,act,button){
  const row=queueState.experiments.find(row=>row.id===id);if(!row)return;
- if(act==='open'){view='results';return openJob(id);}
+ if(act==='open'){showExperiment();return openJob(id);}
  if(act==='resume')return resumeExperiment(id,button);
  button.disabled=true;
  try{
