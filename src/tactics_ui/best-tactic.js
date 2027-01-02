@@ -108,7 +108,7 @@ function bestReport(job){
   :`${options} 项可搜索的改动 · 共 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(plan.proof)} 场`;
  // A search by points cannot learn from a match without goals or shots. It is part of the matches above, and named here.
  const left=table.unusable?`<p class="tiny muted">未计入搜索的比赛：${bestCount(table.unusable)} 场，没有进球、射门或射正数据。</p>`:'',
-  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据。</p>`:'';
+  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据，或双方种子不同。</p>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
  const start=job.started_from||job.series?.tactic||Object.values(job.variant_names||{})[0];

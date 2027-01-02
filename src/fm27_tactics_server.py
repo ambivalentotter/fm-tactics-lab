@@ -28,7 +28,7 @@ from fm27_simulator import inspect_log
 from fm27_batch import BatchRunner, automatic_workers, worker_limits, own_child_processes
 import desktop_experiment_context as experiment_context
 from desktop_warm_batch import DesktopWarmRunner
-from desktop_resume import check_finished_runs, restart_after_crash, BackgroundCheck
+from desktop_resume import check_finished_runs, BackgroundCheck
 from fm27_event_telemetry import SUPPORTED_DLLS as TELEMETRY_DLLS
 import fm27_setpieces as setpieces
 import fm27_phase_inputs as phase_inputs
@@ -1798,7 +1798,7 @@ def points_gaps(job,runs):
         side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
         if any(value is None for team in both for value in team):continue
-        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=measure.measures(
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],desktop_points.seed_played(run)),{})[spec['group']]=measure.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
     gaps={'':measure.of_pairs(pairs)}
@@ -1870,7 +1870,7 @@ def update_metrics(job,scenarios):
             paired_runs=[r for r in paired_runs if r['seed'] in active_seeds]
         for run in paired_runs:
             spec=job['schedule'][run['variant']]
-            pairs.setdefault((spec['opponent_key'],spec['venue'],run['seed'],quality(run)),{})[spec['group']]=oriented(run)
+            pairs.setdefault((spec['opponent_key'],spec['venue'],desktop_points.seed_played(run),quality(run)),{})[spec['group']]=oriented(run)
         deltas={}
         for key,v in pairs.items():
             if 'A'in v and 'B'in v:deltas.setdefault(key[3],[]).append((v['B']['result']['score'][0]-v['B']['result']['score'][1])-(v['A']['result']['score'][0]-v['A']['result']['score'][1]))
@@ -1886,7 +1886,7 @@ def update_metrics(job,scenarios):
     job['distributions']={v:fm27_match_events.distribution([r for r in job['runs']if r['variant']==v])for v,s in scenarios}
     if len(scenarios)==2:
         job['points_gaps']=points_gaps(job,job['runs']);job['points_gap']=job['points_gaps']['']
-        aa={r['seed']:r for r in job['runs']if r['variant']=='A'};bb={r['seed']:r for r in job['runs']if r['variant']=='B'}
+        aa,bb=({desktop_points.seed_played(r):r for r in job['runs']if r['variant']==group}for group in'AB')
         pairs=[(aa[k],bb[k])for k in aa.keys()&bb.keys()]
         job['paired']={'n':len(pairs),'goal_difference_delta':sum((b['result']['score'][0]-b['result']['score'][1])-(a['result']['score'][0]-a['result']['score'][1])for a,b in pairs)/len(pairs)if pairs else None}
 
@@ -1913,10 +1913,25 @@ def complete_table(job):
         if rows is not None:job['tactical_report']=rows
         job['_table_current']=True
 
+class Repairs:
+    """What a run repaired by itself, added to what the experiment counted before. Every failed try is kept."""
+    def __init__(self,job,runner):
+        self.job,self.runner,self.kept=job,runner,0
+        self.before={key:job.get(key,0)for key in('start_retries','engine_restarts','replayed_matches','set_aside_matches')}
+    def note(self):
+        """Needs LOCK."""
+        runner=self.runner
+        now={'start_retries':getattr(runner,'start_retries',0),'engine_restarts':getattr(runner,'engine_restarts',0),
+             'replayed_matches':len(getattr(runner,'replays',())),'set_aside_matches':getattr(runner,'set_aside',0)}
+        self.job.update({key:self.before[key]+count for key,count in now.items()if count})
+        troubles=getattr(runner,'troubles',())[self.kept:]
+        if troubles:self.job.setdefault('failure_history',[]).extend(troubles);self.kept+=len(troubles)
+
+
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
     job.pop('_table_current',None)
-    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
+    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
         # cost keeps bookkeeping under about 5% of the run at any size.
@@ -1966,7 +1981,7 @@ def execute(job,scenarios,seeds):
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
             released(job);PACKING.end(job);persist(job)
         return
-    recorder=None
+    recorder=None;repairs=Repairs(job,runner)
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
         pool_variants=job.get('_pool_variants')or{}
@@ -2023,7 +2038,7 @@ def execute(job,scenarios,seeds):
         def progress(active):
             with LOCK:
                 elapsed=time.perf_counter()-began;n=job['completed']-initial;seconds,part=pace(elapsed,n)
-                if getattr(runner,'start_retries',0):job['start_retries']=retried_before+runner.start_retries
+                repairs.note()
                 job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(part*60/seconds,2)if seconds else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*seconds/part)if part else None)
                 if time.perf_counter()>=next_save:checkpoint()
         if job.get('attribute_screen'):
@@ -2049,17 +2064,8 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 job['attribute_report']=attribute_analysis.research_report(job['runs'],details)
         elif job.get('season') or tactical_analysis.planned(job.get('tactical_screen', {})):
-            crashes={};play=season_suite.play if job.get('season') else run_automatic_plan
-            while True:
-                stopped=None
-                try:play(job, runner, job.get('tactical_screen'), result, progress)
-                except RuntimeError as error:stopped=error
-                with LOCK:
-                    if not restart_after_crash(job,crashes):
-                        if stopped:raise stopped
-                        break
-                    runner=POOL.attach(job,DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
-                    job['_runner']=runner;persist(job)
+            play=season_suite.play if job.get('season') else run_automatic_plan
+            play(job, runner, job.get('tactical_screen'), result, progress)
         elif job.get('tactical_screen'):
             settings = job['tactical_screen']
             discovery = set(settings['exploration_seeds'])
@@ -2109,6 +2115,7 @@ def execute(job,scenarios,seeds):
         check=job.pop('_background_check',None)
         if check:check.finish(cancelled=True)
         with LOCK:
+            repairs.note()
             if hasattr(runner,'session_diagnostics'):job['session_diagnostics']=runner.session_diagnostics
             if stale:
                 try:update_metrics(job,scenarios)

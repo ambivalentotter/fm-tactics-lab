@@ -466,6 +466,18 @@ class Experiment(HistoryCase):
         function, *args = self.submitted.pop(0)
         function(*args)
 
+    def test_a_comparison_with_the_teams_of_the_board_says_how_strong_they_are(self):
+        made, board = entries(5), request([], [])['scenario']
+        for side, level in enumerate((75, 54)):
+            for player in board['teams'][side]['players']:
+                player['attributes'] = [20] * 15 + [level] * 54
+        board['away_tactic_pool'] = {'profile': fm27_tactic_pool.PROFILE, 'enabled': True, 'entries': made[3:]}
+        for more, expected in (({'players': 'edited', 'matchups': []}, {'own': [75], 'other': 54, 'standard': False}), ({}, None)):
+            job = self.begin(tactics=made[:3], opponents=made[3:], scenario=board, **more)
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
+            self.work()
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
+
     def test_the_form_learns_the_size(self):
         made = entries(4)
         estimate = lambda **more: self.post('/api/tactical-screen/estimate', request(**more))

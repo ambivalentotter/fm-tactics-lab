@@ -74,7 +74,7 @@ function abMatches(job){
   const game=job.schedule?.[run.variant],group=game?.group??run.variant;
   if(group!=='A'&&group!=='B')continue;
   const side=game?.tested_side??0,entry=run.tactic_pool_entry,stats=run.statistics?.teams;
-  matches.push({run,group,seed:run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
+  matches.push({run,group,seed:run.played_seed??run.seed,venue:game?.venue??'H',quality:game?.matchup,qualities,
    key:String(entry?.index??game?.opponent_key??'current'),
    opponent:entry?.name??game?.opponent??job.tactic_snapshots?.[group]?.opponent?.name??'',share:entry?.probability,
    gf:run.result.score[side],ga:run.result.score[1-side],xg:stats?.[side]?.xg,xga:stats?.[1-side]?.xg,own:stats?.[side],other:stats?.[1-side]});

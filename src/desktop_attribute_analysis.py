@@ -230,6 +230,8 @@ def research_report(runs, details):
             tested = case.get('side', side)
             paired = {}
             for seed in base.keys() & changed.keys():
+                if points.seed_played(base[seed]) != points.seed_played(changed[seed]):
+                    continue
                 before, after = (values(runs[seed], tested, case.get('matchup')) for runs in (base, changed))
                 paired[seed] = {key: direction * (after[key] - before[key]) for key in keys if key != 'figures'}
                 if estimated:

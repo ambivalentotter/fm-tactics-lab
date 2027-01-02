@@ -119,8 +119,8 @@ class FedEngines(unittest.TestCase):
                         threading.Timer(1.2,runner.cancel).start();runner.run(self.tasks(range(10,60)),results.append);self.gone()
                 self.assertLess(len(results),50)
 
-    def test_an_engine_that_dies_fails_the_run_and_closes_the_others(self):
-        runner=self.runner(crash=['5']);results=[]
+    def test_a_match_that_ends_every_engine_fails_the_run_and_closes_the_others(self):
+        runner=self.runner(crash=['5',str(warm.replacement_seed(5))]);results=[]
         with self.assertRaises(RuntimeError),runner.hold_engines():runner.run(self.tasks(range(12)),results.append)
         self.assertEqual([r['seed']for r in results if r.get('failed')],[5]);self.gone()
 
@@ -194,7 +194,7 @@ class FedEngines(unittest.TestCase):
         self.assertTrue(results[0]['failed']);self.gone(40)
 
     def test_an_engine_without_progress_is_stopped(self):
-        runner=self.runner(hang=['1']);runner.timeout=2;runner.cleanup_timeout=1;results=[]
+        runner=self.runner(hang=['1',str(warm.replacement_seed(1))],hang_for=10);runner.timeout=2;runner.cleanup_timeout=1;results=[]
         with self.assertRaises(RuntimeError):runner.run(self.tasks(range(4)),results.append)
         self.gone()
 

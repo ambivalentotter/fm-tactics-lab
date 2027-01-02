@@ -1,4 +1,11 @@
-"""Bounded desktop native sessions with streamed, independently validated results."""
+"""Bounded desktop native sessions with streamed, independently validated results.
+
+An engine that crashes, stands still or ends by itself is replaced after a short wait, and its unfinished
+matches are played again with the same seeds. So is a match whose result cannot be read or verified. One
+that failed every try with its seed is set aside, and a match with another seed is played in its place:
+every tactic keeps its number of matches against each opponent. The run ends only when that fails as
+well, or when one worker's engines keep ending while no match of the run is finished.
+"""
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -20,8 +27,9 @@ from fm27_simulator import inspect_log
 import fm27_match_events
 import fm27_event_telemetry
 import fm27_player_state
-from desktop_engine import CHECK_LIMIT, activation_failure, readable_rows
+from desktop_engine import CHECK_LIMIT, activation_failure, crashed, readable_rows
 import desktop_match_files as match_files
+from desktop_engine_work import EngineWork
 from desktop_storage import require_space, write_json_atomic as save
 from desktop_execution import verify_execution_player, execution_receipts
 
@@ -80,6 +88,32 @@ def mended_rows(line,following,live=False):
         if used==len(following):return (exceptions,None,used)if live else None
         if live and used+1==len(following)and not following[used].endswith('\n'):return exceptions,None,used+1
         text+=following[used].rstrip('\r\n');used+=1
+
+
+class BrokenSession(Exception):
+    """What an engine wrote makes no sense; another one can play the same matches."""
+
+
+def session_rows(path,mended=None):
+    """The rows of a session's log. An engine that crashed can leave a broken line in it."""
+    try:return read_rows(path,live=True,mended=mended)
+    except ValueError:return readable_rows(path)
+
+
+def ended_because(returncode,rows,hung):
+    """Why an engine ended by itself, in a few words."""
+    if hung:return '引擎长时间没有进展'
+    module=next((row.get('module')for row in reversed(rows)if row.get('event')=='native_av_diagnostic'),None)
+    code=f'0x{returncode&0xffffffff:08X}'if returncode>255 or returncode<0 else str(returncode)
+    return f'引擎意外结束，代码 {code}'+(f' ({module})'if module else'')
+
+
+def original_name(path):
+    """The name of a match's file without the numbers of further tries."""
+    return re.sub(r'(\.resume\d+)+$','',path.stem)+path.suffix
+
+
+def replacement_seed(seed):return int(hashlib.sha256(f'replacement:{seed}'.encode()).hexdigest()[:8],16)
 
 
 def read_marker(path,timeout=5):
@@ -287,9 +321,30 @@ class EngineSessions:
     def next_match(self):
         with self.changed:return self.waiting[0]if self.waiting else None
 
-    def put_back(self,task):
-        # A replay gets a new file beside the damaged one, which stays as it is.
-        with self.changed:task['path']=self.paths[id(task)];self.waiting.appendleft(task);self.changed.notify_all()
+    def revive(self):
+        """Whether engines play, or were started again for matches put back after the last one had closed."""
+        if not self.busy()and self.waiting:self.staff()
+        return self.busy()
+
+    def put_back(self,*tasks):
+        # A replay gets a new file beside the first one, which stays as it is.
+        with self.changed:
+            for task in reversed(tasks):task['path']=self.paths[id(task)];self.waiting.appendleft(task)
+            self.changed.notify_all()
+
+    def fault(self,task,cause):
+        """An engine ended by itself. None if another one is to be started, else why the run ends.
+
+        ``task`` is the match it was playing, if any. Faults count as being in a row for one worker, and
+        only as long as no engine of the run finishes a match."""
+        runner=self.runner;lane=threading.get_ident()
+        stop=runner.failed_try(task,'native_session',cause)if task else None
+        with runner.lock:
+            row=runner.faults[lane]=runner.faults.get(lane,0)+1
+            if stop is None and row>=runner.fault_limit:
+                stop=f'比赛引擎连续 {row} 次意外结束，其间没有完成任何比赛。原因：{cause}。已完成的比赛已保留，可继续此实验'
+            if stop is None:runner.engine_restarts+=1
+        return stop
 
     def feed(self,pipe,process,manifest,chunk,done):
         """Give the engine its next match, and while many are waiting more ahead of it.
@@ -333,7 +388,7 @@ class EngineSessions:
             task['path']=other
         path=Path(task['path']);path.parent.mkdir(parents=True,exist_ok=True)
         values=[str(Path(task.get('fixture')or self.runner.root/'fm27_native/fixtures/match.pkm').resolve()),
-                str(Path(task['config']).resolve()),str(path.resolve()),str(task['seed']),str(Path(task['dump']).resolve())if task.get('dump')else'-']
+                str(Path(task['config']).resolve()),str(path.resolve()),str(task.get('played_seed',task['seed'])),str(Path(task['dump']).resolve())if task.get('dump')else'-']
         if any('\n'in x or '\r'in x for x in values):raise ValueError('任务路径包含换行符')
         return values
 
@@ -360,16 +415,21 @@ class EngineSessions:
     def launch(self,chunk,damaged):
         runner=self.runner;delay=runner.start_backoff
         for attempt in range(1,runner.start_attempts+1):
-            if not self.start(chunk,attempt<runner.start_attempts,damaged):return
+            again=self.start(chunk,attempt<runner.start_attempts,damaged)
+            if again=='fault':
+                with runner.lock:row=runner.faults.get(threading.get_ident(),1)
+                self.wait_to_retry(runner.start_backoff*2**(row-1));return
+            if not again:return
             with runner.lock:runner.start_retries+=1
             # Wait without holding a start-up slot; a cancelled run stops waiting at once.
             if self.wait_to_retry(delay):return
             delay*=2
 
     def start(self,chunk,may_retry,damaged):
-        """Run one session. True if its engine never started and it should be started again.
+        """Run one session. True if its engine never started and it should be started again;
+        'fault' if the engine ended by itself and another one is to play its unfinished matches.
 
-        Matches whose finished file cannot be read are added to ``damaged``.
+        Matches to be played again are added to ``damaged``, or put back for any engine of a fed runner.
         A fed session begins without matches: ``chunk`` grows as the engine takes them.
         """
         runner=self.runner
@@ -383,7 +443,7 @@ class EngineSessions:
         for task in chunk:fields.extend(self.manifest_fields(task))
         manifest.write_text('\n'.join(fields)+'\n',encoding='utf8',newline='\n')
         cancellation=MatchCancellation();process=pipe=None;key=folder.name;completed=0;receipt=None;failure=None
-        cancel_started=None;starting=False;slow_start=False;ended=False;mended=[];forced=False;checked_space=64
+        cancel_started=None;starting=False;slow_start=False;ended=closing=hung=False;mended=[];forced=False;checked_space=64
         try:
             if self.fed:pipe=ManifestPipe('\n'.join(fields)+'\n')
             env=os.environ.copy()
@@ -408,12 +468,12 @@ class EngineSessions:
                 if runner.stop.is_set():return
                 process=subprocess.Popen(command,cwd=runner.root,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
                 runner.processes[key]=process;runner.cancellations[key]=cancellation
-            began=last_progress=time.perf_counter()
+            began=last_progress=time.perf_counter();work=EngineWork(process.pid)
             while True:
                 if starting and startup.is_file() and any(
-                    row.get('event')=='native_interface_created' for row in read_rows(startup,live=True)
+                    row.get('event')=='native_interface_created' for row in session_rows(startup)
                 ):
-                    self.startup_slot.release()
+                    self.startup_slot.release();runner.begun=True
                     starting=False;last_progress=time.perf_counter()
                 if pipe and not ended:
                     if self.feed(pipe,process,manifest,chunk,completed):last_progress=time.perf_counter()
@@ -425,25 +485,20 @@ class EngineSessions:
                     task=chunk[completed];path=Path(task['path']);unreadable=None
                     try:rows=read_rows(path,mended=mended)
                     except ValueError as error:unreadable=error;rows=readable_rows(path)
-                    ack=read_marker(Path(str(path)+'.worker_done'))
-                    if not(ack['released']and ack['exit_code']==0 and ack['index']==completed+1):raise ValueError('原生逐场释放标记无效')
+                    try:
+                        ack=read_marker(Path(str(path)+'.worker_done'))
+                        if not(ack['released']and ack['exit_code']==0 and ack['index']==completed+1):raise ValueError('原生逐场释放标记无效')
+                        found=receipt or self.start_receipt(startup,rows,ack)
+                    except (ValueError,KeyError,TypeError,StopIteration)as error:raise BrokenSession(str(error)or repr(error))from error
                     if receipt is None:
-                        header=read_rows(startup,live=True)
-                        compatibility=next(r for r in header if r['event']=='native_engine_compatibility')
-                        if not (compatibility.get('compatible')or compatibility.get('trial_allowed')):raise ValueError('原生关键接口检查失败')
-                        bootstrap=[r for r in rows if r['event']in['host_icu_data_initialized','native_engine_bootstrap_returned']]
-                        if len(bootstrap)!=2:raise ValueError('首场缺少真实初始化回执')
-                        receipt={'session_rows':header,'original_bootstrap_rows':bootstrap,'host_sha256':runner.host_sha256,
-                                 'dll_sha256':next(r['sha256']for r in header if r['event']=='native_image_fingerprint'),
-                                 'compatibility':compatibility,'worker_pid':ack['pid']}
+                        receipt=found
                         save(folder/'startup_receipt.json',receipt)
                         receipt['_path']=folder/'startup_receipt.json';receipt['_sha256']=sha(receipt['_path'])
-                    if unreadable is None:self.publish(('match',(task,rows,receipt,path,ack,self.submitted if pipe else began,time.perf_counter())))
+                    if unreadable is None:
+                        with runner.lock:runner.faults.clear()
+                        self.publish(('match',(task,rows,receipt,path,ack,self.submitted if pipe else began,time.perf_counter())))
                     else:
-                        with runner.lock:
-                            name=re.sub(r'(\.resume\d+)+$','',path.stem)+path.suffix
-                            runner.replays[name]=runner.replays.get(name,0)+1
-                            if runner.replays[name]>runner.match_replays:raise unreadable
+                        if stop:=runner.failed_try(task,'damaged_file',f'比赛记录无法读取：{unreadable}'):raise RuntimeError(stop)
                         if pipe:self.put_back(task)
                         else:damaged.append(task)
                     completed+=1;last_progress=time.perf_counter()
@@ -465,13 +520,14 @@ class EngineSessions:
                     with runner.lock:runner.active[key]={'variant':current['variant'],'seed':current['seed'],
                         'worker_completed':completed,'worker_total':len(chunk)}
                 waiting=idle and not ended and pipe.connected
-                timed_out=not waiting and now-last_progress>(runner.cleanup_timeout if ended or not pipe and completed==len(chunk)
-                                                            else runner.start_timeout if starting else runner.timeout)
+                if waiting:timed_out=False
+                elif ended or not pipe and completed==len(chunk):timed_out=now-last_progress>runner.cleanup_timeout
+                else:timed_out=work.stuck(runner.start_timeout if starting else runner.timeout,last_progress,now)
                 if runner.stop.is_set()or timed_out:
                     if cancel_started is None:
-                        cancellation.signal();cancel_started=now
+                        cancellation.signal();cancel_started=now;closing=ended
                         if pipe:ended=True;pipe.close()
-                        if timed_out and not runner.stop.is_set():failure='原生宿主无进展，已请求取消并保留现场'
+                        if timed_out and not runner.stop.is_set():hung=True;failure='原生宿主无进展，已请求取消并保留现场'
                     elif now-cancel_started>runner.cleanup_timeout:
                         process.kill();process.wait();forced=True
                         # A run that was stopped has not failed because an engine was slow to close.
@@ -479,7 +535,7 @@ class EngineSessions:
                 if waiting:self.rest()
                 else:time.sleep(.02)
             output=process.communicate()[0].decode(errors='replace')
-            final=read_rows(startup,live=True,mended=mended)if startup.exists()else[]
+            final=session_rows(startup,mended)if startup.exists()else[]
             cleanup=next((r for r in final if r['event']=='steam_session_cleanup'),None)
             blocked=None if failure else activation_failure(process.returncode,final)
             if blocked:
@@ -493,29 +549,36 @@ class EngineSessions:
             if mended:record['repaired_lines']=len(mended)
             again=slow_start and may_retry and not runner.stop.is_set()
             if again:record['start_retried']=True
+            # A fed engine that found its manifest at an end before the count in its first lines reports 184.
+            finished=completed==len(chunk)and(not pipe or completed>0 or closing or ended and not failure)
+            closed=finished and(process.returncode in[0,180]or ended or not pipe)
+            stop=unfinished=None
+            if not again and not closed and not runner.stop.is_set():
+                unfinished=chunk[completed:]
+                # Matches handed over ahead have no file yet; only the one it was playing can be at fault.
+                playing=unfinished[0]if unfinished and Path(unfinished[0]['path']).exists()else None
+                cause=blocked[1].rstrip('。')if blocked else ended_because(
+                    process.returncode,final+(readable_rows(playing['path'])if playing else[]),hung)
+                # Without a platform there is no use in another start, unless one of this run has worked.
+                stop=failure if blocked and not runner.begun else self.fault(playing,cause)
+                record['fault']={'cause':cause,'playing':playing and Path(playing['path']).name,'restarted':stop is None}
             save(folder/'lifetime.json',record)
             with runner.lock:runner.session_diagnostics.append(record)
             if again:return True
-            # A fed engine that found its manifest at an end before the count in its first lines reports 184.
-            finished=completed==len(chunk)and(not pipe or completed>0 or ended and not failure)
+            if unfinished is not None and stop is None:
+                if pipe:self.put_back(*unfinished)
+                else:damaged.extend(unfinished)
+                return'fault'
             if finished and(process.returncode in[0,180]or pipe and ended and process.returncode==184):
                 if process.returncode==180 or not cleanup or not cleanup.get('ok'):
                     record['warning']='比赛已逐场完整释放；会话的 Steam 清理未确认，原始诊断已保留'
                     save(folder/'lifetime.json',record)
-            elif(forced or process.returncode in([86,184]if pipe else[86]))and runner.stop.is_set()and not failure:
-                pass  # explicit cancellation; partial log remains unaccepted
-            elif finished:
+            elif closed:
                 # Every match was finished and released; only the engine's own shutdown was slow.
                 record['warning']='比赛已逐场完整释放；宿主关闭超时，原始诊断已保留'
                 save(folder/'lifetime.json',record)
-            else:
-                current=chunk[min(completed,len(chunk)-1)]if chunk else self.next_match()
-                # An engine that never took a match is not missed when the others have them all.
-                if current is None:return
-                self.publish(('failure',{'variant':current['variant'],'seed':current['seed'],'failed':True,
-                    'failure_phase':'native_session','errors':[failure or f'原生会话退出 {process.returncode}，已完成 {completed}/{len(chunk)}'],
-                    'attempts':1,'log':Path(current['path']).name,'session_receipt':str((folder/'lifetime.json').relative_to(root))}))
-                self.publish(('error',RuntimeError(failure or '原生会话异常；已完成场次和失败现场均保留')))
+            elif stop:self.give_up(chunk,completed,stop,folder/'lifetime.json',root)
+            # Otherwise the run was stopped; the unfinished log is not taken for a match.
         except BaseException as error:
             if pipe:pipe.close()
             if process is not None and process.poll()is None:
@@ -523,7 +586,12 @@ class EngineSessions:
                 try:process.wait(timeout=runner.cleanup_timeout)
                 except subprocess.TimeoutExpired:process.kill();process.wait()
             save(folder/'failure.json',{'error':repr(error),'completed':completed,'expected':len(chunk),'entered_logs_and_seeds_retained':True})
-            self.publish(('error',error))
+            if not isinstance(error,BrokenSession):self.publish(('error',error));return
+            if runner.stop.is_set():return
+            if stop:=self.fault(chunk[completed],str(error)):self.give_up(chunk,completed,stop,folder/'failure.json',root);return
+            if pipe:self.put_back(*chunk[completed:])
+            else:damaged.extend(chunk[completed:])
+            return'fault'
         finally:
             if starting:self.startup_slot.release()
             if pipe:pipe.close()
@@ -534,6 +602,26 @@ class EngineSessions:
                 if process.stdout:process.stdout.close()
                 handle=getattr(process,'_handle',None)
                 if handle is not None and hasattr(handle,'Close'):handle.Close()
+
+
+    def start_receipt(self,startup,rows,ack):
+        """What an engine said at its start, and with its first match."""
+        header=read_rows(startup,live=True)
+        compatibility=next(r for r in header if r['event']=='native_engine_compatibility')
+        if not (compatibility.get('compatible')or compatibility.get('trial_allowed')):raise ValueError('原生关键接口检查失败')
+        bootstrap=[r for r in rows if r['event']in['host_icu_data_initialized','native_engine_bootstrap_returned']]
+        if len(bootstrap)!=2:raise ValueError('首场缺少真实初始化回执')
+        return {'session_rows':header,'original_bootstrap_rows':bootstrap,'host_sha256':self.runner.host_sha256,
+                'dll_sha256':next(r['sha256']for r in header if r['event']=='native_image_fingerprint'),
+                'compatibility':compatibility,'worker_pid':ack['pid']}
+
+    def give_up(self,chunk,completed,reason,receipt,root):
+        """End the run, naming the match that could not be played."""
+        current=chunk[min(completed,len(chunk)-1)]if chunk else self.next_match()
+        if current:self.publish(('failure',{'variant':current['variant'],'seed':current['seed'],'failed':True,
+            'failure_phase':'native_session','errors':[reason],'attempts':1,'log':Path(current['path']).name,
+            'session_receipt':str(receipt.relative_to(root))}))
+        self.publish(('error',RuntimeError(reason)))
 
 
 class DesktopWarmRunner(BatchRunner):
@@ -552,15 +640,19 @@ class DesktopWarmRunner(BatchRunner):
     # game library and activating, which takes longer than any match may while others read it too.
     answer_timeout=CHECK_LIMIT//2
     start_timeout=CHECK_LIMIT
-    # The engine can write an error line into the middle of another line of a finished match's
-    # file. Only that match is played again, with the same seed, up to this many times.
-    match_replays=2
+    # A match that an engine broke off, or whose file cannot be read or verified, is played again: this
+    # many tries with its seed, then as many with another one, which is the same for every run.
+    match_tries=3
+    # The run ends when one worker's engines ended by themselves this many times in a row, waiting
+    # 2, 4, 8... seconds in between, and no match of the run was finished meanwhile.
+    fault_limit=5
 
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.session_diagnostics=[]
         self.start_retries=0
-        self.replays={}
+        self.replays={};self.troubles=[];self.set_aside=0
+        self.engine_restarts=0;self.faults={};self.begun=False
         self._abort=False
         self.holding=False;self._engines=self._lists=None
         self.host_sha256=sha(self.host)
@@ -581,11 +673,25 @@ class DesktopWarmRunner(BatchRunner):
 
     def ask_host(self):
         """What the host can do. On a busy computer even this answer can take long: it is asked for twice."""
+        answer=None
         for _ in range(2):
-            try:return subprocess.run([str(self.host),'--worker-capabilities'],
+            try:answer=subprocess.run([str(self.host),'--worker-capabilities'],
                 capture_output=True,timeout=self.answer_timeout,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            except subprocess.TimeoutExpired:pass
+            except subprocess.TimeoutExpired:continue
+            if not crashed(answer.returncode):return answer
+        if answer:raise RuntimeError(f'{ended_because(answer.returncode,[],False)}。已完成的比赛已保留，可继续此实验')
         raise RuntimeError(f'引擎两次都没有在 {self.answer_timeout//60} 分钟内回应。已完成的比赛已保留，可继续此实验')
+
+    def failed_try(self,task,phase,cause):
+        """Note that a match failed. None if it is to be played again, else why the run ends."""
+        name=original_name(Path(task['path']))
+        with self.lock:
+            tries=self.replays[name]=self.replays.get(name,0)+1
+            self.troubles.append({'variant':task['variant'],'seed':task['seed'],'failed':True,'failure_phase':phase,
+                                  'errors':[cause],'attempts':tries,'log':Path(task['path']).name})
+            if tries>=2*self.match_tries:
+                return f"种子 {task['seed']} 的比赛试了 {tries} 次都未能完成，换用其他种子也是如此。原因：{cause}。已完成的比赛已保留，可继续此实验"
+            if tries==self.match_tries:task['played_seed']=replacement_seed(task['seed']);self.set_aside+=1
 
     def resize(self,workers):
         """Another number of workers. Engines too many finish the matches they hold and close; missing ones start."""
@@ -645,7 +751,8 @@ class DesktopWarmRunner(BatchRunner):
             match_id=f"{path.parent.name}/{task['key']}"
             telemetry['event_telemetry']=fm27_event_telemetry.write_match(rows,path,match_id,task['position_names'])
         timings=next(r for r in rows if r['event']=='native_timings')
-        return {'variant':task['variant'],'seed':task['seed'],'result':checked['result'],'episode':None,
+        # Its place in the plan keeps its seed, also when a match with another one had to take it.
+        return {'variant':task['variant'],'seed':task['seed'],**({'played_seed':task['played_seed']}if'played_seed'in task else{}),'result':checked['result'],'episode':None,
                 **({'experimental_execution':execution} if execution is not None else {}),
                 **({'match_importance':importance} if importance is not None else {}),
                 **({'player_states':states} if states is not None else {}),
@@ -735,7 +842,8 @@ class DesktopWarmRunner(BatchRunner):
             def delivered(run):left[0]-=1;on_result(run)
             try:
                 engines.add(tasks)
-                error=self._collect(engines,lambda:engines.busy()and(left[0]>0 or self.stop.is_set()),delivered,on_progress)
+                error=self._collect(engines,lambda:engines.busy()if self.stop.is_set()else left[0]>0 and engines.revive(),
+                                    delivered,on_progress,engines.put_back)
             except BaseException:
                 self._abort=True;self.cancel();self.close_engines()
                 raise
@@ -743,6 +851,14 @@ class DesktopWarmRunner(BatchRunner):
             if error is not None:raise error
             if left[0]>0 and not self.stop.is_set():raise RuntimeError('原生会话异常；已完成场次和失败现场均保留')
             return
+        again=[];names={id(task):task['path']for task in tasks}
+        def later(task):task['path']=names[id(task)];again.append(task)
+        while tasks:
+            self._run_lists(tasks,details,has_telemetry,single,on_result,on_progress,later)
+            tasks=[]if self.stop.is_set()else again[:];again.clear()
+
+    def _run_lists(self,tasks,details,has_telemetry,single,on_result,on_progress,again):
+        """Hosts that get fixed lists of matches."""
         lanes=[tasks[i::self.workers]for i in range(min(self.workers,len(tasks)))]
         # New hosts reset per-match execution state; old hosts retain isolation.
         session_size=(1 if single else
@@ -753,7 +869,7 @@ class DesktopWarmRunner(BatchRunner):
         with ThreadPoolExecutor(max_workers=self.workers,thread_name_prefix='fm27-desktop-session')as native:
             sessions=[native.submit(engines.session,chunk)for chunk in chunks]
             try:
-                error=self._collect(engines,lambda:any(not future.done()for future in sessions),on_result,on_progress)
+                error=self._collect(engines,lambda:any(not future.done()for future in sessions),on_result,on_progress,again)
                 for future in sessions:
                     try:future.result()
                     except BaseException as caught:
@@ -764,8 +880,10 @@ class DesktopWarmRunner(BatchRunner):
                 raise
         if error is not None:raise error
 
-    def _collect(self,engines,busy,on_result,on_progress):
-        """Check finished matches and hand them on until none is left. Returns the first error."""
+    def _collect(self,engines,busy,on_result,on_progress,again):
+        """Check finished matches and hand them on until none is left. Returns the first error.
+
+        ``again`` takes a match that failed its checks and is to be played once more."""
         error=None;messages=engines.messages;pending={}
         with ThreadPoolExecutor(max_workers=self.postprocess_workers,thread_name_prefix='fm27-desktop-post')as post:
             while busy()or pending or not messages.empty():
@@ -780,13 +898,20 @@ class DesktopWarmRunner(BatchRunner):
                 except queue.Empty:pass
                 for future in list(pending):
                     if not future.done():continue
-                    task=pending.pop(future)
-                    try:on_result(future.result())
-                    except BaseException as caught:
-                        if error is None:error=caught
-                        self.cancel()
-                        on_result({'variant':task['variant'],'seed':task['seed'],'failed':True,'failure_phase':'postprocessing',
-                                   'errors':[repr(caught)],'attempts':1,'log':Path(task['path']).name})
+                    task=pending.pop(future);log=Path(task['path']).name;caught=future.exception()
+                    if caught:
+                        cause=str(caught)if isinstance(caught,ValueError)else repr(caught)
+                        if self.stop.is_set():continue  # a resumed run plays it again
+                        stop=self.failed_try(task,'postprocessing',f'比赛记录未通过核对：{cause}')
+                        if stop is None:again(task);continue
+                        caught=RuntimeError(stop)
+                    else:
+                        try:on_result(future.result());continue
+                        except BaseException as refused:caught=refused
+                    if error is None:error=caught
+                    self.cancel()
+                    on_result({'variant':task['variant'],'seed':task['seed'],'failed':True,'failure_phase':'postprocessing',
+                               'errors':[str(caught)if isinstance(caught,RuntimeError)else repr(caught)],'attempts':1,'log':log})
                 with self.lock:active=list(self.active.values())
                 on_progress(active)
         return error
