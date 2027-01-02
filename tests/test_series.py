@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from server_inputs import app
 import desktop_best_tactic as best
+import desktop_lab_conditions as lab
 import desktop_compare as compare
 import desktop_queue
 import desktop_resume
@@ -20,7 +21,7 @@ class SearchCase(HistoryCase):
     """Plays searches with made-up matches; ``stops`` posts a request after that many of them."""
     def setUp(self):
         super().setUp()
-        self.stops, self.played, self.gain = {}, [], 1.5
+        self.stops, self.played, self.gain, self.familiarity = {}, [], 1.5, {}
         app.POOL.reset()
         app.POOL.playing.clear()
         self.addCleanup(app.POOL.reset)
@@ -44,6 +45,7 @@ class SearchCase(HistoryCase):
                     job = next(job for job in app.JOBS.values() if job['status'] == 'running')
                     made, label, seed = job['tactical_screen'], task['variant'], task['seed']
                     test.played.append((job['id'], label, seed))
+                    test.familiarity.setdefault(job['id'], set()).add(json.dumps(task['scenario'].get('experimental_execution')))
                     if 'compare' in made:
                         tactic, context = compare.parse_label(made, label)
                         value = 1.5 * made['tactics'][tactic]['name'].startswith('Optimizer-')
@@ -170,6 +172,33 @@ class Chain(SearchCase):
         self.resume()
         self.work()
         self.check_final()
+
+    def test_familiarity_and_venue_stay_as_they_were_at_the_start(self):
+        """Interrupted and resumed after a restart, in every search and the final round. The second one is of an earlier
+        version: its request names no familiarity, and it goes on with 70."""
+        chosen = {'understanding': 40, 'buy_in': 60, 'opposition': 50}
+        for value, home_away in ((chosen, False), (lab.EXECUTION, True)):
+            self.played.clear()
+            self.familiarity.clear()
+            asked = self.request(home_away=home_away)
+            if value is chosen:
+                asked['scenario']['experimental_execution'] = [value] * 2
+            with patch.object(self, 'request', lambda **more: asked):
+                self.begin()
+            self.stops = {7: [('/api/pause', None)]}
+            self.work()
+            self.assertEqual(self.jobs()[0]['completed'], 7)
+            self.start()
+            self.resume()
+            self.work()
+            self.check_final()
+            self.assertEqual([self.familiarity[job['id']] for job in self.jobs()], [{json.dumps([value] * 2)}] * 3)
+            for job in self.jobs():
+                self.assertEqual(self.get('/api/jobs/' + job['id'])['familiarity'], [value['understanding']] * 2)
+                made = job['tactical_screen']
+                self.assertEqual((made['home_away'], {row['reverse'] for row in made['contexts']}), (home_away, {0, 1} if home_away else {0}))
+            # Four tactics, 40 matches each: as many in all at home as over both venues.
+            self.assertEqual(self.jobs()[2]['completed'], 4 * 40)
 
     def test_a_pause_keeps_the_matches_added_to_another_search(self):
         self.begin(final=False)

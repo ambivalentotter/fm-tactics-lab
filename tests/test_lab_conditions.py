@@ -123,11 +123,17 @@ class TeamTests(unittest.TestCase):
     def test_match_settings_are_equal_and_importance_is_left_to_the_engine(self):
         scenario = copy.deepcopy(app.DEFAULT)
         scenario['match_importance'] = 19
-        scenario['experimental_execution'] = [90, 10]
+        # 70 for both teams, unless other values are sent.
+        self.assertEqual(set(lab.EXECUTION.values()), {70})
+        for sent, expected in ((None, [lab.EXECUTION, lab.EXECUTION]), ([90, 10], [90, 10])):
+            if sent:
+                scenario['experimental_execution'] = sent
+            for _, item in prepare(scenario)[0]:
+                # They stay with their team at the other venue.
+                self.assertIn(item['experimental_execution'], (expected, expected[::-1]))
         variants, _ = prepare(scenario)
         for _, item in variants:
             self.assertNotIn('match_importance', item)
-            self.assertEqual(item['experimental_execution'], [lab.EXECUTION, lab.EXECUTION])
             self.assertEqual({t['roster_size'] for t in item['teams']}, {23})
             self.assertEqual({p['native_profile']['team_cohesion'] for t in item['teams'] for p in t['players'][:23]}, {80})
 

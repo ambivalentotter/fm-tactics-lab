@@ -185,8 +185,19 @@ test('free and save matches share the preset, and only custom requires a valid n
  c.saveRoster={tacticChoice:'1'};
  c.saveLoaded.tactic_index=1;
  vm.runInContext(fragment('save-mode.js','function unappliedTactic','function drawSaveMode'),c);
- vm.runInContext(fragment('save-mode.js','api=async function(url,data){','const saveResultsPrevious'),c);
+ c.executionComponents=[['understanding','战术理解',1]];
+ vm.runInContext(fragment('save-mode.js','function chosenExecution','function familiarityText')+fragment('save-mode.js','const sentWithExecution','function showFamiliarity')
+  +fragment('save-mode.js','api=async function(url,data){','const saveResultsPrevious'),c);
  const input={scenario:{},reference:{}};
+ // The labs and searches get the bar's familiarity, the tested team's with that team. Leaving it to the engine is said.
+ for(const url of ['/api/run-tactical-screen','/api/tactical-screen/estimate','/api/run-best-series','/api/run-attribute-screen']){
+  controls['#execution-enabled'].checked=true;
+  [90,80].forEach((value,side)=>{controls[`#execution-${side}-understanding`]={value:String(value),checkValidity:()=>true};});
+  const sent=async side=>(await c.api(url,{scenario:{experimental_execution:'old'},side})).data.scenario.experimental_execution?.map(row=>row.understanding);
+  assert.deepEqual([...await sent(0)],[90,80]);assert.deepEqual([...await sent(1)],[80,90]);
+  controls['#execution-enabled'].checked=false;assert.equal(await sent(0),undefined);
+  assert.equal((await c.api(url,{scenario:{}})).data.engine_execution,true);
+ }
  const free=await c.api('/api/run',input);
  assert.equal(free.data.scenario.match_importance,13);
  assert.equal(free.data.reference.match_importance,13);

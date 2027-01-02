@@ -55,7 +55,7 @@ function markLabTab(pane,kind){
 }
 
 // Choices made in the labs, kept until the app is closed: each lab's own under its name,
-// and under "shared" the team, venues, opponents and team quality that every lab asks for.
+// and under "shared" the team, opponents and team quality that every lab asks for.
 const labChoices={};
 const labBoard=()=>JSON.stringify(state.teams.map(team=>[team.name,team.lineup,team.phases.map(cells=>cells.map(cell=>cell.position))]));
 // prefix names the lab's fields (data-<prefix>-...). extra saves and loads what is not a field; its load gets
@@ -72,11 +72,14 @@ function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()
   else if(element.tagName!=='SELECT'||[...element.options].some(option=>option.value===value&&!option.disabled))element.value=value;
  };
  let keep=true;
+ // The venue is remembered with that of Find best tactic.
+ get('both').addEventListener('change',()=>keepSearchAway(get('both').checked));
  const memory={
   restore(){
+   get('both').checked=seriesShared.away;
    const own=labChoices[key],shared=labChoices.shared;
    if(shared){
-    write(get('side'),shared.side);get('both').checked=shared.both;conditions.restore(shared.conditions);
+    write(get('side'),shared.side);conditions.restore(shared.conditions);
     if(career&&shared.opponents?.id===career)opponents.set(shared.opponents.rows);
    }
    if(!own)return;
@@ -89,10 +92,10 @@ function labMemory(key,dialog,prefix,{conditions,career,opponents,extra={save:()
    keep=false;
    labChoices[key]={board:labBoard(),side:get('side').value,fields:Object.fromEntries(fields().map(([name,element])=>[name,read(element)])),extra:extra.save()};
    const kept=career?{id:career,rows:opponents.get()}:labChoices.shared?.opponents;
-   labChoices.shared={side:get('side').value,both:get('both').checked,conditions:conditions.choices(),...(kept?{opponents:kept}:{})};
+   labChoices.shared={side:get('side').value,conditions:conditions.choices(),...(kept?{opponents:kept}:{})};
   },
   // Back to the defaults: forgets this lab's choices and the shared ones, then opens it again.
-  reset(open){keep=false;delete labChoices[key];delete labChoices.shared;dialog.close();open();}
+  reset(open){keep=false;delete labChoices[key];delete labChoices.shared;keepSearchAway(false);dialog.close();open();}
  };
  // Saved before it closes, so that the lab opened next already finds the choices.
  const close=dialog.close;
@@ -158,7 +161,7 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  </div>
  <label class="tactical-lab-toggles"><input type="checkbox" data-lab-all>复测全部候选</label>
  <p class="tiny muted">默认每组最多复测两个候选。原战术和候选使用同一组对手、主客场及种子。</p></div></details>
- <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both checked>主客场各测</label>
+ <div class="tactical-lab-toggles"><label><input type="checkbox" data-lab-both>主客场各测</label>
  <label><input type="checkbox" data-lab-events>记录红黄牌（红黄牌上限需要）</label></div>
  <p data-lab-estimate role="status"></p>
  <p data-lab-by-hand><button type="button" class="button small">手动设定场数</button></p>

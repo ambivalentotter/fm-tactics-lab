@@ -1049,6 +1049,11 @@ def export_setpiece(data):
     name=''.join(c for c in routine['name']if c not in '\\/:*?"<>|'and ord(c)>=32).strip(' .')or'定位球'
     return {'filename':name+'.fmf','file_base64':base64.b64encode(payload).decode(),'report':{'native_roundtrip_verified':True,'notice':'定位球 FMF 已通过原版回读核验。'}}
 
+def gives_execution(data):
+    """Whether standard teams get the usual execution: not where the user leaves it to the engine."""
+    return execution_available() and data.get('engine_execution') is not True
+
+
 def experiment_matchups(data):
     """The chosen matchups, or [None] when the teams are used as edited."""
     players=data.get('players','automatic' if data.get('save_id') is None else 'edited')
@@ -1111,7 +1116,7 @@ def experiment_opponents(data,scenario,side,home_away):
     else:
         opponents=chosen_tactics(data,scenario,side)
     data['_rule_notes']=legality.game_notes(sys.modules[__name__],[(name,fixed['teams'][1-side])for name,fixed in opponents])
-    return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,execution_available(),
+    return [(name,matchup,validate_scenario(lab_conditions.apply(copy.deepcopy(fixed),side,DEFAULT['teams'],matchup,gives_execution(data),
                                                                VENUE_SQUAD if home_away else None)))
             for name,fixed in opponents for matchup in experiment_matchups(data)]
 
@@ -1133,7 +1138,8 @@ def run_conditions(data):
     if not chosen and not home_away:return None
     details=lab_conditions.matchup_details([name for name in lab_conditions.MATCHUPS if name in chosen])
     # One quality is saved as it always was; several add their list.
-    return {'matchup':details[0] if len(details)==1 else None,**({'matchups':details}if len(details)>1 else {}),'home_away':home_away}
+    return {'matchup':details[0] if len(details)==1 else None,**({'matchups':details}if len(details)>1 else {}),'home_away':home_away,
+            **({'engine_execution':True}if details and data.get('engine_execution')is True else {})}
 
 
 def require_fixed_tactics(*scenarios):
@@ -1142,7 +1148,7 @@ def require_fixed_tactics(*scenarios):
 
 
 def condition_variants(group,scenario,conditions):
-    """(label, scenario) for each team quality and venue. Unlike the labs, importance and execution stay as set."""
+    """(label, scenario) for each team quality and venue. Unlike the labs, importance stays as set."""
     if not conditions:return [(group,scenario)]
     if conditions.get('matchups'):
         rows=[]
@@ -1152,8 +1158,8 @@ def condition_variants(group,scenario,conditions):
         return rows
     require_fixed_tactics(scenario)
     home=copy.deepcopy(scenario);matchup=conditions['matchup']
-    kept={key:home[key] for key in ('match_importance','experimental_execution') if key in home}
-    lab_conditions.apply(home,0,DEFAULT['teams'],matchup and matchup['id'],
+    kept={key:home[key] for key in ('match_importance',) if key in home}
+    lab_conditions.apply(home,0,DEFAULT['teams'],matchup and matchup['id'],gives_execution(conditions),
                          limit=VENUE_SQUAD if conditions['home_away'] else None,familiarity=False)
     if conditions.get('opponent_ca'):lab_conditions.automatic_opponent(home,DEFAULT['teams'])
     home=validate_scenario({**home,**kept})
@@ -2488,7 +2494,8 @@ class TacticsApi:
                     if len(parts)==3 and parse_qs(urlparse(self.path).query).get('packed')==['1']:packed=packed_runs(job)
                     if packed is None:load_page_runs(job)
                     complete_table(job)
-                    if len(parts)==3 and '_board_teams' not in job and not job.get('preparing'):job['_board_teams']=experiment_context.board_teams(job,CATALOG['strength'])
+                    if len(parts)==3 and '_board_teams' not in job and not job.get('preparing'):
+                        job.update(_board_teams=experiment_context.board_teams(job,CATALOG['strength']),_familiarity=experiment_context.played_familiarity(job))
                     if parts[3:]==['export']:exported=saved_runs(job)
                 except (OSError,ValueError) as error:return self.send({'error':f'无法读取实验记录。{error}'},500)
             with LOCK:
@@ -2503,6 +2510,7 @@ class TacticsApi:
                     elif not(unchanged or delta):response['runs']=[page_run(r) for r in job['runs']] if 'runs' in job else job['_page_runs']
                     if job.get('tactical_screen') and not tactical_analysis.supported(job['tactical_screen']):response['earlier_version']=True
                     if job.get('_board_teams'):response['board_teams']=job['_board_teams']
+                    if job.get('_familiarity'):response['familiarity']=job['_familiarity']
                     if job.get('tactical_screen') and role_duty.missing(job['tactical_screen']):response['duty_missing']=True
                     if job['status'] in ('cancelled','error','interrupted') and (refusal:=resume_refusal(job)):response['resume_refusal']=refusal
                     if delta and not unchanged:response['runs_delta']=[page_run(r) for r in held_runs(job)if r['sequence']>int(progress[0])]

@@ -57,7 +57,7 @@ function labConditions(root,{career,side:testedSide,onChange,onEdit=()=>{}}){
   root.querySelectorAll('[data-cond-matchup]').forEach(input=>input.disabled=!automatic);
   drawNote();
  }
- function drawNote(){get('note').innerHTML=get('teams').checked?'被测球队在前。':editedPlayersNote(testedSide(),career);}
+ function drawNote(){get('note').innerHTML=`${get('teams').checked?'被测球队在前。':editedPlayersNote(testedSide(),career)} <span>${familiarityText()}</span>`;}
  get('teams').onchange=()=>{drawTeams();onChange();};
  root.querySelectorAll('[data-cond-matchup]').forEach(input=>input.onchange=()=>onChange());
  drawOpponents();drawTeams();

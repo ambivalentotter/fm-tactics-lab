@@ -32,7 +32,7 @@ async function openAttributeScreen() {
    </div>
    ${career?`<div class="save-team-controls"><button class="button small" type="button" data-screen-pick>选择存档对手</button><span class="tiny" data-screen-opponent-count aria-live="polite"></span></div><details data-screen-opponent-list hidden><summary>已选球队</summary><p class="tiny muted" data-screen-opponent-names translate="no"></p></details>`:''}
    <div data-screen-conditions></div>
-   <div class="tactical-lab-toggles"><label><input type="checkbox" data-screen-both checked>主客场各测</label></div>
+   <div class="tactical-lab-toggles"><label><input type="checkbox" data-screen-both>主客场各测</label></div>
    <details class="attribute-advanced" data-sampling><summary>高级设置 <span class="muted" data-sampling-line></span></summary>
    <div class="attribute-options">
    <label data-summary>探索配对场数 <input data-screen-discovery type="number" min="4" max="100" step="1" value="4" required></label>

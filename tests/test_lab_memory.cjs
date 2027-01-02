@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const source=read('tactical-analysis.js');
-const field=(name,value,more={})=>({tagName:'INPUT',type:'number',value,attributes:[{name:'class'},{name:'data-lab-'+name}],getAttribute:()=>'',...more});
+const field=(name,value,more={})=>({tagName:'INPUT',type:'number',value,attributes:[{name:'class'},{name:'data-lab-'+name}],getAttribute:()=>'',addEventListener(_,run){this.change=run;},...more});
 const menu=(name,value,values)=>field(name,value,{tagName:'SELECT',type:'select-one',options:values.map(value=>({value,disabled:false}))});
 const tick=(name,checked,key='')=>field(name,'on',{type:'checkbox',checked,getAttribute:()=>key});
 function dialog(){
@@ -13,7 +13,7 @@ function dialog(){
  d.get=(name,key)=>all.find(element=>element.attributes[1].name==='data-lab-'+name&&(key===undefined||element.getAttribute()===key));
  return d;
 }
-const c=vm.createContext({state:{teams:[{name:'A',lineup:[0,1],phases:[[{position:'GK'},{position:'ST'}]]}]}});
+const c=vm.createContext({seriesShared:{away:false},keepSearchAway(away){c.seriesShared.away=away;},state:{teams:[{name:'A',lineup:[0,1],phases:[[{position:'GK'},{position:'ST'}]]}]}});
 vm.runInContext(source.slice(source.indexOf('const labChoices'),source.indexOf('function openTacticalLab'))+';globalThis.labChoices=labChoices',c);
 function open(career){
  const d=dialog(),seen={conditions:null,extra:null,stale:null,rows:['own']};
@@ -26,17 +26,19 @@ function open(career){
 // Nothing saved: opening changes nothing.
 let first=open();first.memory.restore();
 assert.equal(first.d.get('phase').value,'0');assert.equal(first.seen.conditions,null);
+// Home only, whatever the venue of the other runs; the choice is the one of Find best tactic.
+assert.equal(first.d.get('both').checked,false);first.d.get('both').checked=true;first.d.get('both').change();assert.equal(c.seriesShared.away,true);
 // Choices are saved when the page closes the lab, once.
-first.d.get('side').value='1';first.d.get('both').checked=false;first.d.get('phase').value='both';first.d.get('discovery').value='20';first.d.get('kind','team').checked=true;first.d.get('seed').value='99';
+first.d.get('side').value='1';first.d.get('phase').value='both';first.d.get('discovery').value='20';first.d.get('kind','team').checked=true;first.d.get('seed').value='99';
 first.d.close();
 first.d.get('discovery').value='21';first.d.close();
 assert.equal(first.d.closed,2);
 assert.equal(c.labChoices.lab.fields['discovery='],'20');
 assert.deepEqual(Object.keys(c.labChoices.lab.fields).sort(),['discovery=','kind=role','kind=team','phase=','slot=']);
-assert.deepEqual(JSON.parse(JSON.stringify(c.labChoices.shared)),{side:'1',both:false,conditions:{matchups:['even','favourite']}});
+assert.deepEqual(JSON.parse(JSON.stringify(c.labChoices.shared)),{side:'1',conditions:{matchups:['even','favourite']}});
 // Opened again: fields, the shared team and venues, the conditions and the dialog's own extras return.
 let second=open();second.memory.restore();
-assert.deepEqual([second.d.get('side').value,second.d.get('both').checked,second.d.get('phase').value,second.d.get('discovery').value,second.d.get('kind','team').checked,second.d.get('seed').value],['1',false,'both','20',true,'7']);
+assert.deepEqual([second.d.get('side').value,second.d.get('both').checked,second.d.get('phase').value,second.d.get('discovery').value,second.d.get('kind','team').checked,second.d.get('seed').value],['1',true,'both','20',true,'7']);
 assert.deepEqual({...second.seen.conditions},{matchups:['even','favourite']});
 assert.deepEqual([...second.seen.extra.positions],['DL']);assert.equal(second.seen.stale,false);
 // A menu keeps its own value when the saved one is no longer offered.
@@ -47,14 +49,14 @@ c.state.teams[0].phases[0][1].position='ST';c.labChoices.shared.side='0';second=
 // Another lab finds the shared choices but none of its own.
 const other=dialog();let loaded=false;
 c.labMemory('best',other,'lab',{conditions:{choices:()=>({}),restore(){}},extra:{save:()=>({}),load(){loaded=true}}}).restore();
-assert.equal(other.get('both').checked,false);assert.equal(other.get('discovery').value,'8');assert.equal(loaded,false);
+assert.equal(other.get('both').checked,true);assert.equal(other.get('discovery').value,'8');assert.equal(loaded,false);
 // Save opponents are kept for the same save and club only.
 let career=open('save/1');career.seen.rows=['x','y'];career.d.close();
 career=open('save/1');career.memory.restore();assert.deepEqual([...career.seen.rows],['x','y']);
 career=open('save/2');career.memory.restore();assert.deepEqual(career.seen.rows,['own']);
 // Reset forgets this dialog and the shared choices, closes without saving and opens again.
 let opened=0;second=open();second.d.get('discovery').value='50';second.memory.reset(()=>opened++);
-assert.deepEqual([opened,second.d.closed,'lab' in c.labChoices,'shared' in c.labChoices],[1,1,false,false]);
+assert.deepEqual([opened,second.d.closed,'lab' in c.labChoices,'shared' in c.labChoices],[1,1,false,false]);assert.equal(c.seriesShared.away,false);
 // Both forms use it, each with a Reset button; the shared block can give and take its choices.
 for(const [file,key,prefix] of [['tactical-analysis.js','lab','lab'],['attribute-analysis.js','attribute','screen']]){
  const text=read(file);

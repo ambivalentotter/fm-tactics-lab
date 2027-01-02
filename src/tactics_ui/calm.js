@@ -10,7 +10,8 @@
  const row=make('div','run-row'),main=make('div','run-main'),more=make('div','run-more'),actions=make('div','run-actions');
  main.append(label('count'),tacticsButton,label('quick-score-mode'),label('worker-mode'),label('workers'),label('worker-budget'));
  const groups=[
-  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),label('run-familiarity'),runSettings]],
+  ['比赛条件',[conditionInputs.querySelector('.run-quality'),label('run-venues'),$('#run-condition-note'),runSettings]],
+  ['两队',[label('run-familiarity')]],
   ['种子',[label('seed-mode'),label('seed')]],
   ['数据与记录',[label('experiment-name'),label('event-telemetry')]],
  ];
@@ -18,8 +19,8 @@
   const group=make('div','run-group'),title=make('span','run-group-name'),body=make('div','run-group-body');
   title.id='run-group-'+index;title.textContent=name;group.setAttribute('role','group');group.setAttribute('aria-labelledby',title.id);
   body.append(...controls);group.append(title,body);more.append(group);
-  // The labs have conditions of their own; the seeds are the bar's on every page.
-  if(name!=='种子')group.dataset.runOnly='';
+  // The labs have conditions of their own; familiarity and seeds are the bar's on every page.
+  if(!['两队','种子'].includes(name))group.dataset.runOnly='';
  });
  conditionInputs.remove();
  more.id='run-more';
@@ -51,12 +52,14 @@
   const qualities=saveMode==='save'?['even']:runQualities(),familiarity=$('#run-familiarity').value;
   const importance=$('#match-importance'),board=qualities.length||!state||!catalog?null:boardTeamsText(runTeams());
   uneven=board?.short;
-  if(view==='lab')return [seed].filter(Boolean);
+  const usual=$('#execution-enabled').checked&&$$('[data-execution-component]').every(input=>input.value==='70');
+  const played=usual||$('#execution-enabled').disabled?'':['30','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:familiarity==='engine'?'战术熟悉度由引擎计算':'执行力手动';
+  if(view==='lab')return [played,seed].filter(Boolean);
   return [
    board?.short,board?.teams,
    qualities.length>2?'三种实力':qualities.join()==='even'?'':qualities.map(id=>labMatchupNames[id]).join(' + '),
-   saveMode!=='save'&&$('#run-venues').value?'主客场':'',
-   !$('#execution-enabled').checked?'':['30','70','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:'执行力手动',
+   saveMode!=='save'&&!$('#run-venues').value?'仅主场':'',
+   played,
    !importance.disabled&&importance.value!=='13'?matchImportanceLabel():'',
    saveMode==='save'&&!careerTwoRounds?'单轮测试':'',
    seed,

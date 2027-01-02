@@ -54,7 +54,7 @@ Every tactic is played by the team on the board, with its set pieces, takers and
 Both are in **Options** at the bottom.
 
 - **Team quality:** both teams get standard players with full position familiarity, and the tested team is the underdog, even or the favourite. Tick one or several. **Evenly matched** (CA 138 v 138) is set at first, and your choice is remembered. With **Teams as on the board** the players you see on the board play, with their own attributes. The bar, the **What to run** window and the results then show the average attribute of both starting elevens, and say so if they differ.
-- **Venue:** unchanged means home matches only. **Home and away** plays every setup at both venues. Choose it if the result is meant for a whole season.
+- **Venue:** **Home and away** is set at first and plays every setup equally often at both venues. **Home only** leaves out the away matches. Your choice is remembered. The labs and Find best tactic have a venue of their own, home only at first.
 
 ## Running matches
 
@@ -231,7 +231,7 @@ The range covers the luck of the matches, what the three figures usually miss ab
 
 With **Team quality** set, xP is worked out again from the matches that are left. Each tactic needs 100 of those as well.
 
-With home matches only, xP is the gap per home match, and the page says "per home match". That is also the case when **Venue** is left unchanged in the options. In the matches checked, home matches named the same better tactic as home and away together, but the gap was about 10% larger. For a whole season, play home and away.
+With home matches only, xP is the gap per home match, and the page says "per home match". That is the case with **Home only** in the options, and in the labs and Find best tactic unless you tick home and away. In the matches checked, home matches named the same better tactic as home and away together, but the gap was about 15% larger. A lab or search is there to find an effect, so home matches are enough. For the size of a gap over a whole season, compare the tactics home and away.
 
 ### Where it is used
 
@@ -293,7 +293,7 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 
 1. **Which tactics**: the tactics ticked as tests in the tactic list, up to eight, or a tactic on the board when none is ticked.
 2. **What may change**: roles and, as experimental choices, positions, player instructions, team instructions and mentality; also which players and which phase. The two pitches show the team with and without the ball; click a player or drag a box around several. For positions, click the places where the selected players may play. ⇄ lets a player change places with a teammate. **Same for all tactics** uses one choice for every tactic.
-3. **Matches and start**: 2,500, 5,000 or 10,000 matches per tactic; sizes too small for the allowed changes cannot be chosen. **Team quality** gives both teams standard players and shows their CA: underdog, evenly matched or favourite, one or several. With none ticked, the edited players on the board play. Every search can be played home and away. Before the start you see the number of matches and the 95% range to expect of the proof.
+3. **Matches and start**: 2,500, 5,000 or 10,000 matches per tactic; sizes too small for the allowed changes cannot be chosen. **Team quality** gives both teams standard players and shows their CA: underdog, evenly matched or favourite, one or several. With none ticked, the edited players on the board play. A search, its final round and **Prove further** play at home only unless you tick home and away. Gains at home come out about 15% larger than over home and away. Before the start you see the number of matches and the 95% range to expect of the proof.
 
 **The result** is one of these:
 
@@ -363,7 +363,7 @@ Both full squads start with condition and match sharpness at 100%, accumulated f
 
 ### Tactical execution
 
-How well a team carries out its tactic is normally worked out by the engine. **Enable manual tactical execution** under **Match settings** lets you set three parts of it for each team, from 0 to 100: tactical understanding, buy-in and opposition information. **Tactic familiarity** in the options sets the understanding of both teams in one step. The share of the players' ability is still worked out by the engine, from each player's CA and how well he suits his role in both phases. Values from a save are not read.
+How well a team carries out its tactic has three parts you can set for each team, from 0 to 100: tactical understanding, buy-in and opposition information. All three are 70 at first. To change them one by one, open **Match settings**; without **Enable manual tactical execution** the engine works them out. **Tactic familiarity** in the options sets the understanding of both teams in one step; it also counts for the labs and Find best tactic. Both teams have 70 unless you choose another value or **Set by the engine**. An experiment keeps the value it was started with, and the results show it. The share of the players' ability is still worked out by the engine, from each player's CA and how well he suits his role in both phases. Values from a save are not read.
 
 This can be combined with opponents from the tactic list. The values of each team then apply against every opponent, and the away team keeps its squad while its tactic changes.
 
