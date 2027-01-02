@@ -80,7 +80,7 @@ TEAM_ORDER = (21, 1, 9, 8, 10, 4, 24, 11, 3, 18, 30, 25, 26, 20, 5, 15, 19, 27, 
 
 
 def changes(before, after):
-    """What one content has different from another, the most telling first. A duty that one of them lacks is no difference:
+    """What one content has different from another, the most telling first. Duties are no difference:
     a role has one only, and earlier versions did not always write it.
     """
     if before == after:
@@ -98,8 +98,6 @@ def changes(before, after):
                 moves.append({'kind': 'move', 'phase': phase, 'places': [old[0]], 'to': new[0], 'role': new[1]})
             elif old[1] != new[1]:
                 roles.setdefault((phase, new[1]), []).append(new[0])
-            elif old[2] != new[2] and '0' not in (old[2], new[2]):
-                rest.setdefault((phase, 'duty', True), []).append(new[0])
             for group in sorted({*old[3], *new[3]}, key=int):
                 # A new role or place brings its own standard instructions; only those it has are worth a word.
                 if old[3].get(group, 0) != new[3].get(group, 0) and (old[:2] == new[:2] or new[3].get(group)):
@@ -282,8 +280,6 @@ def describe(change, language, short=False):
         standard, options = PLAYER.get(change['group'], (('球员指令', 'player instruction'), {}))
         what = (options.get(change['value'], ('球员指令', 'player instruction')) if change['value'] else standard)[at]
         return around.format((f'{who}{what}', f'{who} {what}')[at])
-    if kind == 'duty':
-        return around.format((f'{who}职责不同', f'{who} with another duty')[at])
     return around.format((f'{who}盯防对象不同', f'{who} marking someone else')[at])
 
 
