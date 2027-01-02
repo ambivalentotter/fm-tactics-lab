@@ -623,7 +623,7 @@ def report(runs, settings):
                 for context in case['entries']:
                     base = indexed.get((context['baseline'], seed))
                     changed = indexed.get((context['variant'], seed))
-                    if base is not None and changed is not None:
+                    if base is not None and changed is not None and points.seed_played(base) == points.seed_played(changed):
                         side = context['side']
                         block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
                                       for run in (base, changed)])

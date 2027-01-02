@@ -279,7 +279,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // So are those of a proof, which are not in its matches but were played.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:{...proof(1,'better',.8,.1,1.5),early:'clear',matches:{own:118,new:118},unusable:4},result:{verdict:'better'}});
- assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
+ assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target, or without a partner on the same seed\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
  // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
  {
   const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};

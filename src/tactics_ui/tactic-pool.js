@@ -25,7 +25,8 @@ function teamStrength(team){
 function boardTeamsText({own,other,standard}){
  const uneven=own.some(value=>value!==other),ours=own.length>1?`A ${own[0]} / B ${own[1]}`:own[0];
  return {uneven,teams:standard?'被测球队与战术板相同，对手为标准球员':'两队与战术板相同',
-  strength:uneven?`两队实力不同：首发平均属性 ${ours} 对 ${other}`:`首发平均属性 ${ours} 对 ${other}`};
+  strength:uneven?`两队实力不同：首发平均属性 ${ours} 对 ${other}`:`首发平均属性 ${ours} 对 ${other}`,
+  short:uneven?`实力不同 ${ours} 对 ${other}`:''};
 }
 const boardTeamsHtml=teams=>{const text=boardTeamsText(teams);return `<span>${text.teams}</span> · <b${text.uneven?' class="over"':''}>${text.strength}</b>`;};
 // A lab without a quality. Opponents from a save are not on the board, and a CA that is missing is not guessed.

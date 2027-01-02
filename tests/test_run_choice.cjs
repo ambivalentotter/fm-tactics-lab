@@ -20,7 +20,7 @@ function page(stored={},saveMode='free'){
   api:async(url,data)=>{c.asked.push([url,data]);return {differences:c.differences??[]};}});
  c.tacticsTaking=box=>c.ticked[box];
  vm.runInContext(read('run-choice.js')+read('tactic-experiment.js')+part(read('app.js'),'const comparedName','function variantLabel')
-  +';Object.assign(globalThis,{comparesSetups,playsList,runPlan,comparedName,kept:()=>keptSetups,choice:()=>runChoice});',c);
+  +';Object.assign(globalThis,{runTeams,comparesSetups,playsList,runPlan,comparedName,kept:()=>keptSetups,choice:()=>runChoice});',c);
  return c;
 }
 (async()=>{
@@ -84,6 +84,14 @@ assert.deepEqual([get('[data-setup-on]').checked,!!get('[data-setup=view]'),c.as
 assert.match(get('[data-setup-differences]').text,/站位：2 处球员属性：5 名球员 P1, P2, P3 …/);
 c.qualities=['even'];c.drawRunBoard();await new Promise(resolve=>setTimeout(resolve));assert.match(get('[data-setup-differences]').text,/球员的改动不计入/);
 c.chooseRun({plays:'list'});c.drawRunBoard();assert.deepEqual([dialog.dataset.shows,get('[data-run-board]').hidden],['list',true]);
+// Without a quality the teams of the board are named, A and B apart where they differ. One or two tactics meet ticked
+// opponents with standard players, three or more those of the board.
+c=page();c.state.teams.forEach((item,side)=>{item.strength=side?54:75;});assert.deepEqual(plain(c.runTeams()),{own:[75],other:54,standard:false});
+c.keepSetup();c.state.teams[0].strength=70;assert.deepEqual(plain(c.runTeams()).own,[75,70]);
+for(const [tests,opponents,other,standard] of [[2,1,63,true],[2,0,54,false],[3,1,54,false]]){
+ c.ticked={test:Array(tests).fill(rows[0]),opponent:Array(opponents).fill(rows[1])};c.chooseRun({plays:'list'});assert.deepEqual(plain(c.runTeams()),{own:[70],other,standard});}
+c.chooseRun({plays:'board'});dialog.openedOn='tactics';c.tacticListDialog=dialog;
+c.drawRunBoard();assert.match(get('[data-run-board]').text,/"own":\[75,70\],"other":54/);c.qualities=['even'];c.drawRunBoard();assert.doesNotMatch(get('[data-run-board]').text,/"own"/);
 // The labs use the window for their list only.
 dialog.openedOn='lab';c.chooseRun({plays:'board'});c.drawRunBoard();assert.deepEqual([dialog.dataset.shows,get('[data-run-choice]').hidden],['list',true]);
 

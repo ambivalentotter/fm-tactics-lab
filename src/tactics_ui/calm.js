@@ -50,10 +50,10 @@
   const seed=$('#seed-mode').value==='random'?'随机种子':$('#seed').value!=='42'?`种子 ${$('#seed').value}`:'';
   const qualities=saveMode==='save'?['even']:runQualities(),familiarity=$('#run-familiarity').value;
   const importance=$('#match-importance'),board=qualities.length||!state||!catalog?null:boardTeamsText(runTeams());
-  uneven=board?.uneven?board.strength:'';
+  uneven=board?.short;
   if(view==='lab')return [seed].filter(Boolean);
   return [
-   board?.teams,board?.strength,
+   board?.short,board?.teams,
    qualities.length>2?'三种实力':qualities.join()==='even'?'':qualities.map(id=>labMatchupNames[id]).join(' + '),
    saveMode!=='save'&&$('#run-venues').value?'主客场':'',
    !$('#execution-enabled').checked?'':['30','70','100'].includes(familiarity)?`战术熟悉度 ${familiarity}`:'执行力手动',
