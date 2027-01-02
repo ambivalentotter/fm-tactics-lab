@@ -338,10 +338,21 @@ def settable(app, tactic):
 
 
 HOST_CHECK = 13  # the record that switches the host's own check on or off
+RULES_RECORD = (62).to_bytes(4, 'little')  # the record with the version of the rules
 
 
 def same_input(one, other):
-    """Whether two engine inputs play the same match: equal in every byte but the switch of the host's check."""
+    """Whether two engine inputs play the same match: equal in every byte but the switch of the host's check.
+
+    Version 19 left the version of the rules out of an input in which the game prepares the home team."""
+    def without_rules(config):
+        records = [config[start:start + 20] for start in range(12, 12 + 20 * int.from_bytes(config[8:12], 'little'), 20)]
+        kept = [record for record in records if record[:4] != RULES_RECORD]
+        return config[:8] + len(kept).to_bytes(4, 'little') + b''.join(kept) + config[12 + 20 * len(records):], len(kept) < len(records)
+    if one[:8] == other[:8] == b'FM27CFG2':
+        (short_one, had_one), (short_other, had_other) = without_rules(one), without_rules(other)
+        if had_one != had_other:
+            one, other = short_one, short_other
     def plain(config):
         value, count = bytearray(config), int.from_bytes(config[8:12], 'little')
         for start in range(12, 12 + 20 * count, 20):

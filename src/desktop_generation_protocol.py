@@ -3,6 +3,7 @@ import struct
 
 PROFILE='controlled-fresh-duel-v1'
 MAX_FORMATION_CODE = 69
+WHOLE_MATCH=(62,63,65)  # the rules' version, the match importance and the players' state from a save: written under the home side, but of neither team
 
 
 def normalize(value,teams):
@@ -25,5 +26,5 @@ def normalize(value,teams):
 def encode(config,value):
     payload=bytes.fromhex(value['payload_hex']);records=[struct.unpack_from('<5I',config,i)for i in range(12,len(config),20)]
     modes=[struct.unpack_from('<I',payload,8+288*side+272)[0]for side in range(2)]
-    records=[r for r in records if (modes[r[1]]or r[0]in (1,15,17))and not(r[0]==31 or r[0]==30 and r[2]==0)]
+    records=[r for r in records if (r[0]in WHOLE_MATCH or modes[r[1]]or r[0]in (1,15,17))and not(r[0]==31 or r[0]==30 and r[2]==0)]
     return b'FM27CFG2'+struct.pack('<I',len(records))+b''.join(struct.pack('<5I',*r)for r in records)+payload

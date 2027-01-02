@@ -21,6 +21,7 @@ import desktop_generation_inputs
 import desktop_real_generation
 import desktop_real_library
 import desktop_generation_protocol
+import desktop_legality
 import desktop_save_compat
 import desktop_save_export
 import desktop_save_mode
@@ -943,6 +944,21 @@ class RealGenerationPayloadTests(unittest.TestCase):
                {'roster_size':23,'players':[{'source_uid':player['unique_id']}for player in desktop_real_generation.roster(inputs,2)]}]
         normalized=desktop_generation_protocol.normalize({'profile':desktop_generation_protocol.PROFILE,'payload_hex':payload.hex()},teams)
         self.assertEqual(normalized['payload_hex'],payload.hex())
+
+    def test_what_concerns_the_whole_match_stays_whichever_team_the_game_prepares(self):
+        whole=[(65,0,0,0,1),(63,0,0,0,19),(62,0,0,0,5)];pack=lambda rows:b'FM27CFG1'+struct.pack('<I',len(rows))+b''.join(struct.pack('<5I',*row)for row in rows)
+        teams=[row for side in range(2)for row in ((1,side,0,0,12),(3,side,0,0,4),(13,side,0,0,1))]
+        for prepared in (0,1):
+            with self.subTest(prepared_side=prepared):
+                payload=bytearray(584);payload[:8]=b'FM27DUL1'
+                struct.pack_into('<I',payload,8+288*(1-prepared)+272,1)
+                value={'payload_hex':payload.hex()};config=desktop_generation_protocol.encode(pack(whole+teams),value)
+                rows=list(struct.iter_unpack('<5I',config[12:12+20*struct.unpack_from('<I',config,8)[0]]))
+                self.assertEqual(rows,whole+[row for row in teams if row[1]!=prepared or row[0]==1])
+                # An input of version 19 without the rules' version is still the same match; one without the importance is not.
+                old=desktop_generation_protocol.encode(pack(whole[:2]+teams),value);other=desktop_generation_protocol.encode(pack(whole[::2]+teams),value)
+                self.assertTrue(desktop_legality.same_input(config,old));self.assertTrue(desktop_legality.same_input(old,config))
+                self.assertFalse(desktop_legality.same_input(config,other))
 
 class ReusableSourceTests(unittest.TestCase):
     @classmethod
