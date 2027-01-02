@@ -4,6 +4,7 @@ const {test}=require('node:test');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 if(!fs.existsSync(path.join(ui,'catalog.json'))){console.log('Skipped: needs the private inputs, see docs/DEVELOPMENT.md');process.exit(0);}
 const catalog=JSON.parse(read('catalog.json'));
+catalog.lab_targets={targets:[.05,.11],target:.11,confidences:[.9,.95],confidence:.95};
 const attack=['GK','DL','DCL','DCR','DR','MCL','MCR','AML','AMC','AMR','ST'];
 const roles={DMC:[{id:'DefensiveMidfielder',label:'D'},{id:'HalfBack',label:'H'}],ML:[{id:'Winger',label:'W'},{id:'WideMidfielder',label:'M'}]};
 function open(saved){
@@ -28,10 +29,10 @@ function open(saved){
   saveMode:'',saveInfo:null,saveClub:null,saveLoaded:null,side:0,slot:5,phase:0,state:{teams:[team,team]},clone:value=>structuredClone(value),editableTeamSides:()=>[0,1],
   select:(options,value,attributes='')=>`<select ${attributes} value="${value}">`,esc:String,displayName:player=>player.name,catalog,labMatchupNames:{},
   desktopPositionNames:Object.fromEntries(catalog.positions.map(p=>[p.id,'名'+p.id])),$:()=>({value:'1',replaceChildren(){}}),clearTimeout(){},setTimeout:run=>run(),
-  automaticPromise:()=>'',automaticEstimate:()=>'',bind(){},
+  matchSpeed:()=>0,automaticPromise:()=>'',automaticEstimate:()=>'',bind(){},
   api:async(url,data)=>{
    sent.push(JSON.parse(JSON.stringify(data)));
-   return {mode:data.plan==='automatic'?'direct':undefined,contexts:2,left_out:[],place_roles:data.place_roles==='all'?[]:data.positions.map(id=>({position:id,role:data.place_roles[id]||roles[id][0].id,guess:roles[id][0].id,reason:'强战术在此位置最常用的角色',roles:roles[id]}))};
+   return {mode:data.plan==='automatic'?'direct':undefined,candidates:1,typical:500,maximum:900,...(data.target===.05?{problem:'差异 0.05 约需 120,000 场，超过十万场；最小可用差异为 0.11'}:{}),contexts:2,left_out:[],place_roles:data.place_roles==='all'?[]:data.positions.map(id=>({position:id,role:data.place_roles[id]||roles[id][0].id,guess:roles[id][0].id,reason:'强战术在此位置最常用的角色',roles:roles[id]}))};
   }});
  // The page's own helpers that this test does not look at, replaced after loading.
  context.labConditionsStub=()=>({payload:()=>({opponents:['current']}),problem:()=>'',redraw(){},opponentCount:()=>1,matchupCount:()=>1,squadNote:()=>'',squadSize:()=>11});
@@ -39,7 +40,7 @@ function open(saved){
  vm.runInContext('var activeJob,polledJob,selectedJob,view;'+read('tactical-analysis.js').split('const leftOutPosition')[0]
   +';labMemory=labMemoryStub;labConditions=labConditionsStub;labTabs=()=>"";bindLabTabs=()=>{};markLabTab=()=>{};openTacticalLab("position");',context);
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
- return {get,sent,settle,form:element('form'),submit:element('[type=submit]'),
+ return {get,sent,settle,settings:element('[data-sampling]'),form:element('form'),submit:element('[type=submit]'),
   tick:async id=>{get('pitch').querySelectorAll('[data-lab-position]').find(button=>button.dataset.labPosition===id).onclick();await settle();},
   menus:()=>get('role-list').querySelectorAll('[data-role-for]'),
   choose:async(id,role)=>{const menu=get('role-list').querySelectorAll('[data-role-for]').find(menu=>menu.dataset.roleFor===id);menu.value=role;menu.oninput();element('form').oninput({target:menu});await settle();},
@@ -63,9 +64,11 @@ test('a match count outside its limits says so and leaves no old number of match
  await p.tick('DMC');
  assert.ok(!('exploration_count' in p.sent.at(-1)));
  await p.change('plan','manual');assert.equal(p.submit.disabled,false);
- await p.change('discovery','8');assert.equal(p.sent.at(-1).exploration_count,8);
+ await p.change('discovery','8');assert.equal(p.sent.at(-1).exploration_count,8);assert.ok(!p.settings.open);
  valid.discovery=false;const asked=p.sent.length;await p.change('discovery','2');
  assert.deepEqual([p.get('discovery-range').hidden,p.get('verification-range').hidden,p.get('estimate').textContent,p.sent.length],[false,true,'',asked]);
+ // Start waits for the entry, so the settings with the reason are not left folded.
+ assert.equal(p.submit.disabled,true);assert.equal(p.settings.open,true);
  // The automatic plan does not use the entry, so it does not wait for it either.
  await p.change('plan','automatic');
  assert.equal(p.get('discovery-range').hidden,true);assert.equal(p.sent.length,asked+1);assert.ok(!('exploration_count' in p.sent.at(-1)));
@@ -86,4 +89,13 @@ test('choices are kept for the next opening and dropped for another player',asyn
  assert.deepEqual(again.sent.at(-1).place_roles,{DMC:'HalfBack'});
  await again.change('slot','6');
  assert.deepEqual(again.sent.at(-1).place_roles,{});
+});
+test('a difference that needs too many matches says so beside itself and cannot be started',async()=>{
+ const p=open();await p.change('target','0.11');await p.tick('DMC');
+ assert.deepEqual([p.get('target-problem').hidden,p.submit.disabled],[true,false]);
+ await p.change('target','0.05');
+ assert.equal(p.get('target-problem').hidden,false);assert.match(p.get('target-problem').textContent,/最小可用差异为 0\.11/);
+ assert.match(p.get('estimate').innerHTML,/最小可用差异为 0\.11/);assert.equal(p.submit.disabled,true);
+ await p.change('target','0.11');
+ assert.deepEqual([p.get('target-problem').hidden,p.submit.disabled],[true,false]);
 });

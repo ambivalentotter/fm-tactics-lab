@@ -71,7 +71,7 @@ const pages={
   +`<details class="card ab-more" data-ab-details="history"><summary>B 的胜率与历史对照</summary>${overview}</details>`+conditions
   +'<details class="card save-mode-panel" data-fold-key="save-mode-panel"><summary>战术执行力实验</summary><div class="table-scroll"></div></details>'+batch+head+matches+note,
  'lab with a screen':lab(),'lab without a screen':lab(),'earlier version':lab(false),
- attribute:card('关键属性推荐总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
+ attribute:card('关键属性总览','card-body','section','match-statistics')+name('Attributes')+conditions+batch+head+'<div class="notice"></div>'+matches+note,
  'set piece':name('Set piece')+'<div class="tactic-snapshots"></div>'+conditions+oldHead('定位球片段测试 · 已完成')+'<p class="notice"></p>'
   +['战术 A','战术 B','逐次片段','片段内事件'].map(title=>card(title,'card-body','section')).join(''),
  'save match':name('Save match')+overview+conditions+card('逐对手表现 · 己方视角','table-scroll','section')+batch+head+matches+note
@@ -146,7 +146,7 @@ assert.deepEqual(Array.from(found,element=>element.dataset.foldKey),['metric-gri
 // Match rows name the tactic that played at home and the one that played away; the tested one is tagged on its side.
 const app=fs.readFileSync(path.join(ui,'app.js'),'utf8'),batchSource=fs.readFileSync(path.join(ui,'batch.js'),'utf8'),labs=fs.readFileSync(path.join(ui,'tactical-analysis.js'),'utf8');
 const compare=fs.readFileSync(path.join(ui,'compare-results.js'),'utf8');
-const page=vm.createContext({esc:String,barJob:null,stopping:null,pausing:null,runSpeed:()=>'',isTacticComparison:()=>false,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
+const page=vm.createContext({esc:String,barJob:null,stopping:null,pausing:null,resumeNote:()=>'',runSpeed:()=>'',isTacticComparison:()=>false,FM27I18n:{label:value=>value},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:()=>true,selectedJob:null,resultsView:()=>'<p>rest</p>',bind(){}});
 vm.runInContext(app.slice(app.indexOf('// A match\'s scenario'),app.indexOf('function toolbar'))+compare.slice(compare.indexOf('function compareMatch('),compare.indexOf('const compareReportPrevious'))+labs.slice(labs.indexOf('function jobProgress'),labs.indexOf('function automaticReport'))
 +app.slice(app.indexOf('const unknownDuty='),app.indexOf('function fallbackRole('))
  +batchSource.slice(0,batchSource.indexOf('bind=function(){'))+';globalThis.show=job=>{selectedJob=job;return resultsView();}',page);

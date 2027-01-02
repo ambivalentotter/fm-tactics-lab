@@ -1,7 +1,7 @@
 'use strict';
 const tacticalLabNames={role:'角色实验室',team:'球队指令实验室',player:'个人指令实验室',position:'位置与角色实验室'};
 
-const automaticPromise=(confidence=.95)=>`在得到确认的选项中，平均至少 ${Math.round(confidence*100)}% 确有作用。`;
+const automaticPromise=(confidence=.95,risk=Math.round(100-confidence*100))=>`多次实验平均，误报至多占得到确认的选项的 ${risk}%（没有确认任何选项的实验按 0% 计）。如果所测试的选项都毫无作用，至多 ${risk}% 的实验会确认某一项。其中已计入比赛的运气和估计积分本身的误差，但不包括没有测试过的对手。`;
 function automaticEstimate(plan){
  const count=value=>value.toLocaleString('en-US');
  return `<span class="lab-estimate-line" title="最多 ${count(plan.maximum)} 场（波动为 ${plan.spread} 时）"><span>${plan.candidates} 个候选 · 通常约 ${count(plan.typical)} 场</span>${labMinutes(plan.typical)}</span>`;
@@ -147,8 +147,8 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
  <label>抽样方式 ${select([{id:'automatic',label:'自动（推荐）'},{id:'manual',label:'手动设定场数'}],'automatic','data-lab-plan')}</label>
  </div>
  <div data-lab-automatic><div class="attribute-options">
- <label>按此差异规划场数（每场估计积分） ${select([.03,.05,.08,.11,.14,.16,.22,.27,.32].map(value=>({id:value,label:value.toFixed(2)})),.11,'data-lab-target')}</label>
- <label>可信度 ${select([.8,.9,.95,.99].map(value=>({id:value,label:Math.round(value*100)+'%'})),.95,'data-lab-confidence')}</label>
+ <label>按此差异规划场数（每场估计积分） ${select(catalog.lab_targets.targets.map(value=>({id:value,label:value.toFixed(2)})),catalog.lab_targets.target,'data-lab-target')}<small class="lab-estimate-line over" data-lab-target-problem hidden></small></label>
+ <label>可信度 ${select(catalog.lab_targets.confidences.map(value=>({id:value,label:Math.round(value*100)+'%'})),catalog.lab_targets.confidence,'data-lab-confidence')}</label>
  <label>寻找 ${select([{id:'improve',label:'仅提升'},{id:'all',label:'提升与下降'}],'improve','data-lab-direction')}</label>
  <label>两项组合效应 ${select([{id:'flag',label:'顺带标记（不加场次）'},{id:'size',label:'按目标差异寻找（更多场次）'}],'flag','data-lab-interactions')}</label>
  </div><p class="tiny muted" data-lab-promise></p></div>
@@ -188,12 +188,14 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
   get('promise').textContent=automaticPromise(Number(get('confidence').value));
   clearTimeout(estimateTimer);
   const current=++requestNumber;
-  submit.disabled=true;
+  submit.disabled=true;get('target-problem').hidden=true;
   if(!dialog.open||starting)return;
   // Match counts that are not used cannot stop the start; one outside its limits has no estimate.
   for(const name of ['discovery','verification']){
    const field=get(name);field.disabled=get('manual').hidden;
    get(name+'-range').hidden=field.disabled||field.checkValidity();
+   // A lab opens with its last entries and these settings folded: the reason must be in sight.
+   if(!get(name+'-range').hidden)dialog.querySelector('[data-sampling]').open=true;
   }
   if(!form.checkValidity()){get('estimate').textContent='';return;}
   const problem=career&&!selected.length?'请选择存档对手':conditions.problem()||(kind==='position'&&!chosenPositions.size?'请在球场上选择至少一个位置':'');
@@ -204,11 +206,13 @@ function openTacticalLab(initial=labChoices.lab?.extra.kind||'role'){
     const result=await api('/api/tactical-screen/estimate',payload());
     if(current!==requestNumber||!dialog.open)return;
     drawRoles(result.place_roles||[]);
-    const line=text=>`<span class="lab-estimate-line">${text}</span>`;
-    get('estimate').innerHTML=(result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
+    const line=(text,more='')=>`<span class="lab-estimate-line${more}">${text}</span>`;
+    // A difference this experiment cannot find: said beside it, and below, because the settings can be closed.
+    get('target-problem').hidden=!result.problem;get('target-problem').textContent=result.problem||'';
+    get('estimate').innerHTML=(result.problem?line(result.problem,' over'):result.mode?automaticEstimate(result):line(`${result.candidates} 个候选 · 探索 ${result.exploration} 场 · 复测最多 ${result.validation} 场`))
      +(squadNote=>squadNote?line(squadNote):'')(conditions.squadNote(experimentTeams(),get('both').checked))
      +result.left_out.map(row=>line(leftOutPosition(row))).join('');
-    submit.disabled=false;
+    submit.disabled=!!result.problem;
    }catch(error){
     if(current===requestNumber&&dialog.open)get('estimate').textContent=error.message;
    }
@@ -337,7 +341,7 @@ const splitMatchups=settings=>settings.matchups?.length>1?settings.matchups:[];
 const matchupGroup=settings=>splitMatchups(settings).length?`<th colspan="${settings.matchups.length}">按对阵</th>`:'';
 const matchupHeaders=settings=>splitMatchups(settings).map(row=>`<th>${labMatchupNames[row.id]}<small>CA ${row.tested_ca} 对 ${row.opponent_ca}</small></th>`).join('');
 function matchupCells(row,settings){
- const number=value=>(value>0?'+':'')+value.toFixed(2);
+ const number=value=>labSigned(value,2);
  return splitMatchups(settings).map(({id})=>{
   const value=row.matchups?.[id];
   const [low,high]=value?abRange(value.delta,value.error,value.df):[];
@@ -367,7 +371,7 @@ const labView=(()=>{
  const numbers=(names,values,highest)=>Object.fromEntries(names.filter(name=>typeof values?.[name]==='number'&&values[name]>=0&&values[name]<=highest(name)).map(name=>[name,values[name]]));
  return {limits:numbers(labFigures.map(row=>row[0]),saved.limits,name=>labFigures.find(row=>row[0]===name)[4]),
   preset:Object.hasOwn(labPresets,saved.preset)||saved.preset==='custom'?saved.preset:'none',
-  weights:numbers(labWeights.map(row=>row[0]),labPresets[saved.preset]||saved.weights||{points:1,xg:.35},()=>100),columns:saved.columns===true};
+  weights:numbers(labWeights.map(row=>row[0]),labPresets[saved.preset]||saved.weights||{points:1,xg:0},()=>100),columns:saved.columns===true};
 })();
 let labPanel=null,labPanelPoints; // the panel on the page, kept while the page around it is redrawn, and whether it is for estimated points
 function labWeighted(){return labView.preset!=='none'&&Object.values(labView.weights).some(weight=>weight>0);}
@@ -431,7 +435,8 @@ function labRows(rows,job,basis){
 const labRowClass=row=>row.over?' class="lab-over"':'';
 const labLimitLines=row=>row.limits.map(({state,label,value,limit,missing})=>`<small class="lab-limit ${state}">${
  {over:`${label}：${value}，超出上限 ${limit}`,above:`${label}：${value}，高于上限 ${limit}，但不确定`,within:`${label}：${value}，在上限 ${limit} 以内`,unknown:`${label}：${missing}`}[state]}</small>`).join('');
-const labSigned=(value,digits)=>(value>0?'+':'')+value.toFixed(digits);
+// A figure with its sign; one that rounds to 0 has none.
+const labSigned=(value,digits)=>{const text=value.toFixed(digits),shown=Number(text);return shown>0?'+'+text:shown?text:text.replace('-','');};
 const labScoreHeader=(attributes='')=>labWeighted()?tacticalHeader('score','分数',`class="lab-score" ${attributes}`):'';
 const labScoreCell=row=>labWeighted()?`<td class="lab-score">${row.score==null?`—<small>${row.lacking}</small>`:`${labSigned(row.score,2)}<small>${row.stage}</small>`}</td>`:'';
 const labFigureHeaders=(attributes='')=>labView.columns?labFigures.map(([name,label])=>tacticalHeader('shown.'+name,label,attributes)).join(''):'';
@@ -451,7 +456,7 @@ let tacticalSort=labWeighted()?{key:'score',direction:-1}:null;
 // Experiments made since labs are judged by estimated points say so; older ones are judged by the xG difference.
 const labEstimated=settings=>settings.measure==='points';
 const tacticalColumns=settings=>[['win_rate','胜率'],['win_delta','胜率变化'],['points','场均实得积分'],...(labEstimated(settings)?[['estimated_delta','估计积分变化'],['xg_delta','净 xG 变化'],['estimated_p','偶然概率']]:[['xg_delta','净 xG 变化'],['xg_p','偶然概率']])];
-const luckHelp='仅凭运气出现这么大变化的概率。小字：按同时测试多个选项校正。';
+const luckHelp='若该选项毫无作用，偶然出现这么大变化的概率。小字：按同时测试多个选项校正。';
 function nextTacticalSort(key){
  // Numbers start with the highest value; names with A and luck with the least likely. A third click restores the default order.
  const first=key==='option'||key==='verdict'||/\.(estimated_p|xg_p|p|adjusted)$/.test(key)?1:-1;
@@ -480,11 +485,11 @@ function sortHeader(key,label,attributes,sort,name){
 
 const automaticHelp={
  'screen.delta':'其他设置也在变化时，该选项的平均作用。',
- 'screen.p':'若该选项毫无作用，仅凭运气出现这种初筛结果的概率。未按选项数量校正。若存在真实的组合效应，其两个选项的数值会偏小。',
+ 'screen.p':'若该选项毫无作用，偶然出现这种初筛结果的概率。未按选项数量校正。若存在真实的组合效应，其两个选项的数值会偏小。',
  'retest.delta':'全新比赛中，只改这一项与原战术相比的净 xG 变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。',
  'retest.adjusted':'仍会把该选项判为真实信号的最小误报占比。越低，证据越强。'};
-const checkLuckHelp='若该选项毫无作用，到最近一次检查为止，仅凭运气出现这么强证据的概率。';
-const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关；结论见“结论”一列。'};
+const checkLuckHelp='若该选项毫无作用，到最近一次检查为止，偶然出现这么强证据的概率。';
+const estimatedHelp={...automaticHelp,'retest.delta':'全新比赛中，只改这一项与原战术相比的每场估计积分变化。区间始终是 95% 区间，与所选可信度无关。初筛偏向被估计高估的选项，新的比赛也不能消除这种偏差：在模拟中，毫无作用的选项复测后，约 94% 的区间包含 0。结论见“结论”一列。'};
 const automaticColumns=settings=>{const change=labEstimated(settings)?'估计积分变化':'净 xG 变化';return [['verdict','结论'],['screen.delta',change],['screen.p','偶然概率（未校正）'],['retest.delta',change],['retest.adjusted','允许的误报占比']];};
 // Matches done against the total. An unfinished automatic experiment's total is the best
 // current guess, which moves as options stop.
@@ -501,7 +506,7 @@ function jobProgress(job){
 function automaticReport(job){
  if(job.earlier_version)return `<section class="card match-statistics tactical-lab-results"><div class="card-head"><h3>${tacticalLabNames[job.tactical_screen.kind]}</h3></div><div class="card-body"><p class="notice">由早期版本生成，此版本无法显示。</p></div></section>`;
  const settings=job.tactical_screen,plan=settings.plan,state=job.tactical_report&&!Array.isArray(job.tactical_report)?job.tactical_report:{stage:'screen',options:[],pairs:[]};
- const number=value=>(value>0?'+':'')+value.toFixed(2),count=value=>value.toLocaleString('en-US');
+ const number=value=>labSigned(value,2),count=value=>value.toLocaleString('en-US');
  const chance=value=>value<.001?'&lt;0.1%':(value*100).toFixed(1)+'%';
  // A plan without a screen shows nothing about screening.
  const pooled=plan.mode==='pooled',estimated=labEstimated(settings),help=estimated?estimatedHelp:automaticHelp,columns=automaticColumns(settings).filter(([key])=>pooled||!key.startsWith('screen.'));

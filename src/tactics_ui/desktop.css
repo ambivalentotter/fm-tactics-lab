@@ -44,6 +44,11 @@ html[lang="en"] .instruction-tile select {
   html[lang="en"] .pitch-slot .slot-role { font-size: 0; }
   html[lang="en"] .pitch-slot .slot-role::after { content: attr(data-code); font-size: 9px; }
 }
+/* The two boards side by side on the tactics page are narrow in a window of up to 1450 pixels. */
+@media (max-width: 1450px) {
+  html[lang="en"] .desktop-pitch .pitch-slot .slot-role { font-size: 0; }
+  html[lang="en"] .desktop-pitch .pitch-slot .slot-role::after { content: attr(data-code); font-size: 9px; }
+}
 
 /* Dark theme for what the light base sheet still coloured: scroll bars, table rules, links and field labels. */
 :root { color-scheme: dark; --line: #3b3d46; }

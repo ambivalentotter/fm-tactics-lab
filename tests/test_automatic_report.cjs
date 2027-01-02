@@ -12,7 +12,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
  await context.window.FM27I18n.ready;
- vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false,isTacticComparison=()=>false,matchSpeed=()=>null,runSpeed=()=>"",barJob=null,stopping=null,pausing=null;',context);
+ vm.runInContext('var FM27I18n=window.FM27I18n,resultsView=()=>"",bind=()=>{},api=async()=>({}),$=()=>null,$$=()=>[],isComparison=()=>false,isTacticComparison=()=>false,matchSpeed=()=>null,runSpeed=()=>"",barJob=null,stopping=null,pausing=null,resumeNote=()=>"";',context);
  vm.runInContext(read('tactical-analysis.js'),context);
  const results=read('experiment-results.js');
  vm.runInContext(results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team')),context);
@@ -167,5 +167,9 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  english(page);
  for(const message of ['由早期版本生成，此版本无法显示','由早期版本生成，此版本无法继续'])
   assert.doesNotMatch(context.window.FM27I18n.translate(message),/[\u3400-\u9fff]/);
+ assert.match(context.window.FM27I18n.translate(call("estimatedHelp['retest.delta']",{})),/about 94% of the ranges of retested options with no effect contained 0\. The Verdict column carries the decision\.$/);
+ // The promise holds over experiments, and for those in which nothing has an effect.
+ for(const [confidence,risk] of [[.8,20],[.9,10],[.95,5],[.99,1]])assert.match(context.window.FM27I18n.translate(call('automaticPromise(confidence)',{confidence})),
+  new RegExp(`^Averaged over many experiments, at most ${risk}% of the confirmed options are false; an experiment that confirms none counts as 0%\\. If nothing you test has an effect, at most ${risk}% of experiments confirm anything\\.`));
  console.log('Automatic report rounds, verdicts, totals, earlier versions and English text verified');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -12,8 +12,9 @@ from unittest.mock import patch
 from server_inputs import app, scenario
 import desktop_combined_results as combined
 import desktop_names as names
+import desktop_tactic_words as words
 
-WIDE, TEMPO = {value: text[1] for value, text in names.TEAM[1].items()}, names.TEAM[9]
+WIDE, TEMPO = {value: text[1] for value, text in words.TEAM[1].items()}, words.TEAM[9]
 
 
 def tactic(**changed):
@@ -33,11 +34,11 @@ def tactic(**changed):
 def other(group, count=1):
     """A value of a team instruction that the program's own tactic does not have."""
     now = tactic()['instructions'].get(str(group))
-    return [value for value in names.TEAM[group] if value != now][count - 1]
+    return [value for value in words.TEAM[group] if value != now][count - 1]
 
 
-def item(key, name='Press', what=None, since=0, start=None):
-    return {'id': key, 'name': name, 'content': names.content(what or tactic()), 'since': since, 'start': start}
+def item(key, name='Press', what=None, since=0, start=None, **more):
+    return {'id': key, 'name': name, 'content': names.content(what or tactic()), 'since': since, 'start': start, **more}
 
 
 class WordsTests(unittest.TestCase):
@@ -52,7 +53,7 @@ class WordsTests(unittest.TestCase):
             found = names.changes(names.content(tactic()), names.content(tactic(**changed)))
             self.assertTrue(found, changed)
             for change in found:
-                english, chinese = names.describe(change, 'en'), names.describe(change, 'zh')
+                english, chinese = words.describe(change, 'en'), words.describe(change, 'zh')
                 self.assertNotRegex(english, r'[\u4e00-\u9fff]|None|undefined')
                 self.assertRegex(chinese, r'[\u4e00-\u9fff]|\d-\d')
 
@@ -60,15 +61,15 @@ class WordsTests(unittest.TestCase):
         changed = tactic(**{f'team_{group}': other(group) for group in (1, 9, 8, 4, 24, 11)})
         found = names.changes(names.content(tactic()), names.content(changed))
         text = names.short(found)
-        for language, size in names.SHORT.items():
-            words, more = re.fullmatch(r'(.*?)(?: \+(\d+))?', text[language]).groups()
-            self.assertLessEqual(len(words), size)
-            self.assertEqual(len(re.split(', |，', words)) + int(more or 0), len(found))
+        for language, size in words.SHORT.items():
+            written, more = re.fullmatch(r'(.*?)(?: \+(\d+))?', text[language]).groups()
+            self.assertLessEqual(len(written), size)
+            self.assertEqual(len(re.split(', |，', written)) + int(more or 0), len(found))
 
     def test_short_english_role_names_are_those_of_the_page(self):
         shown = (Path(app.__file__).parent / 'tactics_ui/i18n-en.js').read_text(encoding='utf8')
         for role in {cell['role'] for cells in tactic()['phases'] for cell in cells}:
-            english = names.english_role(role)
+            english = words.english_role(role)
             self.assertTrue(f'"{english}"' in shown or f"'{english}'" in shown, (role, english))
 
 
@@ -112,6 +113,24 @@ class AssignTests(unittest.TestCase):
         found = names.assign([item('a', since=1), item('f', name='Find best tactic #01', what=tactic(team_1=other(1)), since=2, start='a')])
         self.assertEqual(found['f']['en'], f'from Press: {WIDE[other(1)]}')
         self.assertTrue(found['f']['zh'].startswith('源自 Press：'))
+
+    def test_a_search_says_its_start_unless_its_name_does(self):
+        one, two = tactic(team_1=other(1)), tactic(team_1=other(1), mentality=1)
+        found = names.assign([item('a', name='Press v2', since=1), item('b', name='Optimizer-Press v2-01', what=one, since=2, start='a', start_name='Press v2'),
+                              item('c', name='Optimizer-Press v2-02', what=two, since=3, start='b', start_name='Optimizer-Press v2-01'),
+                              item('b', name='Find best tactic #01', what=one, since=4)])
+        self.assertNotIn('from', found['b']['en'])
+        self.assertTrue(found['c']['en_full'].startswith('from Optimizer-Press v2-01: '), found['c'])
+        # An experiment that still has the name an earlier version gave it says the present one.
+        self.assertEqual(found['b']['also']['Find best tactic #01']['en'], 'Optimizer-Press v2-01')
+
+    def test_a_duty_that_is_missing_sets_nothing_apart(self):
+        old = tactic()
+        for cells in old['phases']:
+            for cell in cells:
+                cell['duty'] = '0'
+        found = names.assign([item('a', since=1), item('b', what=old, since=2)])
+        self.assertEqual((found['a']['en'], found['b']['en']), ('', ''))
 
     def test_the_date_is_the_last_resort(self):
         unknown = {**item('b', since='20270101_120000'), 'content': None}

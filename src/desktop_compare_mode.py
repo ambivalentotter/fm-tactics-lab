@@ -6,6 +6,7 @@ import threading
 
 import desktop_compare as compare
 import desktop_legality as legality
+import desktop_points as points
 import desktop_role_duty as role_duty
 import desktop_tactical_analysis as tactical_analysis
 import fm27_tactic_pool
@@ -89,7 +90,7 @@ def plan(app, data, scenario, opponents, home_away):
             opponent_tactics.append(marks.get(mark[0]))
         contexts += [dict(base=base, entry=entries[mark], reverse=reverse, side=reverse, opponent=name,
                           **({'matchup': matchup} if matchup else {})) for reverse in range(1 + home_away)]
-    settings = dict(kind='compare', compare=compare.VERSION, side=0, home_away=home_away, tactics=tactics,
+    settings = dict(kind='compare', compare=compare.VERSION, figures=points.saved(), side=0, home_away=home_away, tactics=tactics,
                     opponent_names=names, opponent_tactics=opponent_tactics, contexts=contexts, seed_start=0, seed_step=1)
     app.require_prepared_inputs(len(tactics) * len(contexts))
     settings['shared'] = shared(app, settings, [base for _, _, base in opponents])

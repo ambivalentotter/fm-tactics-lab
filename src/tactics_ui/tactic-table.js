@@ -23,6 +23,7 @@
 //   [count key]: number,
 //   figures: {xg, xga, net, variance, freedom, gf, ga, points} or null,
 //   difference: {value, variance, freedom, shared} or null,   the row's value minus the reference's
+//   reference: false,         true for the row the differences are taken against
 //   unfolds: false,
 //   lines: [{title: '球队实力', items: [{label: html, figures, difference, [count key]}]}] or null
 // }
@@ -42,14 +43,20 @@ function tacticTableValue(row,key){
  if(key==='name')return row.name;
  if(key==='range')return tacticRange(row.figures,'net')?.[0];
  if(key==='delta')return row.difference?.value;
+ if(key==='delta-range')return tacticRange(row.difference,'value')?.[0];
  if(key==='shared')return row.difference?.shared;
  return key in row?row[key]:row.figures?.[key];
 }
+// The reference has no difference to itself: sorted by the difference it stands at the top, or at the bottom when
+// the smallest comes first. Other rows without a value stay last.
 function tacticTableSorted(model){
  const sort=model.sort;
  if(!sort)return model.rows;
+ const byDifference=sort.key.startsWith('delta');
  return [...model.rows].sort((x,y)=>{
   const a=tacticTableValue(x,sort.key),b=tacticTableValue(y,sort.key);
+  if(byDifference&&x.reference)return b==null?-1:sort.direction;
+  if(byDifference&&y.reference)return a==null?1:-sort.direction;
   if(a==null||b==null)return (a==null)-(b==null);
   return sort.direction*(sort.key==='name'?a.localeCompare(b,FM27I18n.language):a-b);
  });
@@ -76,7 +83,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+`<th${model.rangeNote?` title="${model.rangeNote}"`:''}>差值 95% 区间</th>`+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+sortHeader('delta-range','差值 95% 区间',model.rangeNote?`title="${model.rangeNote}"`:'',model.sort,'table-sort')+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;

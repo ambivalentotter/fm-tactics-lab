@@ -18,7 +18,7 @@ window.FM27I18n = (() => {
  const separators = ['\n','；',' · ','：','。'];
  // English after a number that is exactly 1, neither part of a longer number nor the end of a range: "1 match",
  // also with up to two words between ("1 more match"). A message whose verb changes too has an entry of its own for 1.
- const plural = /^(\s+(?:(?!(?:of|to|for|in|is|has|are|were|and|or|at|than|per)\b)[a-z-]+ ){0,2}?)(match|qualit|opponent|tactic|team|club|league|player|goalkeeper|starter|substitute|option|candidate|setup|seed|change|experiment|file|error|pair|worker|processor|role|instruction|position|attribute|point|day|minute|second|goal|record|start|replay|season|round|venue|card|preset|plan|item|group|value|time|dut|task)(?:es|ies|s)\b/;
+ const plural = /^(\s+(?:(?!(?:of|to|for|in|is|has|are|were|and|or|at|than|per)\b)[a-z-]+ ){0,2}?)(match|qualit|opponent|tactic|team|club|league|player|goalkeeper|starter|substitute|option|candidate|setup|seed|change|experiment|file|error|pair|worker|processor|role|instruction|position|attribute|point|day|minute|second|goal|record|start|replay|season|round|venue|card|preset|plan|item|group|value|time|dut|task|engine|attempt)(?:es|ies|s)\b/;
  const counted = (before,after) => /(?:^|[^\d.,–-])1\s*$/.test(before) ? after.replace(plural,(_,between,noun)=>between+noun+(/^(qualit|dut)$/.test(noun)?'y':'')) : after;
  // A message with its values.
  const filled = (text,value) => text.split('{}').reduce((out,part,index)=>{const before=out+value(index-1);return before+counted(before,part);});
@@ -131,7 +131,7 @@ window.FM27I18n = (() => {
   }
   text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `))
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
-   .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
+   .replace(/\s+([,;:.!?)])/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);
   text=text.replace(/^([a-z])/,(letter)=>letter.toUpperCase());

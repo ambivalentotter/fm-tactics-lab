@@ -36,7 +36,7 @@ async function openWindow(home,away){
  const team=(name,own)=>({name:name+' FC',...own,tactic_name:name}),body=new Dialog('body');
  Element.prototype.scrollIntoView=Element.prototype.scrollTo=()=>{};
  const c=vm.createContext({structuredClone,crypto:{randomUUID:()=>'id'+ ++number},FM27I18n:{translate:text=>text,label:text=>text},localStorage:{getItem:()=>null,removeItem(){}},
-  state:{teams:[team('Home',home),team('Away',away)],away_tactic_pool:{enabled:false,entries:[]}},saveMode:'free',view:'tactics',labKind:'role',catalog:{mentalities:[]},
+  state:{teams:[team('Home',home),team('Away',away)],away_tactic_pool:{enabled:false,entries:[]}},saveMode:'free',view:'tactics',labKind:'role',catalog:{mentalities:[],points:{least:100}},
   api:async()=>({rows:null}),save(){},toast(){},render(){},toolbar:()=>'',bind(){},esc:String,$:()=>null,$$:()=>[],ruleFindings:new Map(),entryFindings:()=>[],
   document:{createElement:tag=>new Dialog(tag),body,activeElement:null,addEventListener(){},removeEventListener(){}},
   playsList:()=>true,runButtonText:()=>'',runNoteText:()=>'',readKeptSetups:async()=>{},showFastMode(){},updateSaveTotal(){},estimateTacticRun(){},labPaneNow:null,

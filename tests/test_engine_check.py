@@ -44,8 +44,18 @@ class SlowEngine(stores.StoreInstallations):
         self.assertTrue(engine.initialize(self.root, self.game)['can_simulate'])
         self.assertEqual(len(self.asked), 2)
 
+    def test_another_folder_waits_until_the_check_has_ended(self):
+        engine.initialize(self.root, self.game)
+        other = self.install('other', 'steam', stores.reference('steam_27_2_1_')['reference_sha256'])
+        with self.assertRaisesRegex(ValueError, '正在检查比赛引擎'):
+            engine.initialize(self.root, other)
+        self.answer.set()
+        engine.settled()
+        with patch.object(engine, 'PATIENCE', 20):
+            self.assertEqual(engine.initialize(self.root, other)['selected_game_root'], str(other.resolve()))
+
     def test_a_check_that_never_ends_is_named_and_can_be_repeated(self):
-        with patch.object(engine, 'CHECK_LIMIT', .1), patch.object(engine, 'PATIENCE', 20):
+        with patch.object(engine, 'CHECK_LIMIT', .1), patch.object(engine, 'CHECK_WAIT', 0), patch.object(engine, 'PATIENCE', 20):
             status = engine.initialize(self.root, self.game)
         self.assertEqual((status['reason'], status['can_simulate']), ('check_timed_out', False))
         self.assertIn('仍未完成', status['message'])
@@ -55,6 +65,35 @@ class SlowEngine(stores.StoreInstallations):
         self.answer.set()
         with patch.object(engine, 'PATIENCE', 20):
             self.assertTrue(engine.initialize(self.root, self.game)['can_simulate'])
+
+    def test_a_check_that_crashed_is_repeated_and_a_refusal_is_not(self):
+        row = b'{"event": "native_engine_compatibility", "compatible": %s}'
+        good, refused, crashed = (0, row % b'true'), (99, row % b'false'), (0xC0000005, b'')
+        for answers, tries, code in (([crashed, good], 2, 0), ([refused, good], 1, 99), ([crashed] * 9, 3, 0xC0000005),
+                                     ([None, good], 2, 0), ([OSError('busy'), good], 2, 0)):
+            asked = []
+
+            def run(command, **options):
+                asked.append(command)
+                answer = answers[len(asked) - 1]
+                if answer is None:
+                    raise subprocess.TimeoutExpired(command, options['timeout'])
+                if isinstance(answer, OSError):
+                    raise answer
+                return subprocess.CompletedProcess(command, *answer, b'')
+            with patch.object(engine.subprocess, 'run', run), patch.object(engine, 'CHECK_WAIT', 0):
+                self.assertEqual((engine.ask_image(['x'], {})[0], len(asked)), (code, tries))
+
+    def test_what_a_run_repaired_is_added_to_the_experiment(self):
+        class Runner:
+            start_retries, engine_restarts, set_aside, replays, troubles = 0, 2, 1, {'a': 3}, [{'seed': 1}]
+        job = {'engine_restarts': 1}
+        repairs = app.Repairs(job, Runner)
+        repairs.note()
+        Runner.troubles = Runner.troubles + [{'seed': 2}]
+        repairs.note()
+        self.assertEqual(job, {'engine_restarts': 3, 'replayed_matches': 1, 'set_aside_matches': 1,
+                               'failure_history': [{'seed': 1}, {'seed': 2}]})
 
     def test_the_server_takes_the_result_over_when_it_comes(self):
         before = app.ENGINE_COMPATIBILITY, app.ENGINE_DLL_SHA256, dict(app.CATALOG)

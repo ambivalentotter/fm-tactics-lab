@@ -112,12 +112,12 @@ def _result(run, side):
             tuple(team.get(name) for name in ('shots', 'shots_on_target') for team in (own, other)))
 
 
-def _measures(row, turned):
-    """points.measures of one match, for the other side if ``turned``."""
+def _measures(measure, row, turned):
+    """The figures of one match by ``measure``, for the other side if ``turned``."""
     _, xg, xga, goals, conceded, (shots, against, on_target, against_on_target) = row
     if turned:
-        return points.measures(conceded, goals, xga, xg, against, shots, against_on_target, on_target)
-    return points.measures(goals, conceded, xg, xga, shots, against, on_target, against_on_target)
+        return measure.measures(conceded, goals, xga, xg, against, shots, against_on_target, on_target)
+    return measure.measures(goals, conceded, xg, xga, shots, against, on_target, against_on_target)
 
 
 def split_runs(settings, runs):
@@ -144,7 +144,7 @@ class Cells:
     """Averages and spread of each cell, from all of its matches or from the first ``limit[cell]``."""
 
     def __init__(self, settings, found, limit=None):
-        self.layout, self.scores = layout(settings), {}
+        self.layout, self.measure, self.scores = layout(settings), points.stored(settings), {}
         self.qualities = [row.get('matchup') for row in settings['contexts']]
         self.rows, self.matches = {}, {}
         for cell, matches in found.items():
@@ -202,10 +202,10 @@ class Cells:
         counts = [[len(self.matches[self.net[tactic][context][0]]) for context in contexts] for tactic in tactics]
         enough = min(map(min, counts)) > 1
         sizes = [math.fsum(1 / count for count in row) / len(contexts) ** 2 for row in counts] if enough else []
-        if not by_points or not enough or max(sizes) * points.LEAST > 1 + 1e-9:
+        if not by_points or not enough or max(sizes) * self.measure.least > 1 + 1e-9:
             return ({tactic: self.value(tactic, contexts) for tactic in tactics},
                     lambda a, b: self.spread(self.weights(b, contexts, -1., self.weights(a, contexts))), False)
-        weight = tuple(points.weights(sum(sorted(sizes)[:2])))
+        weight = tuple(self.measure.weights(sum(sorted(sizes)[:2])))
         scored = self._scored(weight)
         values = {tactic: math.fsum(scored[cell][1][turned] for cell, turned in (self.net[tactic][context] for context in contexts))
                   / len(contexts) for tactic in tactics}
@@ -223,25 +223,25 @@ class Cells:
                 part = (own * own * x + other * other * y + 2 * own * other * both) / count
                 variance += part
                 below += part * part / (count + 1)
-            return points.error(variance, below, values[a] - values[b], weight, uneven)
+            return self.measure.error(variance, below, values[a] - values[b], weight, uneven)
         return values, spread, True
 
     def _scored(self, weight):
         """{cell: (matches, averages, (variances, covariance))} of the points estimate of a match from its two sides."""
         if weight not in self.scores:
-            found = self.scores[weight] = {}
+            found = {}
             for cell, rows in self.matches.items():
                 if len(rows) < 2:
                     continue
-                factor = points.QUALITY.get(self.qualities[cell % self.layout.contexts], 1.)
-                a, b, c = weight[0], weight[1] * factor, weight[2] * factor
+                each = [w * factor for w, factor in zip(weight, self.measure.factors(self.qualities[cell % self.layout.contexts]))]
                 count, sides = len(rows), {turned for _, _, turned in self.layout.played[cell]}
                 means, offs = [0., 0.], [(), ()]    # the other side only where the match counts for both
                 for turned in sides:
-                    values = [a * x + b * y + c * z for x, y, z in (_measures(row, turned) for row in rows)]
+                    values = [sum(map(mul, each, _measures(self.measure, row, turned))) for row in rows]
                     means[turned] = math.fsum(values) / count
                     offs[turned] = [value - means[turned] for value in values]
                 found[cell] = count, means, [sum(map(mul, offs[one], offs[two])) / (count - 1) for one, two in ((0, 0), (1, 1), (0, 1))]
+            self.scores[weight] = found     # only when complete: several requests can ask for the same figures at once
         return self.scores[weight]
 
     def complete(self, tactic, contexts):
@@ -281,12 +281,19 @@ def _sure(rounds, look):
     return SURE * (FIRST / rounds if look <= rounds else (1 - FIRST) / 2 ** (look - rounds))
 
 
-def _behind(judged, tactics, sure):
+def _earlier(settings):
+    """Whether this is a plan of version 17 that drops tactics. It is played to its end by the rules it began with:
+    net xG, and the same limit for every tactic. They name the same tactics for the finished rounds as version 17 did."""
+    return settings['drop'] and 'looks' not in settings['plan']
+
+
+def _behind(judged, tactics, sure, limit=None):
     """(leader, tactics clearly behind it, {tactic: one-sided chance its difference to the leader was tested with}).
 
     The clearest difference comes first. It is held to what the largest difference among so many equal tactics
     exceeds with the chance ``sure``; once it passes, the next is held to the same with one tactic less, and the
     first that fails ends it. So no tactic is called behind one that is no better more often than that.
+    With ``limit`` every tactic is held to that alone.
     """
     values, spread, _ = judged
     leader, behind, chances = max(tactics, key=values.get), set(), {}
@@ -296,6 +303,8 @@ def _behind(judged, tactics, sure):
             variance, freedom = spread(leader, tactic)
             ahead = values[leader] - values[tactic]
             found.append((points.t_test_p(ahead / math.sqrt(variance), freedom) / 2 if variance else 1., tactic))
+    if limit is not None:
+        return leader, {tactic for chance, tactic in found if chance < limit}, {tactic: limit for _, tactic in found}
     passed = True
     for place, (chance, tactic) in enumerate(sorted(found)):
         if passed:
@@ -306,6 +315,11 @@ def _behind(judged, tactics, sure):
             behind.add(tactic)
         chances[tactic] = limit
     return leader, behind, chances
+
+
+def _alone(settings, sure):
+    """The limit every tactic is held to by the rules of version 17; None for the later ones."""
+    return min(sure / (len(settings['tactics']) - 1), .025) if _earlier(settings) else None
 
 
 def _strictest(sure, tactics):
@@ -338,9 +352,9 @@ def _matches(settings, each):
 
 def size(settings, matches):
     """Sets the plan: matches per tactic, rounded to whole cells. Returns what the form shows."""
-    plan = layout(settings)
-    first = max(LEAST, math.ceil(points.LEAST / plan.contexts))    # from here on estimated points judge, and dropping starts
-    each = max(LEAST, round(matches / plan.contexts), first if matches >= points.LEAST else 0)
+    plan, enough = layout(settings), points.stored(settings).least
+    first = max(LEAST, math.ceil(enough / plan.contexts))    # from here on estimated points judge, and dropping starts
+    each = max(LEAST, round(matches / plan.contexts), first if matches >= enough else 0)
     settings['plan'] = dict(each=each, rounds=1)
     if settings['drop']:
         looks = sorted({look for look in (max(first, each // 4), each // 2) if first <= look <= each // 2})
@@ -351,8 +365,9 @@ def size(settings, matches):
 
 
 def _rounds(settings, found):
-    """Replays the finished rounds. Returns (matches each tactic needs per cell, state)."""
-    plan, count = settings['plan'], len(settings['tactics'])
+    """Replays the finished rounds. Returns (matches each tactic needs per cell, state, {tactic that left early: the
+    one-sided chance it was tested with})."""
+    plan, count, limits = settings['plan'], len(settings['tactics']), {}
     each, out, number, waiting = [plan['each']] * count, {}, 1, False
 
     def full(need):
@@ -363,16 +378,17 @@ def _rounds(settings, found):
         return [out[tactic][1] if tactic in out else left for tactic in range(count)]
 
     if settings['drop']:
-        # Plans of older versions do not name their looks.
-        looks = plan.get('looks', [plan['each'] // 4, plan['each'] // 2])
+        looks = [plan['each'] // 4, plan['each'] // 2] if _earlier(settings) else plan['looks']
         for number, look in enumerate(looks, 1):
             each = needed(look)
             if not full(each):
                 waiting = True
                 break
             cells, still = Cells(settings, found, layout(settings).targets(each)), [tactic for tactic in range(count) if tactic not in out]
-            _, behind, _ = _behind(cells.judged(still, range(len(settings['contexts']))), still, _sure(plan['rounds'], number))
+            sure, judged = _sure(plan['rounds'], number), cells.judged(still, range(len(settings['contexts'])), not _earlier(settings))
+            _, behind, chances = _behind(judged, still, sure, _alone(settings, sure))
             out.update({tactic: (number, each[tactic]) for tactic in behind})
+            limits.update({tactic: chances[tactic] for tactic in behind})
             if len(out) == count - 1:
                 break
         else:
@@ -388,13 +404,13 @@ def _rounds(settings, found):
         each = [value + more['each'] if tactic in more['tactics'] else value for tactic, value in enumerate(each)]
         number = plan['rounds'] + part
     return each, dict(round=number, rounds=plan['rounds'] + len(settings.get('more', [])),
-                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)])
+                      dropped=[out[tactic][0] if tactic in out else None for tactic in range(count)]), limits
 
 
 def evaluate(settings, runs):
     """The results so far and the matches still to play, as [(label, seed)]."""
     found = split_runs(settings, runs)
-    each, state = _rounds(settings, found)
+    each, state, limits = _rounds(settings, found)
     targets, plan = layout(settings).targets(each), layout(settings)
     # Match by match through all cells, so that a stop at any time leaves them equally filled.
     needs = [(label(settings, cell), seed(settings, cell, number))
@@ -414,14 +430,13 @@ def evaluate(settings, runs):
         # A tactic that left early was behind then, and stays so unless it was given more matches.
         again = {tactic for part in settings.get('more', []) for tactic in part['tactics']}
         left = {tactic for tactic in tactics if state['dropped'][tactic] and tactic not in again}
-        sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere)
-        leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure)
+        sure, judged = _sure(settings['plan']['rounds'], state['round']), cells.judged(tactics, everywhere, not _earlier(settings))
+        leader, behind, chances = _behind(judged, [tactic for tactic in tactics if tactic not in left], sure, _alone(settings, sure))
         # The ranges of the differences to the leader use the limits of the verdict, so the two agree. A tactic
-        # that left early is not tested again; its range gets the strictest limit.
-        strictest = _strictest(sure, plan.tactics)
+        # that left early is not tested again; its range keeps the limit it was tested with.
         _estimates(table, judged, leader)
         table.update(leader=leader, behind=sorted(behind | left),
-                     **_differences(judged, leader, {tactic: chances.get(tactic, strictest) for tactic in tactics}))
+                     **_differences(judged, leader, {**limits, **chances}))
     table['groups'] = _groups(settings, cells, everywhere)
     return table
 
@@ -472,7 +487,7 @@ def groups(settings):
 
 def add(settings, table, tactics, matches):
     """More matches for some tactics of a finished comparison. Returns how many will be played."""
-    if table['stage'] != 'done' or settings['drop'] and 'looks' not in settings['plan']:    # older versions dropped by other rules
+    if table['stage'] != 'done' or _earlier(settings):
         raise ValueError('此实验不能追加比赛')
     if (not isinstance(tactics, list) or not tactics or len(set(tactics)) != len(tactics)
             or any(type(tactic) is not int or not 0 <= tactic < len(settings['tactics']) for tactic in tactics)

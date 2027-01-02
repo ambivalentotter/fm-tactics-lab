@@ -36,8 +36,10 @@ learned from the matches. The recommended tactic is the one with the best cautio
 CAUTION standard errors (and PRICE for each change when more than roles is searched), so a change without support of its own is left out, and a strong
 tactic may keep all its settings. Two players who swap places in one phase are one change throughout: proposed, judged,
 paid for, removed and listed as one, with an effect of their own that all role choices for the two share. A few options may have a large effect of their own: the matches say which.
-The model's own gain of the best of many candidates is too high, most of all after the first round, when its tactic
-has changes that were never played together. So the estimate is a share of it (HONEST), and its error grows with it (FAR).
+The model's own gain of the best of many candidates is too high, most of all after the first round: its tactic has
+changes that were never played together, and the user's own tactic is not played in the search. So the estimate lies
+between the model's gain and what such picks were worth where nothing supports them (UNTRIED). The less sure the model
+is of the gain, the nearer it is to the second (HALF), and the wider its range (OFF). Early on it can be below 0.
 
 settings['start'] (optional) holds effects learned from earlier matches, {'role|0|Winger': [value, sd], ...}.
 They are a starting point only: the search weighs "true as given", "half true" and "worthless" by how well
@@ -51,8 +53,6 @@ import desktop_points
 
 VERSION = 12
 SD = 1.32               # xG difference per match within a block
-UNIT = {'xg': 1., 'points': .624}   # settings['measure']: what one xG is worth in it. Every other figure here is in xG
-SPREAD = {'xg': SD, 'points': math.sqrt(desktop_points.LUCK[2][2]) / UNIT['points']}    # luck of one match, before the matches show it
 MAX_OPTIONS = 2500
 FIRST = .4              # first round, as a share of the search
 ROUND = 250             # least wanted size of a later round: each round waits for its slowest match
@@ -63,9 +63,10 @@ CHANGED = {'cell': .35, 'player': .12, 'team': .35, None: .4}   # chance that ro
 MOVES = 3               # players moved per phase in one tactic
 CHAINS_TRIED = 8        # chains of two or three moves tried for a tactic
 ADDED = 6               # single moves tried beside those it has
-HONEST = .6             # share of the model's gain that fresh matches confirmed
-DOUBT = .2              # and how far they were off, in xG
-FAR = .5                # and as a share of the model's gain
+# The estimate shown, in xG. Fitted to later and fresh matches about the picks of every round of 17 searches from 15 tactics.
+HALF = .12              # standard error at which half of the model's gain counts
+UNTRIED = -.25          # what a pick is worth if the model knows nothing about it
+OFF = .25               # and how far such picks are from that
 CAUTION_WIDE = 1.       # when more than roles is searched: more options, more chances to be fooled
 PRICE = .01             # xG each change must add, unless only roles are searched
 WIDE_LEAST = 2000       # fewest search matches when more than roles is searched (a budget of 2,500)
@@ -90,6 +91,17 @@ PLACES = {'GK': (50, 92), 'DR': (86, 76), 'DL': (14, 76), 'DC': (50, 78), 'DCR':
           (91, 62), 'WBL': (9, 62), 'DMC': (50, 61), 'DMR': (67, 61), 'DML': (33, 61), 'MR': (89, 45), 'ML': (11, 45), 'MC':
           (50, 45), 'MCR': (67, 45), 'MCL': (33, 45), 'AMR': (88, 28), 'AML': (12, 28), 'AMC': (50, 28), 'AMCR': (67, 28),
           'AMCL': (33, 28), 'ST': (50, 12), 'STR': (67, 12), 'STL': (33, 12)}   # on the pitch, per cent
+
+
+def in_measure(settings):
+    """(what one xG is worth in the measure of the search, luck of one match in xG before the matches show it).
+
+    Everything else in this file is in xG.
+    """
+    if settings.get('measure') != 'points':
+        return 1., SD
+    measure = desktop_points.stored(settings)
+    return measure.figures['xg_worth'], measure.spread / measure.figures['xg_worth']
 
 
 def factor_groups(options):
@@ -513,8 +525,8 @@ class learn:
             told.append(bool(known))
             usual.append(known[0] if known else USUAL.get(kind, 0.))
             spread.append(max(known[1], 1e-3) if known else space.size(name))
-        measure = settings.get('measure', 'xg')
-        self.usual, unit, self.luck = usual, UNIT[measure], SPREAD[measure]
+        unit, luck = in_measure(settings)
+        self.usual, self.luck = usual, luck
         gram, right, total = [[0.] * size for _ in range(size)], [0.] * size, 0.
         groups = {}
         for row, context, value in matches:
@@ -595,7 +607,7 @@ class learn:
         chosen = self._cautious(self._pick(self.effects))
         self.best = dict(options=list(chosen), changes=[list(c) for c in space.changes(chosen)])
         gain, error = self._gain([chosen])[0]
-        self.estimate = (unit * HONEST * gain, unit * math.hypot(HONEST * error, DOUBT, FAR * gain)) if chosen else None
+        self.estimate = _shown(gain, error, unit) if chosen else None
 
     def _promising(self, gram, right, usual, spread):
         """Features to keep when many options would get a part of their own; None keeps all."""
@@ -835,6 +847,12 @@ class learn:
                 piece.append((sum(mean[self.blocks + name] * x for name, x in vector.items()), _forward(lower, load)))
             self._pieces[key] = piece
         return self._pieces[key]
+
+
+def _shown(gain, error, unit=1.):
+    """(gain, standard error) to show for a pick, from the model's own."""
+    known = 1 / (1 + (error / HALF) ** 2)
+    return unit * (known * gain + (1 - known) * UNTRIED), unit * OFF * math.sqrt(1 - known)
 
 
 def _large(lower, mean, size, usual, i, rare):

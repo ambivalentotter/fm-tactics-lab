@@ -177,11 +177,11 @@ class Plan(unittest.TestCase):
         self.assertEqual(estimates(compare.split(made, lambda: runs, table, 'underdog')), [None] * 3)
 
     def test_a_part_of_a_table_judged_by_net_xg_is_judged_by_it_too(self):
-        made = settings(3, 4, each=25)
+        made = settings(3, 4, shared=False, each=25)
         runs, table = play(made, lambda *_: 0)
         for row in table['tactics']:
             del row['estimate']    # as finished before version 19
-        part = compare.split(made, lambda: runs, table, None, 'H')
+        part = compare.split(made, lambda: runs, table, None)
         self.assertEqual(estimates(part), [None] * 3)
         # The range of a difference is that of net xG: with separate matches the variances add up.
         self.assertAlmostEqual(part['pairs'][1][0][0], sum(part['tactics'][tactic]['figures'][2] for tactic in (0, 1)), 6)
@@ -263,6 +263,15 @@ class Plan(unittest.TestCase):
         _, table = play(made, lambda tactic, context: -3. * (tactic > 0))
         self.assertEqual((table['stage'], table['matches']), ('done', 5 * 6 * 20))
 
+    def test_the_range_of_a_tactic_that_left_early_agrees_with_it_being_behind(self):
+        # All others leave after the first round, some of them only just: nothing is played after that.
+        _, table = play(settings(8, 3, False, 80, True), lambda tactic, context: -.75 * (tactic > 0))
+        self.assertEqual(table['dropped'], [None] + [1] * 7)
+        ahead = [-estimates(table)[tactic] / table['pairs'][tactic][0][0] ** .5 for tactic in range(1, 8)]
+        self.assertLess(min(ahead), max(table['critical'][1:]))
+        for one, critical in zip(ahead, table['critical'][1:]):
+            self.assertGreater(one, critical)
+
     def test_dropping_waits_for_100_matches_per_tactic(self):
         # Six contexts: 17 matches in each are the first with 100 per tactic.
         for each, looks in ((80, [20, 40]), (40, [17, 20]), (34, [17]), (33, [])):
@@ -279,6 +288,22 @@ class Plan(unittest.TestCase):
         self.assertEqual((table['stage'], estimates(table)), ('done', [None] * 5))
         self.assertRaises(ValueError, compare.add, made, table, [0], 12)
 
+    def test_a_plan_of_version_17_keeps_what_was_dropped_and_ends_by_its_own_rules(self):
+        made = settings(6, 2, False, 40, True)
+        made['plan'] = dict(each=40, rounds=3, total=960)    # as version 17 saved it
+        strength = lambda tactic, context: -.3 * tactic
+        # What version 17 decides from the same matches, after each of its rounds.
+        ends = {240: (2, [None, None, None, None, 1, 1]), 400: (3, [None, None, None, 2, 1, 1]), 952: (3, [None, None, None, 2, 1, 1])}
+        for pause, (number, dropped) in ends.items():
+            runs, table = play(made, strength, stop=pause)
+            self.assertEqual((len(runs), table['round'], table['dropped']), (pause, number, dropped))
+        # Paused in the middle of a round, it goes on with the same matches and ends within its plan.
+        for pause in (100, 300, 700):
+            runs, table = play(made, strength, play(made, strength, stop=pause)[0])
+            self.assertEqual((table['stage'], len(runs), table['dropped']), ('done', *(952, ends[952][1])))
+            self.assertEqual((table['leader'], table['behind'], estimates(table)), (0, [2, 3, 4, 5], [None] * 6))
+            self.assertEqual(table['critical'], [None, 2.7979, 2.7978, 2.8342, 2.9337, 2.925])
+
     def test_estimated_points_judge_from_100_matches_on(self):
         for shared in (False, True):
             made = settings(4, 4, shared, 13)
@@ -292,12 +317,12 @@ class Plan(unittest.TestCase):
                 away = made['contexts'][cell[1]]['side']
                 row = compare._result(run, away)
                 for tactic, context, turned in plan.played[cell[0] * plan.contexts + cell[1]]:
-                    found.setdefault(tactic, {}).setdefault((context, 0, 'even'), []).append(compare._measures(row, turned))
-            ready = [{key: compare.points.summary(rows) for key, rows in found[tactic].items()} for tactic in range(4)]
+                    found.setdefault(tactic, {}).setdefault((context, 0, 'even'), []).append(compare._measures(compare.points.now(), row, turned))
+            ready = [{key: compare.points.now().summary(rows) for key, rows in found[tactic].items()} for tactic in range(4)]
             for tactic in range(4):
                 if tactic == leader:
                     continue
-                gap, low, high = compare.points.of_pair(ready[leader], ready[tactic])
+                gap, low, high = compare.points.now().of_pair(ready[leader], ready[tactic])
                 self.assertAlmostEqual(estimates(table)[tactic], gap, 3)
                 variance, freedom = table['pairs'][max(tactic, leader)][min(tactic, leader)]
                 if not shared:
@@ -440,6 +465,18 @@ class Experiment(HistoryCase):
     def work(self):
         function, *args = self.submitted.pop(0)
         function(*args)
+
+    def test_a_comparison_with_the_teams_of_the_board_says_how_strong_they_are(self):
+        made, board = entries(5), request([], [])['scenario']
+        for side, level in enumerate((75, 54)):
+            for player in board['teams'][side]['players']:
+                player['attributes'] = [20] * 15 + [level] * 54
+        board['away_tactic_pool'] = {'profile': fm27_tactic_pool.PROFILE, 'enabled': True, 'entries': made[3:]}
+        for more, expected in (({'players': 'edited', 'matchups': []}, {'own': [75], 'other': 54, 'standard': False}), ({}, None)):
+            job = self.begin(tactics=made[:3], opponents=made[3:], scenario=board, **more)
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
+            self.work()
+            self.assertEqual(self.get('/api/jobs/' + job['id']).get('board_teams'), expected)
 
     def test_the_form_learns_the_size(self):
         made = entries(4)

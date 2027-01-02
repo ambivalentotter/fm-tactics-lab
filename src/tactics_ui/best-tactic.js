@@ -5,7 +5,7 @@ const bestKinds=[['role','角色'],['position','位置'],['player','个人指令
 const bestPhases=['有球','无球'];
 const bestDepths=[2500,5000,10000];
 const bestCount=value=>Number(value).toLocaleString('en-US');
-const bestSigned=value=>(value>0?'+':'')+value.toFixed(2);
+const bestSigned=value=>{const text=value.toFixed(2);return Number(text)>0?'+'+text:text.replace('-0.00','0.00');};
 
 // One change is one row; two players who swap places are one change of two options.
 function bestChange(...options){
@@ -18,12 +18,13 @@ function bestChange(...options){
 }
 // The changes of a tactic as the user reads them; reports saved before there were swaps list options only.
 const bestChanges=found=>found.changes??found.options.map(option=>[option]);
-// The proof against each opponent, and at each team quality if there are several; home and away count together.
+// The proof against each opponent, and at each team quality if there are several; home and away count together. The
+// server estimates the points of such a row (desktop_best_tactic.proof_look); reports saved before it did have none.
 function bestOpponents(blocks,contexts){
  const rows=new Map();
- for(const {context,matches,...figures} of blocks){
+ for(const {context,matches,estimate=null,...figures} of blocks){
   const {opponent,matchup,base}=contexts[context],key=base??JSON.stringify([opponent,matchup]);
-  if(!rows.has(key))rows.set(key,{opponent,matchup,matches:0,own:0,new:0,gain:0});
+  if(!rows.has(key))rows.set(key,{opponent,matchup,estimate,matches:0,own:0,new:0,gain:0});
   const row=rows.get(key),all=row.matches+matches;
   for(const name of ['own','new','gain'])row[name]=all?(row[name]*row.matches+figures[name]*matches)/all:0;
   row.matches=all;
@@ -32,7 +33,7 @@ function bestOpponents(blocks,contexts){
 }
 // What the matches of the search say about its best tactic so far. Shown until the proof has figures.
 function bestEstimate(best,settings,running){
- const note='<p class="tiny muted">这是搜索的估计，尚未证实。</p>';
+ const note=`<p class="tiny muted">${best?.gain<0?'这是搜索的估计，尚未证实。搜索初期，估计可能低于 0。':'这是搜索的估计，尚未证实。'}</p>`;
  if(!best)return running?'<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">第一轮搜索结束后才有估计。</p>':'';
  if(!best.options.length)return '<p class="best-verdict unclear best-estimate">目前最佳战术与原战术相比：—</p><p class="tiny muted">目前没有看起来更好的战术。</p>';
  if(best.gain==null)return '';
@@ -50,12 +51,12 @@ function bestReport(job){
  const first=table.proof,again=table.again,second=again?.gain!=null,proof=second?again:first,measured=proof?.gain!=null;
  const done=table.stage==='done',none=done&&table.result?.verdict==='none',offer=!earlier&&job.status==='complete'&&done?table.result?.offer:null;
  const rest=['rest','again_rest'].includes(offer?.kind);
- const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。做两次验证时，没有提升的战术有两次机会因运气被判为更好。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
+ const more=offer?`<button type="button" class="button" data-starts="more" data-best-more="${offer.kind}" data-best-job="${job.id}" data-best-search="${offer.search}" data-best-proof="${offer.proof}" data-best-smallest="${offer.smallest}" title="${rest?'用于更准确地了解差异有多大。打满后以最后的区间为准，结论也可能改变。':'每次验证各有自己的 95% 区间。如果所有改动都毫无作用，按模拟，一次验证约有 3% 至 4% 的机会误判为更好，两次验证约有 4% 至 5%；保守估计最多约 7% 和 11%。用同一战术重新开始实验，每次都会增加误判为更好的机会。'}">${rest?`打满验证：再赛 ${bestCount(offer.matches)} 场`:offer.kind==='proof'?`进一步验证：最多再赛 ${bestCount(offer.matches)} 场`:`继续搜索：再赛 ${bestCount(offer.search)} 场，找到战术后再用最多 ${bestCount(offer.proof)} 场验证`}</button>`:'';
  // Matches of this proof are still to come, also where the rest of an ended one is played: no final words yet.
  const live=abPlaying(job)&&(!done||/rest$/.test(settings.more?.at(-1))),proven=proof?.verdict==='better'&&!live;
  const checking=table.stage==='again'?again:proof;
  // A finished table on a run that is queued or running: matches were added and the finished ones are being checked again.
- const progress=done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`;
+ const progress=resumeNote(job)||(done&&running?'正在核对已完成的比赛，然后继续':done?'分析完成':table.stage==='search'?`第 1 步，共 2 步 · 搜索 · 第 ${table.round}/${table.rounds} 轮`:table.stage==='again'?`追加验证 · 第 ${Math.min(checking.look+1,checking.looks)}/${checking.looks} 次检查`:`第 2 步，共 2 步 · 验证 · 第 ${Math.min(proof.look+1,proof.looks)}/${proof.looks} 次检查`);
  const firstLine=again&&first.won?`<p class="tiny muted">第一次验证没有得出结论：估计积分差 ${bestSigned(first.gain)}（95% 区间 ${bestSigned(first.low)} ～ ${bestSigned(first.high)}），各 ${bestCount(first.matches.own)} 场。只有追加的验证决定结果，两次验证不合并。</p>`:'';
  let verdict='';
  // Nothing found: no figures, only the offer to search further.
@@ -94,9 +95,9 @@ function bestReport(job){
  <tbody>${bestChanges(best).map(change=>bestChange(...change.map(index=>settings.options[index]))).join('')}</tbody></table></div>`:'';
  const buttons=[best?.options.length?`<button type="button" class="button${proven?' primary':''}" data-best-save="${job.id}">${proven?'保存新战术':unproven?'导出试过的战术':'导出此战术'}</button>`:'',
   running&&measured&&(!again||second)?`<button type="button" class="button" data-best-stop="${job.id}">停止并保留此结果</button>`:''].join('');
- const against=measured?bestOpponents(proof.blocks,settings.contexts):[],several=new Set(against.map(row=>row.matchup)).size>1;
- const blocks=against.length>1?`<details data-fold-key="best-blocks"><summary>各对手净 xG</summary><div class="table-scroll"><table><thead><tr><th>对手</th>${several?'<th>球队实力</th>':''}<th>原战术净 xG</th><th>新战术净 xG</th><th>差异</th><th>场数</th></tr></thead>
- <tbody>${against.map(row=>`<tr><td>${row.opponent==='当前对手'?row.opponent:`<span translate="no">${esc(row.opponent??'')}</span>`}</td>${several?`<td>${labMatchupNames[row.matchup]}</td>`:''}<td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestSigned(row.gain)}</td><td>${bestCount(row.matches)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+ const against=measured?bestOpponents(proof.blocks,settings.contexts):[],several=new Set(against.map(row=>row.matchup)).size>1,estimated=against.some(row=>row.estimate);
+ const blocks=against.length>1?`<details data-fold-key="best-blocks"><summary>各对手的结果</summary><div class="table-scroll"><table><thead><tr><th>对手</th>${several?'<th>球队实力</th>':''}${estimated?'<th title="估计积分需要每套至少 100 场">估计积分差</th><th>95% 区间</th>':''}<th>净 xG 差</th><th>原战术净 xG</th><th>新战术净 xG</th><th>每套场数</th></tr></thead>
+ <tbody>${against.map(row=>`<tr><td>${row.opponent==='当前对手'?row.opponent:`<span translate="no">${esc(row.opponent??'')}</span>`}</td>${several?`<td>${labMatchupNames[row.matchup]}</td>`:''}${!estimated?'':row.estimate?`<td>${bestSigned(row.estimate[0])}</td><td>${bestSigned(row.estimate[1])} ～ ${bestSigned(row.estimate[2])}</td>`:'<td>—</td><td>—</td>'}<td>${bestSigned(row.gain)}</td><td>${bestSigned(row.own)}</td><td>${bestSigned(row.new)}</td><td>${bestCount(row.matches/2)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
  const history=table.history?.length?`<details data-fold-key="best-history"><summary>搜索过程</summary><div class="table-scroll"><table><thead><tr><th>轮次</th><th>搜索场数</th><th>改动数</th></tr></thead>
  <tbody>${table.history.map(row=>`<tr><td>${row.round}</td><td>${bestCount(row.matches)}</td><td>${bestChanges(row).length}</td></tr>`).join('')}</tbody></table></div></details>`:'';
  // Only the matches of a further search or a second proof are added ones; the rest of a proof belongs to the plan.
@@ -107,10 +108,11 @@ function bestReport(job){
   :`${options} 项可搜索的改动 · 共 ${bestCount(plan.total)} 场：搜索 ${bestCount(plan.search)} 场，验证 ${bestCount(plan.proof)} 场`;
  // A search by points cannot learn from a match without goals or shots. It is part of the matches above, and named here.
  const left=table.unusable?`<p class="tiny muted">未计入搜索的比赛：${bestCount(table.unusable)} 场，没有进球、射门或射正数据。</p>`:'',
-  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据。</p>`:'';
+  unproved=proof?.unusable?`<p class="tiny muted">未计入验证的比赛：${bestCount(proof.unusable)} 场，没有进球、射门或射正数据，或双方种子不同。</p>`:'';
  // The verdict leads; what was searched and under which conditions follows the changes.
  const found=`${buttons?`<div class="best-actions">${buttons}</div>`:''}${changes}`;
- return head(progress)+`${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
+ const start=job.started_from||job.series?.tactic||Object.values(job.variant_names||{})[0];
+ return head(progress)+`${start?`<p class="best-start"><span>原战术：</span><b translate="no">${esc(start)}</b></p>`:''}${earlier?'<p class="notice">由早期版本生成，此版本无法继续。</p>':''}${verdict}${playing}${tried&&found?`<details data-fold-key="best-tried"><summary>试过的战术</summary>${found}</details>`:found}
  <p>${size}</p>${left}${unproved}
  ${labConditionsSummary(settings)}${blocks}${history}</div></section>`;
 }

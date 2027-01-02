@@ -3,7 +3,6 @@
   "productName": "FM27 Tactics Lab",
   "version": "1.216.0",
   "identifier": "com.fmtacticslab.fm27",
-  "build": { "frontendDist": "../src/tactics_ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [

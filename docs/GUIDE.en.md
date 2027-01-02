@@ -35,7 +35,7 @@ A complete plan that breaks the rules opens only after you have seen and accepte
 
 ## What to run
 
-The button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, players, attributes, set pieces, takers and opposition instructions. With **Tactic list** the ticks in the list are played. The ticks stay when you switch. The window also shows the total number of matches and, for a comparison, how wide the 95% range will be.
+The button beside **Matches** in the bottom bar shows what the next run plays. Click it to change that. With **Home v Away** the two teams on the board play each other, each with its own tactic, set pieces, takers and opposition instructions; their own players and attributes play when **Team quality** is **Teams as on the board**. With **Tactic list** the ticks in the list are played. The ticks stay when you switch. The window also shows the total number of matches and, for a comparison, how wide the 95% range will be.
 
 ![Tactic list with one tactic to test and one opponent](screenshots/tactic-list.png)
 
@@ -53,7 +53,7 @@ Every tactic is played by the team on the board, with its set pieces, takers and
 
 Both are in **Options** at the bottom.
 
-- **Team quality:** instead of the edited squads, both teams get standard players, and the tested team is the underdog, even or the favourite. Tick one or several.
+- **Team quality:** both teams get standard players with full position familiarity, and the tested team is the underdog, even or the favourite. Tick one or several. **Evenly matched** (CA 138 v 138) is set at first, and your choice is remembered. With **Teams as on the board** the players you see on the board play, with their own attributes. The bar, the **What to run** window and the results then show the average attribute of both starting elevens, and say so if they differ.
 - **Venue:** unchanged means home matches only. **Home and away** plays every setup at both venues. Choose it if the result is meant for a whole season.
 
 ## Running matches
@@ -69,6 +69,8 @@ Set the matches in the bottom bar, then select **Run matches**. **Matches** coun
 | Fast mode off | Also collects and checks scorers, assists and cards |
 
 **Fast mode still runs complete detailed matches.** Only the collection of events differs.
+
+**Faults are repaired during the run.** An engine that crashes or stands still is started again, and a match that did not finish or failed its checks is played again with the same seed. After three failed tries a match with another seed takes its place, so every tactic keeps the same number of matches against each opponent. Where matches are compared in pairs with the same seed, that pair is left out of the comparison on both sides. The line under the progress counts these repairs. The run ends with an error only when that match fails three more times, or when engines end five times in a row without any match being finished; the message names the cause.
 
 ### Queue and several experiments at once
 
@@ -109,7 +111,7 @@ Tick two or more tactics to test in the tactic list and run. They are compared b
 
 Use A/B when more than the tactic changes. In the **What to run** window of the bottom bar choose **Home v Away** and click **Save this setup as A**. Then change anything about the home team: tactic, starting places, attributes, set pieces, takers or opposition instructions. With **Run A/B** ticked, A and the setup on the board, B, play on the same seeds against the same opponents: the away team on the board, or the ticked opponents of the list. The window and the results page list what B has different from A, and the results give the estimated points of B minus A with their 95% range. A is kept between sessions; you can view it, put it back on the board or remove it.
 
-With a team quality chosen, A and B use the same standard players, so different players do not count. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
+With a team quality chosen, as it is at first, A and B use the same standard players, so different players do not count. To compare players, lineups or attributes, choose **Teams as on the board**. In save match mode A is the tactic as imported from the save or a setup you saved yourself, and the opponents are those chosen from the save.
 
 ### Tactic record
 
@@ -117,7 +119,7 @@ Experiment results has two tabs. **One experiment** shows the experiments one by
 
 A tactic is its mentality, team instructions, positions, roles, player instructions and opposition instructions, whatever its name. Other players, another line-up, or other set pieces, takers and captains are another setup of the same tactic, so A and B of a comparison that differ only in these count for one tactic and are told apart in the open row. Every match counts from the tactic's own side, also where it was the opponent, and a match that two experiments played counts once. Changed versions that a lab or search only tried are left out unless you add them.
 
-**Tactics with the same name.** If several different tactics share a name, the one played first keeps the bare name. After the name of every other one stands what sets it apart from the first: the formation, otherwise up to three changes, and "+4" for four more. Only when nothing else tells them apart is it the date. A tactic found by Find best tactic says which tactic it came from and what was changed. Hover over the name to see everything. The saved names do not change, and the words stay the same when more tactics are added.
+**Tactics with the same name.** If several different tactics share a name, the one played first keeps the bare name. After the name of every other one stands what sets it apart from the first: the formation, otherwise up to three changes, and "+4" for four more. Only when nothing else tells them apart is it the date. A tactic found by Find best tactic says what was changed, and which tactic it came from if its name does not. Hover over the name to see everything. The saved names do not change, and the words stay the same when more tactics are added.
 
 ### Detailed analysis
 
@@ -189,18 +191,18 @@ All numbers are made up; the results were worked out with the app's own formula.
 | Goal score | 1.756 | 1.934 | +0.178 | 8.4% |
 | Calm score | 1.811 | 1.910 | +0.099 | 91.6% |
 
-xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match, 95% range −0.027 to +0.238. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.031 to +0.189.
+xP = 0.084 × 0.178 + 0.916 × 0.099 = **+0.106** points per match. With the usual luck of matches its 95% range is −0.05 to +0.26. The range contains 0, so the app reports no clear difference, although B won 39 points more in its 200 matches. Had both played as underdogs, the same matches would give +0.079, with a range of −0.05 to +0.21.
 
 ### At least 100 matches per tactic
 
 With fewer matches the formula has not been checked, and luck is larger than most gaps between tactics. Below 100 matches per tactic the xG difference decides, and the page says "Estimated points need 100 matches each". With three or more tactics, xP takes over once every one of them has 100 matches. The labs are an exception, see [below](#where-it-is-used).
 
-100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500.
+100 is the least, not a good choice for small gaps. In simulations with two tactics, a true gap of 0.20 points per match was found in 80% of runs with about 250 matches per tactic, 0.15 with about 550, and 0.10 with about 1,500. At home only the same numbers found it in 76% to 80%.
 
 ### Reading the 95% range
 
 - The whole range is above 0: the tactic counts as better under these conditions. Below 0: as worse. For two equally good tactics this happens by luck in about 5% of cases.
-- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations.
+- The 5% holds for the final verdict, when all matches are played. What a comparison says so far is off more often: in A/B runs with two equal tactics a false lead showed at some point between matches 10 and 99 per tactic in 30% of simulations, and between matches 100 and 500 in about 20%.
 - The range contains 0: there is no clear difference yet. That does not show that the two are equally good.
 - The middle is the best estimate, but every value in the range is possible.
 - With three or more tactics, the ranges against the first tactic are wider: the chance that any tactic is wrongly shown as behind is at most 5% in all. Against another reference a range applies to that pair alone.
@@ -230,10 +232,10 @@ With home matches only, xP is the gap per home match, and the page says "per hom
 | Three or more tactics | the ranking, which tactics are behind and which are dropped early |
 | Two tactics, A/B | the verdict |
 | Find best tactic | the search learns from the calm score; the proof and the final round are judged by xP |
-| Role, position, instruction and attribute tests | the verdict, by the calm score alone |
+| Role, position, instruction and attribute tests | the verdict |
 | Number of matches | the expected range shown before a run and the target of the automatic plan |
 
-The one-change tests count every match by its calm score, with the factor for unequal teams, and show a running estimate below 100 matches too. Their range does not contain what the calm score misses about a tactic, about 0.04 points per match.
+The one-change tests use the same weights and the same error, and show a running estimate below 100 matches too. Their confidence allows for the luck of the matches and for what xP misses about a tactic.
 
 The xG difference stands beside xP in these results. It alone fills the table of opponents, and it decides below 100 matches. The results of a single tactic, the tactic record and seasons describe what was played and show no xP: points won and, except for seasons, the xG difference.
 
@@ -262,7 +264,7 @@ It rests on 148 tactics of eight kinds with 90,533 matches between even teams, c
 
 The **Lab** page in the left menu starts with Find best tactic. Beside it are five tests of one change: role, position and role, player instructions, team instructions, and attributes. They test the team on the board against the opponents ticked in the tactic list.
 
-- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes.
+- **Automatic** plan: you choose the smallest gap in estimated points per match that matters to you and the confidence (80, 90, 95 or 99%). The app screens many changes at once, plays those that are left again on fresh matches, and stops each one as soon as it is settled. The form shows the expected number of matches. The smaller the gap, the more matches it takes: at 95%, one change takes about 490 matches for a gap of 0.22, 2,600 for 0.11 and 16,800 for 0.05. If a gap needs more than 100,000, the form says so beside it and names the smallest one that fits.
 - **Set match counts manually** keeps fixed counts: every option is played, then by default the two best of each setting are played again on new seeds.
 
 In the results of the automatic plan, **Real signal** means that the change was proven at the chosen confidence. **Not proven** means that no gain was shown, not that the change does nothing. A change is tested alone, in your tactic. Two proven changes together need not bring the sum of both, so compare the finished tactic with the old one.
@@ -293,9 +295,13 @@ The first tab of the **Lab** page searches for a better tactic among the changes
 - **Ahead so far** or **behind so far:** the proof is still being played, and this can change.
 - **Nothing found in this search.** No proof was played. This does not show that your tactic is already the best.
 
+**Results by opponent** gives the xG difference against each opponent, and the estimated points gap once each tactic has 100 matches against it. Home and away count together.
+
 If the points really won speak against the estimate by more than luck explains, the page says so. Be careful with such a result. Matches without figures for goals, shots or shots on target are left out, and the page counts them.
 
 **Going on.** The proof ends early when the answer is clear; **Play the rest of the proof** gives a narrower range, and the verdict can change. If the proof was unclear but in favour of the new tactic, **Prove further** plays a second one, which is judged alone. If nothing was found, **Search further** plays more matches. **Stop and keep this result** ends such an addition. The tactic can be saved as an FMF file.
+
+**Names.** A search and the tactic it finds share one name: **Optimizer-**, the original's name and a number, such as *Optimizer-Press 4-3-3 v2-07*. Long names are shortened, but a version or another word that tells two tactics apart stays. Improving a tactic that was found counts on: *Optimizer-Press 4-3-3 v2-08*. The result names the tactic that the search started from.
 
 **Several tactics** are searched one after another, as a series in the queue. The overview lists every search with its result. **Final round** then plays every original and new version against the same opponents, 500, 1,000 or 2,000 matches each depending on the size of the search, and ranks them by estimated points. Without it there is no ranking between the tactics. **Resume all** continues a stopped series.
 
@@ -359,7 +365,7 @@ This can be combined with opponents from the tactic list. The values of each tea
 - **Tactic FMF:** export the selected side's tactic; set pieces have separate export controls, for one routine or all of them. A file with all set pieces has been checked by reading it back in this app, not by opening it in the game.
 - **CSV:** the results page exports single matches, or the table of a comparison.
 - **Compressed match logs:** the app compresses each experiment's match logs in the background, 64 matches to a file, in the `packs` folder of the experiment. This is lossless: every log comes back byte for byte, and a loose file is deleted only after it has been compared with the compressed copy read back from disk. Downloading a log, continuing an experiment and checking its matches work as before. Experiments of earlier versions stay as they are until you choose **Compress the match logs of finished experiments** under **Data folder**; running and paused ones are never included. Older versions of the app cannot fully use compressed experiments: they cannot download their logs or continue them. Do not continue a paused experiment in an older version: it would be marked as failed. To restore an experiment's loose files, run `python src/match_packs.py unpack <experiment folder>` from the source code.
-- **Experiment history:** name, find, rename or delete experiments. Confirming deletion removes their local results and logs.
+- **Experiment history:** name, find, rename or delete experiments. Without a name of your own, an experiment is called after its kind and tactics with a number, such as *Press v Wall #03* or *Position Lab-Press-01*. Names given by earlier versions take this form at the first start; the search still finds them by their old name. Names you typed stay. Confirming deletion removes their local results and logs. An experiment that ends without one finished match is not kept; the page says why it ended.
 - **Detailed match events:** on Steam FM27 27.1.1, 27.2.0 and 27.2.1, with fast mode off, **Export detailed match events** adds a JSONL file to every match (off by default). It holds shots with xG and coordinates, passes, changes of possession, and cards. Each event has a match identifier and, when available, an engine tick. Unknown fields are left empty. The separate season window offers the same option and links the compressed match files from its report.
 - **Without the game's reader:** open tactic files (.fmf) can be imported when the engine is not available, for example right after a game update. What cannot be read safely is refused with the reason. Files that the game itself saved and exporting need the engine.
 - **Data folder:** in the **File** menu choose **Game folder and engine check**. The page shows the data folder and can change it; "Open folder" shows it in Explorer. "Remove leftover files" deletes old errors and temporary files left by interrupted work; experiments, saves, imported and exported files stay.

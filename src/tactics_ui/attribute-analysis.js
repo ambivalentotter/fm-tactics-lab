@@ -47,7 +47,7 @@ async function openAttributeScreen() {
    <label>候选收益线 <input data-screen-threshold type="number" min="0" max="1" step="0.005" value="0.01" required></label>
    <label>强候选收益线 <input data-screen-strong type="number" min="0" max="1" step="0.005" value="0.03" required></label>
    <label>每位置每榜候选上限 <input data-screen-candidates type="number" min="1" max="15" step="1" value="5" required></label>
-   <label>总览最多推荐 <input data-screen-recommendations type="number" min="1" max="5" step="1" value="3" required></label>
+   <label>总览最多显示 <input data-screen-recommendations type="number" min="1" max="5" step="1" value="3" required></label>
    <p class="tiny muted">总收益榜和每点榜各取候选后去重。收益线以每场估计积分计，用于总收益；每点筛选线为收益线除以计划提升点数。</p>
    </div></details>
    <p data-screen-estimate class="tiny muted"></p><p data-screen-status role="status"></p>
@@ -220,17 +220,17 @@ function attributeResearchReport(job) {
  const rows = job.attribute_report || [];
  const number = value => value == null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(3)}`;
  const range = row => row.n > 1 && row.standard_error != null
-  ? abRange(row.xg_difference_per_three, row.standard_error, row.n - 1).map(number).join(' ～ ') : '—';
+  ? abRange(row.xg_difference_per_three, row.standard_error, row.freedom ?? row.n - 1).map(number).join(' ～ ') : '—';
  const label = row => esc(catalog.attributes[row.attribute].label);
  // Older experiments were judged by the xG difference.
- const estimated = settings.measure === 'points', measure = estimated ? 'estimated_points' : 'xg_difference';
+ const estimated = settings.measure === 'points', measure = estimated ? 'estimated_points' : 'xg_difference', unit = estimated ? '估计积分' : '净 xG';
  const candidateThreshold = settings.candidate_threshold ?? .02;
  const strongThreshold = settings.strong_threshold ?? .05;
  const recommendationLimit = settings.recommendation_limit ?? 3;
  const attributeIncrease = settings.attribute_increase ?? 3;
  const validationMode = settings.validation_mode ?? 'full';
  const dual = settings.selection_policy === 'dual_v1';
- const statusNotice=job.status==='complete'?'':`<div class="results-error">本任务${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':job.status==='paused'?'已暂停':'尚未完成'}，当前内容不是最终推荐。已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>`;
+ const statusNotice=job.status==='complete'?'':`<div class="results-error">本任务${job.status==='error'?'运行失败':job.status==='cancelled'?'已取消':job.status==='paused'?'已暂停':'尚未完成'}，当前内容不是最终结果。已完成 ${job.completed} / ${job.total} 场${job.error?'；'+esc(job.error):''}</div>`;
  const testedRange = row => settings.profile_mode==='standard'
   ? settings.standard_levels.map(level=>`${level} → ${Math.min(20,level+attributeIncrease)}`).join('；')
   : `${row.before/5} → ${row.after/5}（实际 +${row.actual_increase ?? Math.abs(row.after-row.before)/5}）`;
@@ -244,7 +244,7 @@ function attributeResearchReport(job) {
   return (b.exploration.metrics[measure].delta ?? -Infinity) - (a.exploration.metrics[measure].delta ?? -Infinity);
  };
  const conclusion = row => row.recommended
-  ? ({stable:'稳定推荐',recommended:'一般推荐',preliminary:'初步关注'}[row.recommendation_tier] || '初步关注')
+  ? ({stable:'稳定推荐',recommended:'两次达线',preliminary:'复测为正'}[row.recommendation_tier] || '复测为正')
   : row.n !== validationCount ? (row.selected ? '候选：验证未完成' : '未入选验证候选')
   : row.recommendation_tier === 'strong_candidate' ? '强候选：复测未转正'
   : row.selected || (dual && validationMode==='full') ? '候选：复测未转正' : '未入选验证候选';
@@ -259,7 +259,7 @@ function attributeResearchReport(job) {
   const validationTargets=validationMode==='full'?all:candidates;
   const validated=validationTargets.filter(row=>row.n===validationCount).length;
   return `<tr><td>${slot+1}. <span translate="no">${esc(context?.player)}</span><br>${(context?.phases||[]).map(attributeRoleLabel).map(esc).join('<br>')}</td>
-   <td>${passed.length ? passed.map(row=>`<strong>${label(row)}（${number(row.xg_difference_per_three)}）</strong><br><small>${evidence(row)}</small>`).join('<br>') : '暂无独立复测为正的推荐'}</td>
+   <td>${passed.length ? passed.map(row=>`<strong>${label(row)}（${number(row.xg_difference_per_three)}）</strong><br><small>${evidence(row)}</small>`).join('<br>') : '暂无复测为正的属性'}</td>
    <td>${sensitive.length ? sensitive.map(row=>`${label(row)}（每点 ${number(row.xg_difference_per_point)}）<br><small>${evidence(row)}</small>`).join('<br>') : '暂无每点敏感度结果'}</td>
    <td>${candidates.length ? candidates.map(row=>`${label(row)}（${number(row.exploration.metrics[measure].delta)}）`).join('、') : `没有达到 +${candidateThreshold.toFixed(3)} 的探索候选`}</td>
    <td style="white-space:nowrap">探索 ${explored} / ${settings.expected_attribute_counts?.[String(slot)] ?? all.length}<br>验证 ${validated} / ${validationTargets.length}</td></tr>`;
@@ -275,19 +275,21 @@ function attributeResearchReport(job) {
    : position.startsWith('MC')||['ML','MR'].includes(position)
    ? [['possession','控球'],['pass_completion','传球成功率'],['passes','传球次数'],['xg','xG']]
    : [['xg','xG'],['shots','射门'],['shots_on_target','射正'],['goals_for','进球']];
+  // An attribute without validation matches has no more to show than its row.
   return `<details><summary>${slot+1}. <span translate="no">${esc(all[0].player)}</span> · ${all.length} 项属性</summary>
    <div class="table-scroll"><table><thead><tr><th>实际收益排名</th><th>每点敏感度排名</th><th>候选属性</th><th>原值 → 测试值</th>${estimated?'<th>探索估计积分变化</th><th>验证估计积分变化</th><th>验证净 xG 变化</th>':'<th>探索 xG 差变化</th><th>验证总影响</th>'}<th>每点敏感度</th><th>95% 区间</th><th>探索／验证配对</th><th>证据等级</th></tr></thead><tbody>
-   ${all.map((row,index)=>`<tr><td>${row.n===validationCount&&row.xg_difference_per_three!=null?index+1:'—'}</td><td>${sensitivityRank.get(row.attribute)??'—'}</td><td>${label(row)}</td><td>${testedRange(row)}</td><td>${number(row.exploration.metrics[measure].delta)}</td><td>${number(row.xg_difference_per_three)}</td>${estimated?`<td>${number(row.metrics.xg_difference?.delta)}</td>`:''}<td>${number(row.xg_difference_per_point)}</td><td>${range(row)}</td><td>${row.exploration.n} / ${row.n}</td><td>${conclusion(row)}</td></tr>
+   ${all.map((row,index)=>`<tr><td>${row.n===validationCount&&row.xg_difference_per_three!=null?index+1:'—'}</td><td>${sensitivityRank.get(row.attribute)??'—'}</td><td>${label(row)}</td><td>${testedRange(row)}</td><td>${number(row.exploration.metrics[measure].delta)}</td><td>${number(row.xg_difference_per_three)}</td>${estimated?`<td>${number(row.metrics.xg_difference?.delta)}</td>`:''}<td>${number(row.xg_difference_per_point)}</td><td>${range(row)}</td><td>${row.exploration.n} / ${row.n}</td><td>${conclusion(row)}</td></tr>${row.n?`
     <tr><td colspan="${estimated?11:10}"><small>角色相关球队指标：${roleKeys.map(([key,name])=>`${name} ${number(row.metrics[key]?.delta)}`).join(' / ')}；正种子 ${row.positive_seed_rate==null?'—':`${(100*row.positive_seed_rate).toFixed(0)}%`}<br>${evidence(row)}<br>
-     ${attributeOpponents(row.opponents).map(op=>`${labOpponentName(op.name)}${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}：${number(op.delta)}，${op.n} 对`).join('；')}</small></td></tr>`).join('')}
+     ${attributeOpponents(row.opponents).map(op=>`${labOpponentName(op.name)}${op.matchup?` · ${window.FM27I18n.translate(labMatchupNames[op.matchup])}`:''}: ${number(op.delta)} · ${op.n} 对`).join(' / ')}</small></td></tr>`:''}`).join('')}
    </tbody></table></div></details>`;
  }).join('');
- return `<section class="card match-statistics" id="attribute-recommendations"><div class="card-head"><h3>关键属性推荐总览</h3><button class="button" id="export-attribute-report">导出独立报告</button></div>
-  <div class="card-body">${statusNotice}<p>探索与独立验证 · ${job.completed} / ${job.total} 场 · 实验 ${esc(job.id)}</p>
+ return `<section class="card match-statistics" id="attribute-recommendations"><div class="card-head"><h3>关键属性总览</h3><button class="button" id="export-attribute-report">导出独立报告</button></div>
+  <div class="card-body">${statusNotice}<p>探索与独立验证 · ${job.completed.toLocaleString('en-US')} / ${job.total.toLocaleString('en-US')} 场 · 实验 ${esc(job.id)}</p>
   ${labConditionsSummary(settings)}
-  <p>本次设置：${validationMode==='full'?'全部属性完整验证':'两阶段验证'}；${settings.profile_mode==='standard'?`标准属性档位 ${settings.standard_levels.join('、')}`:'当前球员属性'}；属性计划提升 ${attributeIncrease} 点（封顶 20）。探索 ${settings.exploration_seeds.length} 对、验证 ${settings.validation_seeds.length} 对；${dual?'每位置每榜候选上限':'每位置最多'} ${settings.candidate_limit ?? 5} 项。</p>
-  ${dual?`<p>初步关注：验证收益为正。一般推荐：两个阶段的总收益均达到 +${candidateThreshold.toFixed(3)}，或每点收益均达到 +${(candidateThreshold/attributeIncrease).toFixed(4)}。</p>
-  <p>稳定推荐：两个阶段均达到 +${strongThreshold.toFixed(3)}，至少 ${settings.stable_min_pairs??8} 对，多数种子和对手为正，且收益远大于误差。</p>`:
+  <p>本次设置：${validationMode==='full'?'全部属性完整验证':'两阶段验证'}；${settings.profile_mode==='standard'?`标准属性档位 ${settings.standard_levels.join('、')}`:'当前球员属性'}；每项属性计划提高 ${attributeIncrease} 点（封顶 20）。探索 ${settings.exploration_seeds.length} 对、验证 ${settings.validation_seeds.length} 对；${dual?'每位置每榜候选上限':'每位置最多'} ${settings.candidate_limit ?? 5} 项。</p>
+  ${dual?`<p>复测为正：验证收益为正。两次达线：两个阶段的总收益均达到 +${candidateThreshold.toFixed(3)} ${unit}，或每点收益均达到 +${(candidateThreshold/attributeIncrease).toFixed(4)}。</p>
+  <p>稳定推荐：两个阶段均达到 +${strongThreshold.toFixed(3)} ${unit}，至少 ${settings.stable_min_pairs??8} 对，多数种子和对手为正，${estimated?'且收益通过检验：如果所有属性都毫无作用，至多 5% 的位置会有属性误获此等级。':'且收益远大于误差。'}</p>
+  <p>“两次达线”和“复测为正”只把收益与所设收益线比较，不是检验：复测中毫无作用的属性，最多约有一半也会两次达线。请看 95% 区间。</p>`:
   `<p>历史实验沿用原有筛选与分级规则。</p>`}
   <div class="table-scroll"><table><thead><tr><th>首发球员与角色</th><th>实际可获得收益榜</th><th>每点属性敏感度榜</th><th>探索入选候选</th><th>属性验证进度</th></tr></thead><tbody>${overview}</tbody></table></div>
   ${detail}</div></section>`;

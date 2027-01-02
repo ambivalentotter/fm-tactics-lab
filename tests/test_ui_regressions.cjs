@@ -86,9 +86,21 @@ test('the experiment history gives the same progress as the page of the experime
  c.openExperimentPicker(false);
  assert.match(shown,/<small>8 \/ 约 9,500 · /);assert.match(shown,/<small>1,200 \/ 1,500 · /);
 });
+test('the experiment history also finds an experiment by the name it had before',()=>{
+ const input={},button={set onclick(_){}};let entries=[];
+ const dialog={set innerHTML(html){entries=[...html.matchAll(/data-experiment="(.)" data-old-name="([^"]*)">\s*<span[^>]*>([^<]*)/g)].map(([,id,oldName,textContent])=>({id,dataset:{experiment:id,oldName},textContent}));},
+  querySelectorAll:()=>entries,querySelector:selector=>selector==='[data-filter]'?input:button,append(){},showModal(){}};
+ const c=context({selectedJob:{id:'b'},history:[{id:'a',name:'Optimizer-Press-01',old_name:'Find best tactic #03',created:1},{id:'b',name:'Cup final',created:1}],historyBaselines:new Map(),
+  esc:String,jobProgress:()=>'',runConditionsText:()=>[],resultFilterBind(){},resultExperimentShown:()=>true,
+  FM27I18n:{label:name=>name,translate:text=>text},window:{FM27I18n:{language:'en'}},document:{createElement:()=>dialog,body:{append(){}}}});
+ vm.runInContext(fragment('experiment-results.js','function openExperimentPicker','const historyPickerBind'),c);
+ c.openExperimentPicker(false);
+ const found=text=>{input.oninput({target:{value:text}});return entries.filter(entry=>!entry.hidden).map(entry=>entry.id).join('');};
+ assert.deepEqual(['best tactic #03','optimizer','cup','undefined',''].map(found),['a','a','b','','ab']);
+});
 test('a run that ended without figures is not said to be preparing',()=>{
  const c=context({esc:String});
- vm.runInContext(fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
+ vm.runInContext('const resumeNote=()=>"";'+fragment('batch.js','const jobNotice','const batchResultsView')+';globalThis.notice=jobNotice',c);
  for(const status of ['error','cancelled','interrupted'])assert.equal(c.notice({status}),'');
  assert.equal(c.notice({status:'error',error:'no answer'}),'<div class="results-error">no answer</div>');
  assert.match(c.notice({status:'error',stage:'stopped early'}),/stopped early/);

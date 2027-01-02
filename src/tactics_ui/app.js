@@ -196,9 +196,9 @@ function poolCard(pool){
 
 // Every listed match passed its checks; only the scorers and cards of one can still fail theirs.
 const unverifiedEvents=run=>run.events?.scorers_verified_against_native_totals===false||run.events?.cards_verified_against_native_totals===false;
-function resultsView(){const j=selectedJob;if(!j&&loadingJob)return '<div class="loading" role="status">正在加载实验…</div>';if(!j)return `<div class="empty"><div class="symbol">↗</div><h2>还没有实验</h2><p>在底部选择场数，然后运行比赛。</p><button class="button" data-goto="tactics">打开战术板</button></div>`;const pool=j.tactic_pool?.enabled?j.tactic_pool:null;return `${j.batch_schema?'<!--result-head-->':`<div class="result-head"><div><h2>${jobState(j)}</h2><p class="tiny muted">${jobProgress(j)} 场 · 实验 ${esc(j.id)}</p></div><button id="export-results" class="button">导出实验结果 ↗</button></div>${jobNotice(j)}`}${pool&&!isComparison(j)?poolCard(pool):''}<details class="card ab-more match-list" data-fold-key="match-list"><summary>每场比赛 <span class="tag">${j.runs.length} 场</span></summary><div class="result-layout"><div class="card"><div class="card-head"><span class="tiny muted">第 ${Math.min((j.page??0)+1,Math.max(1,Math.ceil(j.runs.length/50)))} / ${Math.max(1,Math.ceil(j.runs.length/50))} 页</span><button class="button small" data-results-page="${Math.max(0,(j.page??0)-1)}" ${(j.page??0)===0?'disabled':''}>上一页</button><button class="button small" data-results-page="${(j.page??0)+1}" ${((j.page??0)+1)*50>=j.runs.length?'disabled':''}>下一页</button></div><div class="table-scroll"><table><thead><tr><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th><th>比分</th><th>日志</th></tr></thead><tbody>${j.runs.slice((j.page??0)*50,((j.page??0)+1)*50).map((r,local)=>{const i=(j.page??0)*50+local;return `<tr><td><button data-run-detail="${i}">${r.seed}${scenarioLabel(r.variant,j)?` <span class="tag">${esc(scenarioLabel(r.variant,j))}</span>`:''}</button>${unverifiedEvents(r)?' <span class="tag unverified">事件明细未通过核对</span>':''}</td>${matchTactics(j,r.variant,r.tactic_pool_entry).map(cell=>`<td class="tiny">${cell}</td>`).join('')}<td class="score">${r.result.score.join(' : ')}</td><td>${j.experiment_type==='save_opponents'?'<button type="button" class="button small" data-retest="'+i+'">换种子复测</button> ':''}<a href="/api/jobs/${j.id}/logs/${r.log}" target="_blank" rel="noopener">比赛日志 ↗</a>${telemetryLink(j.id,r)}</td></tr>`}).join('')}</tbody></table></div></div><div class="card"><div class="card-head"><h3>比分变化</h3><span class="tiny muted">点击场次查看</span></div><div class="card-body" id="score-events">${eventsView(j.runs[j.detailIndex??Math.max(0,j.runs.length-1)])}</div></div></div></details><p class="small-note"><span>保存位置：</span><span translate="no">${esc(j.output_dir)}</span></p>`}
-function eventsView(r){if(!r)return '<p class="muted tiny">等待第一场比赛完成…</p>';return `<div class="tiny muted" style="margin-bottom:15px">种子 ${r.seed} · ${esc(variantLabel(r.variant))}</div>${r.score_changes.length?r.score_changes.map(e=>`<div class="event-row"><span class="muted">引擎计时 ${e.tick}</span><strong>${e.score.join(' : ')}</strong></div>`).join(''):'<p class="tiny muted">本场没有比分变化</p>'}<div class="event-row"><span>自然结束</span><strong>${r.result.score.join(' : ')}</strong></div><p class="tiny muted">总计时步数 ${r.result.tick} · 原生时钟 ${r.result.clock}</p>`}
-function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队一行导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。场数按每套战术、每种球队实力和每种场地计算。“选项”里有球队实力、场地、种子等设置；场地保持不变时只有主场比赛。左侧“实验室”可寻找最佳战术，或逐项测试改动。</li><li>底栏“场数”旁的按钮显示下一次运行的内容，点击可更改：战术板上的主队对客队，或战术列表。在列表中导入 FMF 或加入战术板上的战术，再勾选要测试的战术和对手；勾选两套或更多测试战术，即可比较它们。</li><li>要比较整套方案（战术、球员、属性、定位球和针对性指令），在同一窗口选择主队对客队，将当前方案保存为 A，修改战术板，再运行 A/B 对比。</li><li>比较两套或更多战术时，结果页先按估计积分给出结论；单套战术显示场均实得积分和净 xG 及其 95% 区间。表格上方可按球队实力和场地筛选。关闭快速模式后，点击场次可查看射手、助攻和红黄牌。</li><li>结果页的“战术战绩”显示一套战术在所有实验中对每套对手战术的成绩。球员或定位球不同仍算同一战术，展开一行可分别查看。</li></ol></div><div class="card"><h2>估计积分</h2><p>估计积分表示在相同条件下，一套战术每场比另一套多得多少分。+0.10 约等于 38 场多 4 分。它不是球队在存档中会得到的积分。</p><p>赛季由积分决定，但单场积分大部分是运气；净 xG 较稳定，却没有包含赢得积分的全部因素。因此每场比赛取三个数字，都以积分计：实得积分、由进球推算的积分，以及由 xG、射门和射正推算的积分。估计积分是两套战术在这三个数字上差距的加权平均。</p><p>权重只取决于场数。每套 100 场时只用由机会推算的积分，因为它的运气成分最小；1,000 场时它与由进球推算的积分约各占一半；超过约 1,200 场后加入实得积分。</p><p>每套战术至少需要 100 场，筛选后也是如此；不足时以净 xG 判断。两套战术的对手、场地和球队实力必须相同。只测主场时，数字是每个主场的差距。</p><p>95% 区间不包含 0 时，判定一套战术更好；包含 0 时尚无明确差别。双方势均力敌时，区间在每套 100 场时约为 ±0.21，200 场时 ±0.16，500 场时 ±0.11，1,000 场时 ±0.08。区间不包括没有测试过的对手，也不包括存档中的体能、士气和伤病。</p><p>公式、算例和实测误差见项目的使用说明。</p></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>每套战术都按游戏自己的规则检查。不符合规则时会列出全部问题；游戏只在其他位置提供的指令只作提示。</p><p>定位球页可导入、导出一套或全部定位球，也可单独测试一套。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或作为对手加入战术列表。</p><p>比赛进行期间，开始按钮会把实验加入底部栏上方的队列。等待中的实验可调整顺序或移除，也可让多项实验同时运行。进行中的并行数可在队列行更改，结果不受影响。</p><p>载入存档球队后，点击存档区的“赛季”可逐轮模拟整个联赛赛季。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
+function resultsView(){const j=selectedJob;if(!j&&loadingJob)return '<div class="loading" role="status">正在加载实验…</div>';if(!j)return `<div class="empty"><div class="symbol">↗</div><h2>还没有实验</h2><p>在底部选择场数，然后运行比赛。</p><button class="button" data-goto="tactics">打开战术板</button></div>`;const pool=j.tactic_pool?.enabled?j.tactic_pool:null;return `${j.batch_schema?'<!--result-head-->':`<div class="result-head"><div><h2>${jobState(j)}</h2><p class="tiny muted">${jobProgress(j)} 场 · 实验 ${esc(j.id)}</p></div><button id="export-results" class="button">导出实验结果 ↗</button></div>${jobNotice(j)}`}${pool&&!isComparison(j)?poolCard(pool):''}<details class="card ab-more match-list" data-fold-key="match-list"><summary>每场比赛 <span class="tag">${j.runs.length.toLocaleString('en-US')} 场</span></summary><div class="result-layout"><div class="card"><div class="card-head"><span class="tiny muted">第 ${Math.min((j.page??0)+1,Math.max(1,Math.ceil(j.runs.length/50)))} / ${Math.max(1,Math.ceil(j.runs.length/50))} 页</span><button class="button small" data-results-page="${Math.max(0,(j.page??0)-1)}" ${(j.page??0)===0?'disabled':''}>上一页</button><button class="button small" data-results-page="${(j.page??0)+1}" ${((j.page??0)+1)*50>=j.runs.length?'disabled':''}>下一页</button></div><div class="table-scroll"><table><thead><tr><th>种子 / 方案</th><th>主队战术</th><th>客队战术</th><th>比分</th><th>日志</th></tr></thead><tbody>${j.runs.slice((j.page??0)*50,((j.page??0)+1)*50).map((r,local)=>{const i=(j.page??0)*50+local;return `<tr><td><button data-run-detail="${i}">${r.seed}${scenarioLabel(r.variant,j)?` <span class="tag">${esc(scenarioLabel(r.variant,j))}</span>`:''}</button>${unverifiedEvents(r)?' <span class="tag unverified">事件明细未通过核对</span>':''}</td>${matchTactics(j,r.variant,r.tactic_pool_entry).map(cell=>`<td class="tiny">${cell}</td>`).join('')}<td class="score">${r.result.score.join(' : ')}</td><td>${j.experiment_type==='save_opponents'?'<button type="button" class="button small" data-retest="'+i+'">换种子复测</button> ':''}<a href="/api/jobs/${j.id}/logs/${r.log}" target="_blank" rel="noopener">比赛日志 ↗</a>${telemetryLink(j.id,r)}</td></tr>`}).join('')}</tbody></table></div></div><div class="card"><div class="card-head"><h3>比分变化</h3><span class="tiny muted">点击场次查看</span></div><div class="card-body" id="score-events">${eventsView(j.runs[j.detailIndex??Math.max(0,j.runs.length-1)])}</div></div></div></details><p class="small-note"><span>保存位置：</span><span translate="no">${esc(j.output_dir)}</span></p>`}
+function eventsView(r){if(!r)return '<p class="muted tiny">等待第一场比赛完成…</p>';return `<div class="tiny muted" style="margin-bottom:15px">种子 ${r.played_seed??r.seed} · ${esc(variantLabel(r.variant))}</div>${r.score_changes.length?r.score_changes.map(e=>`<div class="event-row"><span class="muted">引擎计时 ${e.tick}</span><strong>${e.score.join(' : ')}</strong></div>`).join(''):'<p class="tiny muted">本场没有比分变化</p>'}<div class="event-row"><span>自然结束</span><strong>${r.result.score.join(' : ')}</strong></div><p class="tiny muted">总计时步数 ${r.result.tick} · 原生时钟 ${r.result.clock}</p>`}
+function guideView(){return `<div class="guide"><div class="card"><h2>快速开始</h2><ol><li>在主队或客队一行导入战术 FMF，或拖动球衣设置有球和无球阵型，再调整角色和指令。</li><li>在球员页修改属性，设置场数后点击“运行比赛”。场数按每套战术、每种球队实力和每种场地计算。“选项”里有球队实力、场地、种子等设置；场地保持不变时只有主场比赛。左侧“实验室”可寻找最佳战术，或逐项测试改动。</li><li>底栏“场数”旁的按钮显示下一次运行的内容，点击可更改：战术板上的主队对客队，或战术列表。在列表中导入 FMF 或加入战术板上的战术，再勾选要测试的战术和对手；勾选两套或更多测试战术，即可比较它们。</li><li>要比较整套方案（战术、球员、属性、定位球和针对性指令），在同一窗口选择主队对客队，将当前方案保存为 A，修改战术板，再运行 A/B 对比。</li><li>比较两套或更多战术时，结果页先按估计积分给出结论；单套战术显示场均实得积分和净 xG 及其 95% 区间。表格上方可按球队实力筛选。关闭快速模式后，点击场次可查看射手、助攻和红黄牌。</li><li>结果页的“战术战绩”显示一套战术在所有实验中对每套对手战术的成绩。球员或定位球不同仍算同一战术，展开一行可分别查看。</li></ol></div><div class="card"><h2>估计积分</h2><p>估计积分表示在相同条件下，一套战术每场比另一套多得多少分。+0.10 约等于 38 场多 4 分。它不是球队在存档中会得到的积分。</p><p>赛季由积分决定，但单场积分大部分是运气；净 xG 较稳定，却没有包含赢得积分的全部因素。因此每场比赛取三个数字，都以积分计：实得积分、由进球推算的积分，以及由 xG、射门和射正推算的积分。估计积分是两套战术在这三个数字上差距的加权平均。</p><p>权重只取决于场数。每套 ${catalog.points.least} 场时只用由机会推算的积分，因为它的运气成分最小；约 ${catalog.points.half.toLocaleString('en-US')} 场时它与由进球推算的积分各占一半；超过约 ${catalog.points.joined.toLocaleString('en-US')} 场后加入实得积分。</p><p>每套战术至少需要 ${catalog.points.least} 场，筛选后也是如此；不足时以净 xG 判断。两套战术的对手、场地和球队实力必须相同。只测主场时，数字是每个主场的差距。</p><p>95% 区间不包含 0 时，判定一套战术更好；包含 0 时尚无明确差别。双方势均力敌时，区间在每套 100 场时约为 ±${usualRange(100,['even'])}，200 场时 ±${usualRange(200,['even'])}，500 场时 ±${usualRange(500,['even'])}，1,000 场时 ±${usualRange(1000,['even'])}。区间不包括没有测试过的对手，也不包括存档中的体能、士气和伤病。</p><p>公式、算例和实测误差见项目的使用说明。</p></div><div class="card"><h2>保存与运行</h2><p>导入 FMF 会更换战术，保留球员、定位球和主罚名单。导出 FMF 会保存当前球队的双阶段阵型、角色、指令和心态，不包含定位球及球员属性。JSON 保存完整方案。</p><p>每套战术都按游戏自己的规则检查。不符合规则时会列出全部问题；游戏只在其他位置提供的指令只作提示。</p><p>定位球页可导入、导出一套或全部定位球，也可单独测试一套。存档战术页可读取存档，导出任意已载入联赛中对手的主、次偏好预设，或作为对手加入战术列表。</p><p>比赛进行期间，开始按钮会把实验加入底部栏上方的队列。等待中的实验可调整顺序或移除，也可让多项实验同时运行。进行中的并行数可在队列行更改，结果不受影响。</p><p>载入存档球队后，点击存档区的“赛季”可逐轮模拟整个联赛赛季。</p><p>使用本机安装的原版 FM27 引擎，在后台运行。关闭全部工具页面后自动退出，也可通过系统托盘退出。结果保存在本机。</p><button id="guide-reset" class="button small">恢复样本</button></div></div>`}
 const PRESETS={
  '4-3-3 后腰':['GK','DR','DCR','DCL','DL','DMC','MCR','MCL','AMR','AML','ST'],
  '4-2-3-1':['GK','DR','DCR','DCL','DL','DMR','DML','AMR','AMC','AML','ST'],
@@ -313,9 +313,11 @@ function seedRequest(countOverride) {
  return request;
 }
 function clearActionError(){
- $('#action-error').hidden=true;
+ $('#action-error').hidden=true;unkeptShown=false;
 }
+let unkeptShown=false; // the message shown is about an experiment that is not kept
 function showActionError(title,detail){
+ unkeptShown=false;
  $('#action-error-title').textContent=title;
  $('#action-error-detail').textContent=detail;
  $('#action-error').hidden=false;
@@ -363,6 +365,7 @@ async function openJob(id){
  if(view==='results')render();
  try{
   const job=await api('/api/jobs/'+id);
+  if(job.unkept)return experimentUnkept(job);
   if(loadingJob===id)selectedJob=job;
  }catch(e){
   if(loadingJob===id){selectedJob=previous;toast(e.message);}
@@ -382,30 +385,63 @@ function runSpeed(j){
  if(j.open_total)return hours?`${speed} 场/分钟 · 最多还剩 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 最多还剩 ${minutes} 分钟`;
  return hours?`${speed} 场/分钟 · 预计剩余 ${hours} 小时 ${minutes%60} 分钟`:`${speed} 场/分钟 · 预计剩余 ${minutes} 分钟`;
 }
+// The runs that the user has just asked to continue, until the server has answered.
+const resumeAsked=new Set();
+// What continuing an experiment is busy with, from the click on, until its matches go on. Empty otherwise.
+function resumeNote(j){
+ const step=j?.resuming;
+ if(step?.total)return `正在核对已完成比赛：${Number(step.done).toLocaleString('en-US')} / ${Number(step.total).toLocaleString('en-US')}`;
+ return step||resumeAsked.has(j?.id)?'正在继续：正在读取已完成的比赛':'';
+}
+function resumeShown(ids,asked){
+ for(const id of ids)asked?resumeAsked.add(id):resumeAsked.delete(id);
+ showRunbar(barJob??polledJob);drawQueue();if(view==='results')render();
+}
 function showRunbar(job){
  const busy=['queued','running'].includes(job?.status),pause=$('#pause');
  const j=barJob=busy||job?.status==='paused'?job:history.filter(h=>h.status==='paused').sort((a,b)=>b.finished-a.finished)[0]||job,paused=j?.status==='paused';
  if(!busy)pausing=stopping=null;
- const ending=busy&&stopping===j.id?'正在停止…':busy&&pausing===j.id?'正在暂停…':'';
+ const resumes=resumeNote(j),ending=busy&&stopping===j.id?'正在停止…':busy&&pausing===j.id?'正在暂停…':'';
  $('#cancel').disabled=busy&&stopping===j.id;
  $('#cancel').hidden=!busy&&!paused;$('.runbar').dataset.state=j?.status||'';
  // A queued experiment cannot be paused yet; the button's place is kept so the bar does not move when it can.
  pause.hidden=!paused&&!(busy&&(j.pausable||j.status==='queued'));pause.style.visibility=busy&&!j.pausable?'hidden':'';
- pause.disabled=!!ending;pause.textContent=paused?'继续':'暂停';
- $('#run-label').textContent=!j?'就绪':ending||(busy?(j.preparing?'正在准备对手':`${runSpeed(j)?'':'正在模拟 '}${jobProgress(j)}`):paused?`已暂停 ${jobProgress(j)}`:j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消');
+ pause.disabled=!!ending||paused&&!!resumes;pause.textContent=paused?'继续':'暂停';
+ $('#run-label').textContent=!j?'就绪':ending||resumes||(busy?(j.preparing?'正在准备对手':`${runSpeed(j)?'':'正在模拟 '}${jobProgress(j)}`):paused?`已暂停 ${jobProgress(j)}`:j.status==='complete'?'实验完成':j.status==='error'?'实验失败':'实验已取消');
  $('#run-label').title=busy&&!ending?'正在模拟':paused?FM27I18n.label(j.name)||j.id:'';
- $('#run-speed').textContent=busy&&!ending&&!j.preparing?runSpeed(j):'';
- $('#run-detail').textContent=j?.status==='error'?j.stage||'':'';
+ $('#run-speed').textContent=busy&&!ending&&!resumes&&!j.preparing?runSpeed(j):'';
+ $('#run-detail').textContent=j?.status==='error'||busy&&!ending&&!resumes&&j.completed&&!j.active?.length?j.stage||'':'';
  $('#run-progress').style.width=((j?.projected??j?.total)?100*j.completed/(j.projected??j.total):0)+'%';
 }
 async function resumeExperiment(id,button){
- button.disabled=true;toast('正在准备继续实验');
- try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});await startedExperiment(response.id,false)}catch(e){toast(e.message)}finally{button.disabled=false}
+ button.disabled=true;resumeShown([id],true);
+ try{const response=await api('/api/resume',{id,workers:Number($('#workers').value)});await startedExperiment(response.id,false)}catch(e){toast(e.message)}finally{resumeShown([id],false);button.disabled=false}
 }
 // An experiment other than the one shown has ended: only a short note, the page stays as it is.
 const experimentEnd=j=>j.status==='error'?`实验“${FM27I18n.label(j.name)||j.id}”失败：${j.error||''}`:`实验“${FM27I18n.label(j.name)||j.id}”已完成`;
+// An experiment that ended without one finished match is gone. What went wrong is said on the page, once and also after the page is loaded again.
+const unkeptTold='fm27-unkept';
+function experimentUnkept(j){
+ const told=JSON.parse(localStorage.getItem(unkeptTold)||'[]'),shown=selectedJob?.id===j.id||loadingJob===j.id||!selectedJob&&activeJob===j.id;
+ history=history.filter(job=>job.id!==j.id);
+ if(activeJob===j.id){clearTimeout(pollTimer);activeJob=null;}
+ if(polledJob?.id===j.id)polledJob=null;
+ if(pausing===j.id)pausing=null;
+ if(stopping===j.id)stopping=null;
+ if(shown){selectedJob=loadingJob=null;if(history.length)void openJob(history[0].id);else if(view==='results')render();}
+ if(shown||barJob?.id===j.id)showRunbar();
+ if(told.includes(j.id))return;
+ if(j.series)seriesRead(j.series.id).catch(()=>seriesViews.delete(j.series.id));
+ localStorage.setItem(unkeptTold,JSON.stringify([...told,j.id].slice(-100)));
+ const name=FM27I18n.label(j.name)||j.id;
+ if(j.status==='cancelled')return toast(`实验“${name}”已取消。没有完成的比赛，因此没有保留。`);
+ const detail=[name,...[j.error||j.stage||'','没有完成的比赛，因此没有保留此实验。'].filter(Boolean).map(line=>FM27I18n.translate(line))].join('\n');
+ // Several may fail one after another: none of the messages is lost.
+ showActionError('实验失败',$('#action-error').hidden||!unkeptShown?detail:`${$('#action-error-detail').textContent}\n\n${detail}`);
+ unkeptShown=true;
+}
 let pollNumber=0;
-async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
+async function poll(){clearTimeout(pollTimer);const number=++pollNumber;if(!activeJob)return;try{const previous=polledJob?.id===activeJob?polledJob:null,j=await api('/api/jobs/'+activeJob+(previous?'?progress='+previous.completed:''));if(number!==pollNumber)return;if(j.unkept)return experimentUnkept(j);if(j.runs_unchanged)j.runs=previous.runs;else if(j.runs_delta){j.runs=[...(previous?.runs||[]),...j.runs_delta].sort((a,b)=>a.seed-b.seed||a.variant.localeCompare(b.variant));delete j.runs_delta;}polledJob=j;if(loadingJob===j.id)loadingJob=null;
  const selected=!loadingJob&&(!selectedJob||selectedJob.id===j.id),changed=!previous||previous.completed!==j.completed||previous.status!==j.status||previous.stage!==j.stage||previous.active?.length!==j.active?.length||previous.failures?.length!==j.failures?.length;if(selected){const detailIndex=selectedJob?.detailIndex,page=selectedJob?.page;selectedJob={...j,detailIndex,page};}const summary={...j};delete summary.runs;const n=history.findIndex(h=>h.id===j.id);if(n<0)history.unshift(summary);else history[n]=summary;const busy=['queued','running'].includes(j.status);showRunbar(j);if(view==='results'&&selected&&changed)render();if(busy)pollTimer=setTimeout(poll,1200);else{activeJob=null;if(!selected){if(['complete','error'].includes(j.status))toast(experimentEnd(j));}else if(j.status==='error')showActionError('实验失败',j.error||j.stage||'请查看实验结果');else if(j.status==='complete')toast(j.experiment_type==='setpiece_episode'?'定位球片段测试已结束，结果已保存':`已完成：${j.completed} 场`)}}catch(e){if(number!==pollNumber)return;$('#run-label').textContent='正在重新连接';$('#run-detail').textContent=e.message;pollTimer=setTimeout(poll,2500)}}
 async function boot(){await window.FM27I18n.ready;const bootView=location.hash.replace('#','').replace(/^pool$/,'tactics');if(['tactics','players','library','lab','results','guide'].includes(bootView))view=bootView;try{[catalog,defaults]=await Promise.all([api('/api/catalog'),api('/api/defaults')]);catalog=window.FM27I18n.catalogue(catalog);state=clone(defaults);showCorrections();try{const saved=await storedScenario('fm27-lab-state-v1');if(saved)state=await restoreScenario(saved)}catch(e){if(localStorage.getItem('fm27-lab-state-v1'))toast('本地方案与当前样本不兼容，已加载原生样本')}history=(await api('/api/jobs?brief=1')).reverse();const running=history.find(j=>j.status==='running');if(running){activeJob=running.id;poll()}else showRunbar();if(history.length&&history[0].id!==running?.id)openJob(history[0].id);render();await initializeBoardRoster();render()}catch(e){$('#workspace').innerHTML=`<div class="results-error">加载失败：${esc(e.message)}。请通过本地启动脚本打开。</div>`}}
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});

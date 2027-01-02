@@ -7,6 +7,7 @@ from statistics import mean, stdev
 import threading
 
 import desktop_role_duty as role_duty
+import desktop_points as points
 import desktop_sampling_plan as sampling_plan
 
 LABELS = {'role': '角色实验室', 'team': '球队指令实验室', 'player': '个人指令实验室',
@@ -306,10 +307,8 @@ def screen_by_matchup(settings, screen, rounds, matchup):
     found = _screens.get(key, _screens)
     if found is _screens:
         contexts = settings['contexts']
-        part = [row for row in sampling_plan._collect(settings, rounds, screen)
-                if contexts[row[1]]['matchup'] == matchup]
-        fit = sampling_plan.fit_screen(settings, part)
-        found = [effect and {**{name: effect[name] for name in ('delta', 'error', 'matches')}, 'df': fit['df']}
+        fit = sampling_plan.screen_fit(settings, rounds, screen, lambda context: contexts[context]['matchup'] == matchup)
+        found = [effect and {name: effect[name] for name in ('delta', 'error', 'matches', 'df')}
                  for effect in fit['effects']] if fit else None
         with _screens_lock:  # several experiments may play at once
             while len(_screens) >= 12:
@@ -320,26 +319,24 @@ def screen_by_matchup(settings, screen, rounds, matchup):
 
 def retest_by_matchup(settings, option, base, matchup):
     """Change from the original tactic, averaged over the matchup's contexts."""
-    count = len(settings['contexts'])
-    deltas, spread, squares, df, played = [], 0., 0., 0, [0, 0]
-    for context, details in enumerate(settings['contexts']):
-        if details['matchup'] != matchup:
-            continue
-        averages = []
-        for number, cell in enumerate((option, base)):
-            part = [value for index, value in cell.items() if index % count == context]
-            if not part:
-                return None
-            averages.append(math.fsum(part) / len(part))
-            squares += math.fsum((value - averages[-1]) ** 2 for value in part)
-            df += len(part) - 1
-            spread += 1 / len(part)
-            played[number] += len(part)
-        deltas.append(averages[0] - averages[1])
-    if min(played) < DETAIL_MINIMUM or not df:
+    count, contexts = len(settings['contexts']), [at for at, row in enumerate(settings['contexts']) if row['matchup'] == matchup]
+    cells = []
+    for sign, cell in ((1, option), (-1, base)):
+        parts = [points.moments(part) if part else None for part in
+                 ([value for index, value in cell.items() if index % count == context] for context in contexts)]
+        if None in parts or sum(part[0] for part in parts) < DETAIL_MINIMUM:
+            return None
+        cells.append((sign, parts))
+    df = sum(part[0] - 1 for _, parts in cells for part in parts)
+    if not df:
         return None
-    return dict(delta=math.fsum(deltas) / len(deltas), matches=played[0], df=df,
-                error=math.sqrt(squares / df * spread) / len(deltas))
+    # Every context counts alike and all of them share one spread.
+    figures = range(len(cells[0][1][0][1]))
+    spread = [[math.fsum(part[2][a][b] for _, parts in cells for part in parts) / df for b in figures] for a in figures]
+    effect = points.stored(settings).of_cells(
+        [(sign, len(contexts) ** 2 / sum(1 / part[0] for part in parts), [math.fsum(part[1][a] for part in parts) / len(parts) for a in figures],
+          spread, math.inf) for sign, parts in cells], settings.get('kind'), (matchup or 'even') != 'even', df)
+    return dict(delta=effect.gap, matches=sum(part[0] for part in cells[0][1]), df=effect.range_freedom, error=effect.range_error)
 
 
 def add_matchups(table, settings, screen, rounds, cells):
@@ -391,7 +388,7 @@ def retest_claims(settings, cells, progress):
         singles, found = progress['shortlist'][:2]
         pairs = [row['pair'] for row in found]
         low, high = sampling_plan.SD_LIMITS
-        sized = {**settings, 'sd': min(high, max(low, math.sqrt(progress['fit']['variance'])))}
+        sized = {**settings, 'sd': min(high, max(low, math.sqrt(progress['fit']['sd2'])))}
         briefs = sampling_plan.screen_briefs(sized, progress['fit'], found, singles, pairs)
     claims, _, look, sizes = sampling_plan.retest(sized, singles, pairs, cells, briefs)
     return claims, look, sizes
@@ -446,9 +443,10 @@ def add_totals(table, settings, screen, cells, progress, claims=None):
                     drift = rule['drift'] * math.sqrt(sampling_plan.look_times(sizes['looks'], first_share(claim))[len(claim['path']) - 1])
                     odds = real / (1 - real + 1e-9) * math.exp(min(50., max(-50., z * drift - drift * drift / 2)))
                     real = odds / (1 + odds)
-                reach = lambda played: sum(played[index] for index in later) / max(played[look], 1e-9)
-                expected += claim['information'] * (real * reach(rule['played_real']) + (1 - real) * reach(rule['played_null']))
-            whole = sum(claim['information'] for claim in running) * len(later)
+                steps = claim['steps']
+                reach = lambda played: sum(played[index] * (steps[index] - steps[index - 1]) for index in later) / max(played[look], 1e-9)
+                expected += real * reach(rule['played_real']) + (1 - real) * reach(rule['played_null'])
+            whole = sum(claim['steps'][-1] - claim['steps'][look] for claim in running)
             share = min(1., expected / whole) if whole else 0.
         most = played + full
         if not progress and table['look'] == 0:
@@ -591,63 +589,24 @@ def values(run, side):
     return int(outcome > 0), 3 if outcome > 0 else int(outcome == 0), teams[side]['xg'] - teams[1 - side]['xg']
 
 
-def t_test_p(t, df):
-    """Two-sided p-value of Student's t, by the incomplete beta fraction."""
-    if not t:
-        return 1.0
-    x = df / (df + t * t)
-    a, b = df / 2, .5
-    swap = x > (a + 1) / (a + b + 2)
-    if swap:
-        a, b, x = b, a, t * t / (df + t * t)
-    front = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
-                     + a * math.log(x) + b * math.log1p(-x)) / a
-    tiny = 1e-300
-    c, d = 1.0, 1 / ((1 - (a + b) * x / (a + 1)) or tiny)
-    result = d
-    for m in range(1, 500):
-        for numerator in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
-                          -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
-            d = 1 / ((1 + numerator * d) or tiny)
-            c = (1 + numerator / c) or tiny
-            result *= c * d
-        if abs(c * d - 1) < 1e-12:
-            break
-    p = front * result
-    return min(1.0, max(0.0, 1 - p if swap else p))
-
-
-def luck_chance(changes):
-    """Paired t-test: how often luck alone gives a mean change this large.
-
-    Uses one value per seed, because matches sharing a seed are not separate
-    evidence. Returns None when there are too few seeds to judge.
-    """
-    n = len(changes)
-    if n < 2:
-        return None
-    if not any(changes):
-        return 1.0
-    average = math.fsum(changes) / n
-    variance = math.fsum((value - average) ** 2 for value in changes) / (n - 1)
-    if variance <= 1e-18:
-        return None
-    return t_test_p(average / math.sqrt(variance / n), n - 1)
-
-
-def adjust_luck(rows, stage, name='xg'):
-    """Benjamini-Hochberg: allow for comparing many options at once."""
+def adjust_luck(rows, stage, name='xg', among=0):
+    """Benjamini-Hochberg: allow for comparing many options at once, ``among`` at least so many."""
     tested = sorted((row[stage] for row in rows if row[stage].get(f'{name}_p') is not None),
                     key=lambda sample: sample[f'{name}_p'], reverse=True)
     lowest = 1.0
     for index, sample in enumerate(tested):
-        lowest = min(lowest, sample[f'{name}_p'] * len(tested) / (len(tested) - index))
-        sample.update({f'{name}_q': lowest, f'{name}_tests': len(tested)})
+        lowest = min(lowest, sample[f'{name}_p'] * max(among, len(tested)) / (len(tested) - index))
+        sample.update({f'{name}_q': lowest, f'{name}_tests': max(among, len(tested))})
+
+
+def uneven(entries):
+    """The share of these conditions in which the teams are not equally good."""
+    return sum((entry.get('matchup') or 'even') != 'even' for entry in entries) / len(entries)
 
 
 def report(runs, settings):
     """Every option of a manual lab. Estimated points decide where the experiment was made for them, else xG."""
-    estimated = settings.get('measure') == sampling_plan.MEASURE
+    estimated, measure, kind = settings.get('measure') == sampling_plan.MEASURE, points.stored(settings), settings.get('kind')
     indexed = {(run['variant'], run['seed']): run for run in runs if run.get('verified')}
     rows = []
     for case in settings['cases']:
@@ -664,7 +623,7 @@ def report(runs, settings):
                 for context in case['entries']:
                     base = indexed.get((context['baseline'], seed))
                     changed = indexed.get((context['variant'], seed))
-                    if base is not None and changed is not None:
+                    if base is not None and changed is not None and points.seed_played(base) == points.seed_played(changed):
                         side = context['side']
                         block.append([(*values(run, side), sampling_plan.outcome(settings, run, side, context.get('matchup')))
                                       for run in (base, changed)])
@@ -674,10 +633,10 @@ def report(runs, settings):
                     pairs.extend(block)
                     figures.append(counted)
                     seed_changes.append(mean(b[0] - a[0] for a, b in block))
-                    changes_measured.append(math.fsum(b[3] - a[3] for a, b in block) / len(block))
+                    changes_measured.append(points.average_change([(a[3], b[3]) for a, b in block]))
                     for name, changes in by_matchup.items():
-                        changes.append(mean(b[3] - a[3] for (a, b), entry in zip(block, case['entries'])
-                                            if entry['matchup'] == name))
+                        changes.append(points.average_change([(a[3], b[3]) for (a, b), entry in zip(block, case['entries'])
+                                                              if entry['matchup'] == name]))
             result = {'pairs': len(pairs), 'seeds': len(seed_changes)}
             if pairs:
                 result.update(win_rate=mean(b[0] for a, b in pairs),
@@ -686,20 +645,27 @@ def report(runs, settings):
                               points_delta=mean(b[1] - a[1] for a, b in pairs),
                               xg_difference=mean(b[2] for a, b in pairs),
                               xg_delta=mean(b[2] - a[2] for a, b in pairs),
-                              win_error=(1.96 * stdev(seed_changes) / len(seed_changes)**.5
+                              win_error=(points.critical(.025, len(seed_changes) - 1) * stdev(seed_changes) / len(seed_changes)**.5
                                          if len(seed_changes) > 1 and any(seed_changes) else None),
                               figures=paired_figures(figures))
-                result['estimated_p' if estimated else 'xg_p'] = luck_chance(changes_measured)
+                # One row per seed: matches with the same seed are not separate evidence.
+                effect = measure.of_changes(changes_measured, len(pairs), kind, uneven(case['entries']))
+                result['estimated_p' if estimated else 'xg_p'] = effect.p
                 if estimated:
-                    result['estimated_delta'] = math.fsum(changes_measured) / len(changes_measured)
+                    result['estimated_delta'] = effect.gap
             row[stage] = result
             if len(matchups) > 1 and len(seed_changes) > 1:
-                row['matchups'] = {name: dict(stage=stage, delta=mean(changes), seeds=len(changes),
-                                              df=len(changes) - 1, error=stdev(changes) / len(changes) ** .5)
-                                   for name, changes in by_matchup.items()}
+                row['matchups'] = {}
+                for name, changes in by_matchup.items():
+                    entries = [entry for entry in case['entries'] if entry['matchup'] == name]
+                    effect = measure.of_changes(changes, len(changes) * len(entries), kind, uneven(entries))
+                    row['matchups'][name] = dict(stage=stage, delta=effect.gap, seeds=len(changes), df=effect.range_freedom, error=effect.range_error)
         rows.append(row)
     for stage in ('exploration', 'validation'):
-        adjust_luck(rows, stage, 'estimated' if estimated else 'xg')
+        # What the figures miss about an option is the same in the validation as in the exploration that chose it. So
+        # the validated options are judged among all that were explored.
+        among = sum(row['exploration'].get('estimated_p') is not None for row in rows) if estimated and measure.errs else 0
+        adjust_luck(rows, stage, 'estimated' if estimated else 'xg', among)
     return rows
 
 

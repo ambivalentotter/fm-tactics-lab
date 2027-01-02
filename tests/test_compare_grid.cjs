@@ -12,7 +12,7 @@ Object.defineProperty(Element.prototype,'outerHTML',{set(html){
  parent.childNodes.splice(parent.childNodes.indexOf(this),1,...box.childNodes);box.childNodes.forEach(node=>{node.parentElement=parent;});
 }});
 Element.prototype.focus=function(){focused.push(this);};
-const c=vm.createContext({structuredClone,esc,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},labMatchupNames:{even:'实力相当'},FM27Fold:{apply:root=>folded.push(root.querySelector('.compare-results'))},
+const c=vm.createContext({catalog:{points:{least:100}},structuredClone,esc,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},labMatchupNames:{even:'实力相当'},FM27Fold:{apply:root=>folded.push(root.querySelector('.compare-results'))},
  labConditionsSummary:()=>'',bind(){},tacticalReport:()=>'other',$:selector=>all(selector)[0]??null,$$:all,view:'results',selectedJob:null});
 vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))

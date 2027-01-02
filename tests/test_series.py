@@ -46,7 +46,7 @@ class SearchCase(HistoryCase):
                     test.played.append((job['id'], label, seed))
                     if 'compare' in made:
                         tactic, context = compare.parse_label(made, label)
-                        value = 1.5 * ('· ' in made['tactics'][tactic]['name'])
+                        value = 1.5 * made['tactics'][tactic]['name'].startswith('Optimizer-')
                     else:
                         options, context = best.parse_label(made, label)
                         value = test.gain * (0 in options) - .02 * len(options)
@@ -102,7 +102,7 @@ class Chain(SearchCase):
         """The final round is there, complete, and played no match of a search again."""
         view = self.view()
         self.assertEqual([row['status'] for row in view['searches'] + [view['last']]], ['complete'] * 3)
-        self.assertEqual([name.startswith(f'Tactic {n}') for n, name in zip((0, 1, 0, 1), view['last']['tactics'])], [True] * 4)
+        self.assertEqual(view['last']['tactics'], ['Tactic 0', 'Tactic 1'] + [job['name'] for job in self.jobs()[:2]])
         self.assertIn(view['last']['table']['leader'], (2, 3))
         for row in view['searches']:
             self.assertEqual((row['result']['verdict'], row['result']['low'] > 0, row['changes'] > 0), ('better', True, True))
@@ -114,17 +114,19 @@ class Chain(SearchCase):
         jobs = self.begin()
         self.assertEqual([job['status'] for job in jobs], ['queued'] * 2)
         self.assertEqual([job['series']['tactic'] for job in jobs], ['Tactic 0', 'Tactic 1'])
-        self.assertIn('Tactic 1', jobs[1]['name'])
+        self.assertEqual([job['name'] for job in jobs], ['Optimizer-Tactic 0-01', 'Optimizer-Tactic 1-01'])
         self.assertEqual([row['result'] for row in self.view()['searches']], [None, None])
         # A second series waits behind it, and can be taken out again.
         other = self.post('/api/run-best-series', self.request(), 202)['series']
         waiting = [job['id'] for job in series.members(app, other)]
+        self.assertEqual([app.JOBS[key]['name'] for key in waiting], ['Optimizer-Tactic 0-02', 'Optimizer-Tactic 1-02'])
         self.assertEqual([row['id'] for row in self.get('/api/queue')['experiments']], [job['id'] for job in jobs] + waiting)
         for job_id in waiting:
             self.post('/api/cancel', {'id': job_id})
         self.work()
         self.check_final()
         last = self.jobs()[2]
+        self.assertEqual(last['name'], 'Optimizer final round-Tactic 0 and 3 more #01')
         self.assertEqual((last['completed'], last['tactical_screen']['drop']), (4 * 40, False))
         # The improved tactic is the one the search would save.
         found = last['tactical_screen']['tactics'][2]['tactic']['phases']
@@ -263,6 +265,31 @@ class Chain(SearchCase):
         follow.assert_not_called()
         self.assertIsNone(self.view()['last'])
 
+    def test_a_search_without_a_match_is_not_kept_and_the_next_takes_over_what_the_final_round_needs(self):
+        first, second, third = self.begin(count=3)
+        saved = (first['_dir'] / series.REQUEST).read_bytes()
+        self.post('/api/cancel', {'id': first['id']})
+        end = time.time() + 20
+        while first['_dir'].exists():
+            self.assertLess(time.time(), end)
+            time.sleep(.01)
+        self.assertEqual([row['id'] for row in self.view()['searches']], [second['id'], third['id']])
+        self.assertEqual((second['_dir'] / series.REQUEST).read_bytes(), saved)
+        self.assertFalse((third['_dir'] / series.REQUEST).exists())
+        self.assertEqual([job['status'] for job in self.jobs()], ['queued'] * 2)
+        # One that fails at once does not hold up the start of the others.
+        real = app.POOL.submit
+
+        def fails(call, job, *rest):
+            if job['series']['place'] == 0:
+                job.update(status='error', error='no host')
+                return app.persist(job)
+            return real(call, job, *rest)
+        with patch.object(app.POOL, 'submit', fails):
+            jobs = self.begin(count=3)
+        self.assertEqual([job['series']['place'] for job in jobs], [1, 2])
+        self.assertEqual(json.loads((jobs[0]['_dir'] / series.REQUEST).read_text(encoding='utf8')).keys(), json.loads(saved).keys())
+
     def test_what_cannot_be_started(self):
         made = entries(3)
         for more, words in ((dict(tactics=made[:1], choices=[{}]), '2–8'), (dict(final=None), '2–8'), (dict(budget=300), '2–8'),
@@ -274,7 +301,7 @@ class Chain(SearchCase):
         real = series.created
         with patch.object(series, 'created', lambda app_, asked, row: real(app_, asked, row) if not row['place'] else (_ for _ in ()).throw(ValueError('no'))):
             self.post('/api/run-best-series', self.request(), 400)
-        self.assertEqual([job['status'] for job in app.JOBS.values()], ['cancelled'])
+        self.assertEqual(app.JOBS, {})
         self.assertEqual(app.TacticsApi('/api/series?id=x').get()[1], 404)
 
 

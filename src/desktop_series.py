@@ -14,13 +14,15 @@ import desktop_best_mode as best_mode
 import desktop_compare_mode as compare_mode
 import desktop_locale
 import desktop_queue
+import desktop_unkept
 import fm27_tactic_pool
+from desktop_storage import write_text_atomic
 
 MOST = 8
 FINAL = {2500: 500, 5000: 1000, 10000: 2000}  # matches per tactic in the final round, by search depth
 CHOICES = ('kinds', 'phases', 'slots', 'positions', 'experimental')  # what each tactic sets for itself
 AGAIN = 1  # seconds
-REQUEST = 'series.json'  # in the first search's folder: what the final round needs
+REQUEST = 'series.json'  # in the folder of the first search that is kept: what the final round needs
 STOPPED = ('paused', 'cancelled', 'interrupted', 'error')
 
 
@@ -40,7 +42,20 @@ def created(app, request, series):
     value, status, _ = app.TacticsApi('/api/run-tactical-screen', series).post(request)
     if status != 202:
         raise ValueError(value['error'])
-    return app.JOBS[value['id']]
+    # One that failed at once may be gone already; the others go on.
+    return app.JOBS.get(value['id']) or desktop_unkept.RECORDS[value['id']]['_job']
+
+
+def hand_on(app, job):
+    """An experiment of a series is not kept: what the final round needs goes to the next one. Needs LOCK."""
+    if (job['_dir']/REQUEST).exists():
+        write_request(app, job['series']['id'], (job['_dir']/REQUEST).read_text(encoding='utf8'))
+
+
+def write_request(app, key, text):
+    first = next((job for job in members(app, key) if not job['series']['last']), None)
+    if first and not (first['_dir']/REQUEST).exists():
+        write_text_atomic(first['_dir']/REQUEST, [text])
 
 
 def start(app, data):
@@ -75,9 +90,8 @@ def start(app, data):
         for place, (name, request) in enumerate(requests):
             jobs.append(created(app, request, dict(id=key, place=place, count=len(requests), tactic=name, final=final, last=False,
                                                    **({'due': True} if final and not place else {}))))
-            if not place:
-                from desktop_storage import write_text_atomic
-                write_text_atomic(jobs[0]['_dir'] / REQUEST, [json.dumps({**shared, 'tactics': listed}, ensure_ascii=False)])
+            with app.LOCK:
+                write_request(app, key, json.dumps({**shared, 'tactics': listed}, ensure_ascii=False))
     except Exception:
         for job in reversed(jobs):
             stop(app, job)
@@ -118,17 +132,27 @@ def resume(app, key, workers):
     everything = searches + [last] * bool(last)
     jobs = [job for job in everything if job['status'] in STOPPED]
     waiting = [job for job in everything if job['status'] == 'queued']
+    # Reading them can take a while; the page shows it for each of them.
     for job in jobs:
-        app.load_runs(job)
-    with app.LOCK:
-        app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
-        if any('_runner' in job or app.POOL.entry(job) for job in jobs):
-            raise ValueError('该实验正在运行或已在队列中')
-    read = [app.read_inputs(job) for job in jobs]
-    with app.LOCK:
-        for job, inputs in zip(jobs, read):
-            app.resume_job(job, desktop_queue.own_workers(job, workers), inputs)
-        app.POOL.release(waiting)
+        app.resuming(job, 0)
+    try:
+        for job in jobs:
+            app.load_runs(job)
+        with app.LOCK:
+            app.desktop_engine.require_available(app.ENGINE_COMPATIBILITY)
+            if any('_runner' in job or app.POOL.entry(job) for job in jobs):
+                raise ValueError('该实验正在运行或已在队列中')
+        read = [app.read_inputs(job) for job in jobs]
+        with app.LOCK:
+            for job, inputs in zip(jobs, read):
+                app.resume_job(job, desktop_queue.own_workers(job, workers), inputs)
+            app.POOL.release(waiting)
+    finally:
+        with app.LOCK:
+            for job in jobs:
+                # The turn of the first may have come already.
+                if (job.get('resuming') or {}).get('total') is None:
+                    app.resuming(job)
     if jobs or waiting:
         return (jobs + waiting)[0]
     return play_final(app, key, workers)
@@ -142,8 +166,8 @@ def improved(app, job):
         return None
     base = json.loads((job['_dir'] / 'base000.json').read_text(encoding='utf8'))
     team = best_mode.found_scenario(app, settings, base, chosen)['teams'][settings['side']]
-    name = f'{job["series"]["tactic"][:60]} · {desktop_locale.localize("新版")}'
-    return fm27_tactic_pool.entry_from_team(team, name)
+    # The tactic has the name of the search that found it.
+    return fm27_tactic_pool.entry_from_team(team, job['name'].strip()[:fm27_tactic_pool.MAX_NAME].rstrip())
 
 
 def play_final(app, key, workers=None):
@@ -254,8 +278,8 @@ def row(job):
     if result is None and best.get('gain') is not None and best.get('options') and table.get('stage') != 'done':
         estimate = dict({key: best[key] for key in ('gain', 'low', 'high')}, measure=job['tactical_screen'].get('measure', 'xg'))
     nothing = table.get('stage') == 'done' and (table.get('result') or {}).get('verdict') == 'none'
-    return dict(id=job['id'], place=job['series']['place'], tactic=job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
-                open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
+    return dict(id=job['id'], place=job['series']['place'], tactic=job.get('started_from') or job['series']['tactic'], status=job['status'], completed=job['completed'], total=job['total'],
+                resuming=job.get('resuming'), stage=None if job.get('active') else job.get('stage'), open_total=job.get('open_total', False), step=table.get('stage', 'search'), nothing=nothing, result=result, estimate=estimate,
                 changes=0 if nothing or not (result or estimate) else len(best.get('changes') or best.get('options') or ()))
 
 
@@ -267,7 +291,7 @@ def overview(app, key):
                      problem=next((job['series']['problem'] for job in searches if 'problem' in job['series']), None), last=None)
         if last:
             table = last.get('tactical_report')
-            value['last'] = dict(id=last['id'], status=last['status'], completed=last['completed'], total=last['total'],
+            value['last'] = dict(id=last['id'], resuming=last.get('resuming'), status=last['status'], completed=last['completed'], total=last['total'],
                                  tactics=[entry['name'] for entry in last['tactical_screen']['tactics']],
                                  home=not any(row['reverse'] for row in last['tactical_screen']['contexts']),
                                  table={name: value for name, value in table.items() if name not in ('needs', 'groups')}

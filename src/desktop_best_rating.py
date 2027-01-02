@@ -16,7 +16,7 @@ tactics are almost unrelated (correlation .02 to .03), so sharing would gain not
 from math import sqrt
 from statistics import NormalDist
 
-from desktop_best_search import UNIT
+from desktop_best_search import in_measure
 
 VERSION = 1
 SIZES = (24, 48, 96)    # matches per tactic in round 1 on offer
@@ -104,7 +104,7 @@ class learn:
     def _estimate(self, leader, part, contexts):
         """(gain, standard error) over the user's own. The highest of several averages was lucky, so the gap is shortened
         by the share of the spread between the tactics that is luck."""
-        usual = (USUAL * UNIT[self.settings.get('measure', 'xg')]) ** 2
+        usual = (USUAL * in_measure(self.settings)[0]) ** 2
         luck = self.noise ** 2 * (part[leader] + part[()]) / 2 / contexts ** 2
         middle = sum(self.mean.values()) / len(self.mean)
         seen = sum((value - middle) ** 2 for value in self.mean.values())

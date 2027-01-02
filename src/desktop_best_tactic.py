@@ -79,15 +79,15 @@ def _qualities(settings):
 def _proof_plan(settings, matches, most=math.inf):
     """A proof of at least so many matches, if they are not more than ``most``: what each tactic plays in a block
     in all and until each look, and each look's chance to be wrong."""
-    contexts = len(settings['contexts'])
-    least = max(2, math.ceil(points.LEAST / contexts))
+    contexts, measure = len(settings['contexts']), points.stored(settings)
+    least = max(2, math.ceil(measure.least / contexts))
     block = math.ceil(matches / (2 * contexts))
     if 2 * contexts * block > most:
         block = int(most / (2 * contexts))
     block = max(least, block)
     checks = sorted({at for look in range(1, LOOKS + 1) if (at := math.ceil(block * look / LOOKS)) >= least})
     return dict(per_block=block, checks=checks,
-                chances=list(points.looks(tuple(check * contexts for check in checks), _qualities(settings))))
+                chances=list(measure.looks(tuple(check * contexts for check in checks), _qualities(settings))))
 
 
 def _first_proof(settings, budget):
@@ -180,7 +180,7 @@ def offer(settings, table):
 
 def _reach(settings, proof):
     """How far the range of a whole proof usually reaches to each side, in points; a smaller estimated gain stays unclear."""
-    return points.usual_reach(2 / (proof['per_block'] * len(settings['contexts'])), _qualities(settings), proof['chances'][-1])
+    return points.stored(settings).usual_reach(2 / (proof['per_block'] * len(settings['contexts'])), _qualities(settings), proof['chances'][-1])
 
 
 def add(settings, table, kind):
@@ -279,8 +279,8 @@ def _value(run, side):
     return value
 
 
-def _judged(run, side):
-    """(xG difference, points, goal score, calm score) of one match for the user's side. None without goals or shots."""
+def _judged(run, side, measure):
+    """(xG difference, the figures of ``measure``) of one match for the user's side. None without goals or shots."""
     net = _value(run, side)
     try:
         ours, theirs = run['statistics']['teams'][side], run['statistics']['teams'][1 - side]
@@ -291,28 +291,29 @@ def _judged(run, side):
         figures = [math.nan]
     if not all(math.isfinite(value) and value >= 0 for value in figures):
         return None
-    return net, *points.measures(*figures)
+    return net, *measure.measures(*figures)
 
 
-def _calm_score(run, context):
-    """Calm score of one match for the user's side: points, with the least luck in them. Less between unequal teams."""
-    found = _judged(run, context['side'])
-    return None if found is None else points.QUALITY[context.get('matchup') or 'even'] * found[3]
+def _calm_score(run, context, measure):
+    """The figure of one match with the least luck in it, for the user's side. Less between unequal teams."""
+    found = _judged(run, context['side'], measure)
+    return None if found is None else measure.factors(context.get('matchup'))[-1] * found[-1]
 
 
 def split_runs(settings, runs):
     """Recorded matches as search {index: (options, context, value)} and
     proof {(options, context, number): what _judged() says}, for the user's side.
     In the search the value is the measure chosen for it. A match without the figures this needs
-    has the value None: it is played, but nothing can be learned from it.
+    has the value None: it is played, but nothing can be learned from it. So has a proof match that was not
+    played with the same seed as the one of the user's own tactic.
 
     Raises ValueError for a verified match that is not part of this plan, has no valid xG,
     or appears twice with different results.
     """
     inverse = pow(settings['seed_step'], -1, SEEDS)
-    plan, layout, search, proof = settings['plan'], _layout(settings), {}, {}
+    plan, layout, search, proof, played = settings['plan'], _layout(settings), {}, {}, {}
     contexts, groups, tactics = len(settings['contexts']), _alternatives(settings), {}
-    calm = {'xg': False, 'points': True}[settings.get('measure', 'xg')]
+    measure, calm = points.stored(settings), {'xg': False, 'points': True}[settings.get('measure', 'xg')]
     for run in runs:
         if not run.get('verified'):
             continue
@@ -335,11 +336,15 @@ def split_runs(settings, runs):
             raise ValueError(f'match {label} with seed {seed} does not belong to this plan')
         where = settings['contexts'][context]
         if place is search:
-            value = options, context, _calm_score(run, where) if calm else _value(run, where['side'])
+            value = options, context, _calm_score(run, where, measure) if calm else _value(run, where['side'])
         else:
-            value = _judged(run, where['side'])
+            value = _judged(run, where['side'], measure)
+            played[key] = points.seed_played(run)
         if place.setdefault(key, value) != value:
             raise ValueError(f'match {label} with seed {seed} is recorded twice with different results')
+    for key, seed in played.items():
+        if played.get(((), *key[1:]), seed) != seed:
+            proof[key] = None
     return search, proof
 
 
@@ -398,7 +403,8 @@ def _estimated(settings, found):
     variance, freedom = error * error, 1e6
     if settings.get('measure') == 'points':
         uneven = sum(quality != 'even' for quality in _qualities(settings)) / len(settings['contexts'])
-        variance, freedom = points.error(variance, 0., gain, (0., 0., 1.), uneven)
+        measure = points.stored(settings)
+        variance, freedom = measure.error(variance, 0., gain, [0.] * (measure.count - 1) + [1.], uneven)
     reach = points.critical(.025, round(freedom, 1)) * math.sqrt(variance)
     return dict(gain=gain, low=gain - reach, high=gain + reach)
 
@@ -452,20 +458,23 @@ def replay_search(settings, search, rule=None):
 def proof_look(settings, options, proof, look, again=False):
     """Result after this look, from exactly the matches planned for it, or None where too few of them can be used.
 
-    A match without goals or shots is left out together with the other tactic's match on the same seed, so both
-    sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
+    A match without goals or shots, or with another seed than the other tactic's, is left out together with that
+    one, so both sides keep the same matches. ``unusable`` counts them; they are not in ``matches`` and not played again.
 
     ``again``: a look of the second proof, which uses none of the first one's matches.
-    gain, low and high are the estimated points gap; own, new and the blocks are xG differences.
+    gain, low and high are the estimated points gap; own, new and those of the blocks are xG differences. A block's
+    ``estimate`` is [gap, low, high] in points of all matches against its opponent at its team quality, at home and
+    away, with a plain 95% range, or None below 100 matches per tactic.
     """
     plan = settings['plan']['again'] if again else settings['plan']
     begin, count, contexts = settings['plan']['per_block'] if again else 0, plan['checks'][look - 1], len(settings['contexts'])
     usable = [[number for number in range(begin, begin + count) if None not in (proof[(), context, number], proof[options, context, number])]
               for context in range(contexts)]
     rows = [[[proof[tactic, context, number] for number in usable[context]] for context in range(contexts)] for tactic in ((), options)]
-    first, second = ({(context, None, quality): points.summary([row[1:] for row in block], quality)
+    measure = points.stored(settings)
+    first, second = ({(context, None, quality): measure.summary([row[1:] for row in block], quality)
                       for context, (block, quality) in enumerate(zip(blocks, _qualities(settings)))} for blocks in rows)
-    estimate = points.of_pair(first, second, plan['chances'][look - 1]) if all(usable) else None
+    estimate = measure.of_pair(first, second, plan['chances'][look - 1]) if all(usable) else None
     if estimate is None:
         return None
     (gain, low, high), each = estimate, sum(map(len, usable))
@@ -476,12 +485,21 @@ def proof_look(settings, options, proof, look, again=False):
     for context in range(contexts):
         own, new = (average([side[context]], 0) for side in rows)
         blocks.append(dict(context=context, own=own, new=new, gain=new - own, matches=2 * len(usable[context])))
+    against = {}
+    for context, row in enumerate(settings['contexts']):
+        row = row or {}
+        key = row.get('opponent') if row.get('base') is None else row['base'], row.get('matchup')
+        against.setdefault(key, set()).add(context)
+    for members in against.values():
+        found = measure.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in (first, second)))
+        for context in members:
+            blocks[context]['estimate'] = found
     verdict = 'better' if low > 0 else 'worse' if high < 0 else 'unclear'
     return dict(look=look, looks=len(plan['checks']), total=_proof_matches(settings, plan),
                 matches=dict(own=each, new=each), unusable=2 * (count * contexts - each), gain=gain,
                 low=low, high=high, own=average(rows[0], 0), new=average(rows[1], 0),
                 won=dict(own=average(rows[0], 1), new=average(rows[1], 1),
-                         against=verdict != 'unclear' and points.contradicted(first, second)),
+                         against=verdict != 'unclear' and measure.contradicted(first, second)),
                 blocks=blocks, verdict=verdict)
 
 
@@ -529,7 +547,7 @@ def _proof(settings, options, proof, again=False):
         if found is None:
             if look < len(checks):
                 continue        # nothing is decided at this look
-            raise ValueError('验证无法得出结果：每套战术至少需要 100 场有进球、射门和射正数据的比赛。')
+            raise ValueError(f'验证无法得出结果：每套战术至少需要 {points.stored(settings).least} 场有进球、射门和射正数据的比赛。')
         result = found
         reason = _ends(result)
         if reason and _whole(settings, again):

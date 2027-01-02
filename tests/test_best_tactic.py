@@ -11,6 +11,8 @@ import desktop_best_search
 import desktop_best_tactic as best
 import desktop_points as points
 
+MEASURE = points.now()
+
 
 def make(budget=1200, contexts=4, sizes=(2, 3, 1, 4), forbidden=(), key='k'):
     """Settings with their plan. With 1,200 matches the proof has 800 and looks after 100, 200, 300 and 400 per tactic."""
@@ -190,6 +192,20 @@ class Flow(unittest.TestCase):
         edit(runs[place])
         return runs
 
+    def test_a_proof_match_with_another_seed_is_no_pair(self):
+        proof = best.split_runs(self.s, self.runs)[1]
+        places = [place for place, run in enumerate(self.runs) if run['variant'][0] != 'S']
+        own = next(place for place in places if not best.parse_label(self.s, self.runs[place]['variant'])[0])
+        new = next(place for place in places if self.runs[place]['seed'] == self.runs[own]['seed'] and place != own)
+        for place in (own, new):
+            changed = best.split_runs(self.s, self.changed(place, lambda run: run.update(played_seed=77)))[1]
+            lost = [key for key in proof if changed[key] != proof[key]]
+            self.assertEqual([(key[0] != (), changed[key]) for key in lost], [(True, None)])
+        both = copy.deepcopy(self.runs)
+        for place in (own, new):
+            both[place]['played_seed'] = 77
+        self.assertEqual(best.split_runs(self.s, both)[1], proof)
+
     def test_proof_stays_with_its_tactic(self):
         search, proof = best.split_runs(self.s, self.runs)
         found, last = self.tables[-1]['best']['options'], self.s['plan']['rounds'][-1]
@@ -254,7 +270,7 @@ class Flow(unittest.TestCase):
         self.assertEqual((d['options'], d['search'] + d['proof'], d['blocks']),
                          (len(s['options']), s['budget'], len(s['contexts'])))
         # The range of a whole proof with the usual spread, at the limit of its last look.
-        self.assertEqual(d['smallest'], points.usual_reach(4 / d['proof'], ('even',) * 4, s['plan']['chances'][-1]))
+        self.assertEqual(d['smallest'], MEASURE.usual_reach(4 / d['proof'], ('even',) * 4, s['plan']['chances'][-1]))
         self.assertTrue(.1 < d['smallest'] < .15)
 
     def test_own_tactic_is_part_of_the_design(self):
@@ -321,7 +337,7 @@ class Flow(unittest.TestCase):
             run = dict(variant=label, seed=seed, verified=True, statistics={'teams': teams}, result={'score': score})
             value = best.split_runs(s, [run])[0][0][2]
             if s.get('measure') == 'points':
-                self.assertEqual(value, points.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
+                self.assertEqual(value, MEASURE.measures(2, 1, 2.1, .9, 15, 8, 7, 3)[2])
                 weaker = {**s, 'contexts': [{**context, 'matchup': 'underdog'} for context in s['contexts']]}
                 self.assertEqual(best.split_runs(weaker, [run])[0][0][2], .75 * value)
                 for broken in ({'score': [2]}, {'score': [None, 1]}, {}):
@@ -464,10 +480,12 @@ class Rules(unittest.TestCase):
         self.assertEqual((look['verdict'], look['gain']), ('better', .3))
         self.assertAlmostEqual(look['new'] - look['own'], .3 - 2)
         self.assertTrue(all(abs(block['gain'] - (.3 - 2)) < 1e-9 and block['matches'] == size // 2 for block in look['blocks']))
+        # Without names the four blocks are one opponent: its estimate is that of all matches, with a plain 95% range.
+        self.assertEqual({block['estimate'][0] for block in look['blocks']}, {look['gain']})
         # The same figures as the method itself gives for these matches.
-        sides = [{(context, None, 'even'): points.summary([proof[tactic, context, number][1:] for number in range(100)]) for context in range(4)}
+        sides = [{(context, None, 'even'): MEASURE.summary([proof[tactic, context, number][1:] for number in range(100)]) for context in range(4)}
                  for tactic in ((), (0,))]
-        self.assertEqual([look['gain'], look['low'], look['high']], points.of_pair(*sides, s['plan']['chances'][-1]))
+        self.assertEqual([look['gain'], look['low'], look['high']], MEASURE.of_pair(*sides, s['plan']['chances'][-1]))
 
     def test_points_really_won_and_a_warning_when_they_contradict(self):
         s = make()
@@ -553,9 +571,9 @@ class Additions(unittest.TestCase):
         groups = {}
         for r in fresh:
             options, context = best.parse_label(s, r['variant'])
-            groups.setdefault(bool(options), {}).setdefault((context, None, 'even'), []).append(best._judged(r, s['contexts'][context]['side'])[1:])
-        sides = [{key: points.summary(rows) for key, rows in groups[new].items()} for new in (False, True)]
-        self.assertEqual([result['gain'], result['low'], result['high']], points.of_pair(*sides, s['plan']['again']['chances'][-1]))
+            groups.setdefault(bool(options), {}).setdefault((context, None, 'even'), []).append(best._judged(r, s['contexts'][context]['side'], MEASURE)[1:])
+        sides = [{key: MEASURE.summary(rows) for key, rows in groups[new].items()} for new in (False, True)]
+        self.assertEqual([result['gain'], result['low'], result['high']], MEASURE.of_pair(*sides, s['plan']['again']['chances'][-1]))
         # Interrupted anywhere, it goes on to the same matches and result.
         for keep in (1201, 1200 + offered['proof'] // 3, len(everything) - 1):
             again, ends = finish(s, EFFECTS, everything[:keep])
@@ -733,7 +751,7 @@ class Rating(unittest.TestCase):
 def measured(s, gains, spread=1., proof=None):
     """Proof values of both tactics with exactly these estimated gains at the looks, and the same spread everywhere."""
     proof, values = proof or s['plan'], {}
-    scale = [points.QUALITY[(context or {}).get('matchup') or 'even'] for context in s['contexts']]
+    scale = [MEASURE.quality[(context or {}).get('matchup') or 'even'] for context in s['contexts']]
     parts, before, had = [], 0, 0.
     for check, gain in zip(proof['checks'], gains):
         parts += [(gain * check - had) / (check - before)] * (check - before)
@@ -785,6 +803,19 @@ class EndsByItself(unittest.TestCase):
         del kept[(0,), 3, size - 1]
         result, needs = best._proof(self.s, (0,), kept)
         self.assertEqual((result['look'], result['early'], len(needs)), (1, None, 1))
+
+    def test_points_against_an_opponent_count_home_and_away_together_from_100_matches_on(self):
+        values, settings = measured(self.s, (.05, .3, .3, .3)), copy.deepcopy(self.s)
+        settings['contexts'] = [dict(base=base, opponent=str(base), reverse=reverse) for base in (0, 1) for reverse in (0, 1)]
+        for look in (1, 2, 4):
+            result, size = best.proof_look(settings, (0,), values, look), settings['plan']['checks'][look - 1]
+            sides = [{(context, None, 'even'): MEASURE.summary([values[tactic, context, number][1:] for number in range(size)]) for context in range(4)}
+                     for tactic in ((), (0,))]
+            for block in result['blocks']:
+                members = {0, 1} if block['context'] < 2 else {2, 3}
+                wanted = MEASURE.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in sides))
+                self.assertEqual(block['estimate'], wanted)
+                self.assertEqual(wanted is None, 2 * size < 100)
 
     def test_a_proof_match_without_goals_or_shots_is_left_out_with_its_pair(self):
         values, lacking = measured(self.s, (.05, .3, .3, .3)), {((0,), 1, 3), ((), 2, 30), ((), 1, 40), ((0,), 1, 40)}
@@ -947,7 +978,7 @@ class ErrorRates(unittest.TestCase):
         cls.mix = [[0.] * 3 for _ in range(3)]
         for a in range(3):
             for b in range(a + 1):
-                rest = points.LUCK[a][b] - sum(cls.mix[a][c] * cls.mix[b][c] for c in range(b))
+                rest = MEASURE.luck[a][b] - sum(cls.mix[a][c] * cls.mix[b][c] for c in range(b))
                 cls.mix[a][b] = math.sqrt(rest) if a == b else rest / cls.mix[b][b]
 
     def proof(self, plan, gap, misfit):
@@ -958,17 +989,17 @@ class ErrorRates(unittest.TestCase):
             for tactic in range(2):
                 drawn = [self.rng.gauss(0, math.sqrt(count - before)) for _ in range(3)]
                 sums[tactic] = [total + sum(part * one for part, one in zip(row, drawn)) for total, row in zip(sums[tactic], self.mix)]
-                sides.append({(0, None, 'even'): (count, [total / count + tactic * (gap + wrong) for total, wrong in zip(sums[tactic], misfit)], points.LUCK)})
+                sides.append({(0, None, 'even'): (count, [total / count + tactic * (gap + wrong) for total, wrong in zip(sums[tactic], misfit)], MEASURE.luck)})
             before = count
-            gain, low, high = points.of_pair(*sides, plan['chances'][look - 1])
+            gain, low, high = MEASURE.of_pair(*sides, plan['chances'][look - 1])
             result = dict(look=look, looks=len(plan['checks']), gain=gain, verdict='better' if low > 0 else 'worse' if high < 0 else 'unclear')
             if not found and best._ends(result):
-                found.append((result['verdict'], gain, look, points.contradicted(*sides)))
-        found.append((result['verdict'], gain, look, points.contradicted(*sides)))
+                found.append((result['verdict'], gain, look, MEASURE.contradicted(*sides)))
+        found.append((result['verdict'], gain, look, MEASURE.contradicted(*sides)))
         return found[0], found[-1]
 
     def misfit(self):
-        return [self.rng.gauss(0, math.sqrt(2 * miss)) for miss in points.MISFIT]
+        return [self.rng.gauss(0, math.sqrt(2 * miss)) for miss in MEASURE.misfit]
 
     def test_one_proof_two_proofs_and_everything_on_offer(self):
         one = two = everything = warned = 0

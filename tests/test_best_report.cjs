@@ -7,7 +7,7 @@ const ui = path.join(__dirname, '../src/tactics_ui');
 const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
 (async()=>{
  const context={window:{},navigator:{language:'en'},document:{addEventListener(){},documentElement:{nodeType:1,childNodes:[],matches:()=>false,hasAttribute:()=>false}},
-  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},
+  state:{teams:[]},fetch:async()=>({ok:true,json:async()=>({language:'en'})}),MutationObserver:class{observe(){}disconnect(){}},resumeNote:j=>j.resuming?'正在继续：正在读取已完成的比赛':'',
   esc:s=>String(s),desktopPositionNames:{AMC:'前腰',MC:'中场'},labMatchupNames:{},labConditionsSummary:()=>'',selectedJob:null};
  vm.createContext(context);
  for(const file of ['desktop-transport.js','i18n-messages.js','i18n-en.js','i18n.js'])vm.runInContext(read(file),context);
@@ -36,10 +36,17 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  const proof=(look,verdict,gain,low,high)=>({look,looks:4,total:960,won:{own:1.3,new:1.5,against:false},matches:{own:120*look,new:120*look},gain,low,high,own:.2,new:.2+(gain??0),verdict,
   blocks:[{context:0,own:.1,new:.5,gain:.4,matches:120},{context:1,own:.3,new:.6,gain:.3,matches:120},
    {context:2,own:-.1,new:0,gain:.1,matches:90},{context:3,own:.2,new:.5,gain:.3,matches:30}]});
+ // The page names the tactic that a search started from, whatever the search itself is called.
+ const started=more=>english(context.tacticalReport({id:'s',status:'running',tactical_screen:settings,tactical_report:null,...more})).replace(/\n/g,' ');
+ assert.match(started({started_from:'Optimizer-Press-01',series:{id:'x',tactic:'Find best tactic #01'}}),/Started from: Optimizer-Press-01/);
+ assert.match(started({variant_names:{'T0-0':'Press'}}),/Started from: Press/);
+ assert.doesNotMatch(started({}),/Started from/);
  const show=(status,table)=>{
   const html=context.tacticalReport({id:'j1',status,tactical_screen:settings,tactical_report:table});
   return {html,text:english(html)};
  };
+ // What rounds to nothing has no sign.
+ assert.equal(vm.runInContext('[.004,-.004,0,.005,-.006].map(bestSigned).join()',context),'0.00,0.00,0.00,+0.01,-0.01');
  // A mentality change belongs to neither phase.
  {
   const row=vm.runInContext('bestChange',context)({kind:'team',phase:null,slot:null,player:null,position:null,group:'Mentality',option:'Attacking',baseline_option:'Positive',adjustments:[],factor:2});
@@ -71,6 +78,8 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // Nothing better so far, and a proof that has no figures yet or already has them.
  assert.match(show('running',{stage:'search',round:3,rounds:6,best:{options:[]},history:[],proof:null}).text,/Best tactic so far against yours: —\nNo tactic looks better than yours so far\./);
+ assert.match(show('running',{stage:'search',round:2,rounds:6,best:{...best,gain:-.06,low:-.31,high:.19},history:[],proof:null}).text,
+  /against yours: -0\.06 xG difference per match \(95% range -0\.31 to \+0\.19\)\nSearch estimate, not yet proven\. Early in a search it can be below 0\./);
  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)}).text,/Search estimate, not yet proven/);
  assert.doesNotMatch(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Search estimate|\+0\.41/);
  view=show('running',{stage:'search',round:3,rounds:6,best,history:[{round:1,matches:2000,gain:.3,low:-.04,high:.6,options:[0]}],proof:null});
@@ -83,7 +92,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.doesNotMatch(view.text,/support|chance/i);
  // Stopped during the search: nothing was measured, and the page says so.
  view=show('cancelled',{stage:'search',round:3,rounds:6,best,history:[],proof:null});
- assert.match(view.text,/Stopped before the check matches gave a result, so no gain was measured\./);assert.match(view.text,/Search estimate, not yet proven/);
+ assert.match(view.text,/Stopped before the proof matches gave a result, so no gain was measured\./);assert.match(view.text,/Search estimate, not yet proven/);
  // Proof before its first check: playing, nothing measured.
  view=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(0,'unclear',null,null,null)});
  assert.match(view.text,/Step 2 of 2 · Proof · Check 1 of 4/);
@@ -99,11 +108,18 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.html,/data-best-stop="j1"/);
  assert.match(view.text,/Stop and keep this result/);
  // Each opponent once, home and away together.
- assert.match(view.text,/xG difference by opponent\nOpponent\n(?!Venue)[^]*Rovers\n\+0\.20\n\+0\.55\n\+0\.35\n240\nUnited\n-0\.03\n\+0\.13\n\+0\.15\n120/);
+ assert.match(view.text,/Results by opponent\nOpponent\nxG difference\nYour tactic's xG difference\nNew tactic's xG difference\nMatches each\nRovers\n\+0\.35\n\+0\.20\n\+0\.55\n120\nUnited\n\+0\.15\n-0\.03\n\+0\.13\n60$/);
+ // Estimated points stand first where an opponent had enough matches for them.
+ {
+  const rated=proof(2,'better',.35,.05,.65);rated.blocks=rated.blocks.map((block,index)=>({...block,estimate:index<2?[.24,-.06,.54]:null}));
+  const {html,text}=show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:rated});
+  assert.match(text,/Opponent\nEstimated points gap\n95% range\nxG difference\n[^]*Rovers\n\+0\.24\n-0\.06 to \+0\.54\n\+0\.35\n\+0\.20\n\+0\.55\n120\nUnited\n—\n—\n\+0\.15\n/);
+  assert.match(html,/<th title="估计积分需要每套至少 100 场">/);
+ }
  assert.doesNotMatch(view.text,/\b([Hh]ome|[Aa]way|[Vv]enue)\b/);
  // One row per team quality as well, where several were played.
  {const contexts=settings.contexts;context.labMatchupNames={underdog:'劣势',even:'势均力敌'};settings.contexts=contexts.map((row,index)=>({...row,opponent:'Rovers',matchup:index<2?'underdog':'even'}));
-  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.20[^]*Rovers\nEvenly matched\n-0\.03/);
+  assert.match(show('running',{stage:'proof',round:6,rounds:6,best,history:[],proof:proof(2,'better',.35,.05,.65)}).text,/Opponent\nTeam quality\n[^]*Rovers\nUnderdog\n\+0\.35\n\+0\.20[^]*Rovers\nEvenly matched\n\+0\.15\n-0\.03/);
   settings.contexts=contexts;}
  // While the proof runs or is paused, the page gives the state so far, and no advice.
  for(const status of ['queued','running','paused']){
@@ -140,7 +156,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  // Nothing found: the result as the planner gives it, with every figure empty and only the search matches played.
  view=show('complete',{stage:'done',round:6,rounds:6,matches:4040,total:4040,best:{options:[],gain:0,low:0,high:0},history:[],proof:null,
   result:{verdict:'none',options:[],gain:null,low:null,high:null,own:null,new:null,matches:null,look:0,looks:4}});
- assert.match(view.text,/Nothing found in this search\. This does not show your tactic is already the best\.\nNo check matches were played, so no gain was measured\.\n4,040 matches played; 960 of the 5,000 planned were not used\./);
+ assert.match(view.text,/Nothing found in this search\. This does not show your tactic is already the best\.\nNo proof matches were played, so no gain was measured\.\n4,040 matches played; 960 of the 5,000 planned were not used\./);
  assert.doesNotMatch(view.html,/data-best-more/);
  assert.doesNotMatch(view.html,/data-best-save/);assert.doesNotMatch(view.text,/Predicted|[+-]0\.\d\d|NaN|null|undefined|to prove/);
  assert.match(view.text,/\n2 changes to search$/);
@@ -163,7 +179,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Not proven: keep your tactic[^]*Prove further: up to 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
  const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
- assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better has two chances to be called better by luck\./);
+ assert.match(about,/Each proof has its own 95% range\. If no change does anything, simulations call the tactic better by mistake in about 3% to 4% of cases with one proof and 4% to 5% with two; by a cautious estimate up to about 7% and 11%\./);
  assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);
@@ -268,7 +284,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  }
  // So are those of a proof, which are not in its matches but were played.
  view=show('complete',{stage:'done',round:6,rounds:6,best,history:[],proof:{...proof(1,'better',.8,.1,1.5),early:'clear',matches:{own:118,new:118},unusable:4},result:{verdict:'better'}});
- assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
+ assert.match(view.text,/Matches left out of the proof: 4, without goals, shots or shots on target, or without a partner on the same seed\./);assert.match(view.text,/after 240 of 960 matches/);assert.match(view.text,/118 matches each/);
  // Matches a search by points could not use are counted, in the search and after it; without any there is no line.
  {
   const search={stage:'search',round:3,rounds:6,best,history:[],proof:null},done={stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'better',.35,.05,.65),result:{verdict:'better'}};

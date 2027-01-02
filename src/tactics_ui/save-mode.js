@@ -62,14 +62,14 @@ const runMatchCount=document.createElement('span');
 runMatchCount.id='run-match-count';
 runMatchCount.className='tiny';
 $('#run').before(runMatchCount);
-// Conditions of the run started from the bar. Every list starts at "unchanged",
-// which sends nothing and leaves the match inputs as edited.
+// Conditions of the run started from the bar. Team quality starts at "evenly matched", the other lists at
+// "unchanged", which sends nothing and leaves the match inputs as edited.
 const conditionInputs=document.createElement('div');
 conditionInputs.className='run-settings run-condition-inputs';
 conditionInputs.innerHTML=`
  <div class="run-quality" data-free-run title="双方使用标准球员。您的球队不会改变。"><span id="run-matchup-label">球队实力</span>
-  <button type="button" id="run-matchup" popovertarget="run-matchup-list" aria-labelledby="run-matchup-label run-matchup-text"><span id="run-matchup-text">不变</span></button>
-  <div id="run-matchup-list" popover role="group" aria-labelledby="run-matchup-label"><label><input type="checkbox" value="" autocomplete="off" checked autofocus>不变</label></div></div>
+  <button type="button" id="run-matchup" popovertarget="run-matchup-list" aria-labelledby="run-matchup-label run-matchup-text"><span id="run-matchup-text"></span></button>
+  <div id="run-matchup-list" popover role="group" aria-labelledby="run-matchup-label"><label><input type="checkbox" value="" autocomplete="off" autofocus>两队与战术板相同</label></div></div>
  <label title="同时设定两队。更多选项在比赛设置中。">战术熟悉度
   <select id="run-familiarity" autocomplete="off" disabled><option value="">不变</option><option value="30">低（30）</option><option value="70">中（70）</option><option value="100">满（100）</option><option value="custom" hidden></option></select></label>
  <label data-free-run>场地
@@ -80,19 +80,30 @@ function showConditionNote(){
  const venues=$('#run-venues');
  $('#run-condition-note').textContent=venues.value&&!venues.closest('label').hidden?'每队 23 人':'';
 }
-// Team quality: a button that opens a checklist. No quality ticked means "unchanged".
-const qualityList=$('#run-matchup-list');
+// Team quality: a button that opens a checklist. No quality ticked means the teams of the board, which only the user
+// chooses. The choice is remembered.
+const qualityKey='fm27-run-quality',qualityList=$('#run-matchup-list');
 const runQualities=()=>[...qualityList.querySelectorAll('input:checked')].map(input=>input.value).filter(Boolean);
 function qualitySummary(ids){
  if(ids.length>2)return '三种全选';
  if(ids.length>1)return ids.map(id=>labMatchupNames[id]).join(' + ');
- return ids.length?labMatchupLabel(catalog.lab_matchups.find(row=>row.id===ids[0])):'不变';
+ return ids.length?labMatchupLabel(catalog.lab_matchups.find(row=>row.id===ids[0])):'两队与战术板相同';
+}
+function listQualities(){
+ if(!catalog||qualityList.children.length>1)return;
+ let chosen=['even'];
+ try{const kept=JSON.parse(localStorage.getItem(qualityKey));if(Array.isArray(kept)&&kept.every(id=>labMatchupNames[id]))chosen=kept;}catch(_){}
+ qualityList.insertAdjacentHTML('beforeend',catalog.lab_matchups.map(row=>
+  `<label><input type="checkbox" value="${row.id}" autocomplete="off" ${chosen.includes(row.id)?'checked':''}>${labMatchupLabel(row)}</label>`).join(''));
+ qualityList.querySelector('input').checked=!chosen.length;
+ $('#run-matchup-text').textContent=qualitySummary(chosen);
 }
 qualityList.onchange=({target})=>{
  const [none,...qualities]=qualityList.querySelectorAll('input');
  if(target===none)qualities.forEach(input=>input.checked=false);
  none.checked=!qualities.some(input=>input.checked);
  $('#run-matchup-text').textContent=qualitySummary(runQualities());
+ localStorage.setItem(qualityKey,JSON.stringify(runQualities()));
  updateSaveTotal();
 };
 qualityList.addEventListener('beforetoggle',event=>{
@@ -126,7 +137,21 @@ $('#run-familiarity').onchange=event=>{
  enabled.onchange();
 };
 familiarityInputs.forEach(input=>input.addEventListener('input',showFamiliarity));
-$('#run-venues').onchange=()=>{showConditionNote();updateSaveTotal();};
+// Venue and tactical familiarity are remembered as well. Familiarity comes back once the engine is known to take it.
+const conditionsKey='fm27-run-conditions';
+function keepConditions(){
+ const values=$('#execution-enabled').checked?$$('[data-execution-component]').map(input=>input.value):null;
+ localStorage.setItem(conditionsKey,JSON.stringify({venues:$('#run-venues').value,familiarity:values}));
+}
+function keptConditions(){try{return JSON.parse(localStorage.getItem(conditionsKey))||{};}catch(_){return {};}}
+function restoreFamiliarity(){
+ const {familiarity}=keptConditions(),fields=$$('[data-execution-component]');
+ if(!Array.isArray(familiarity)||familiarity.length!==fields.length)return;
+ $('#execution-enabled').checked=true;fields.forEach((input,i)=>input.value=familiarity[i]);
+}
+$('#run-venues').value=keptConditions().venues==='both'?'both':'';
+$('#run-venues').onchange=()=>{keepConditions();showConditionNote();updateSaveTotal();};
+for(const input of [$('#run-familiarity'),$('#execution-enabled'),...$$('[data-execution-component]')])input.addEventListener('change',keepConditions);
 $('#match-settings-open').onclick=()=>matchSettingsDialog.showModal();
 $('#match-settings-done').onclick=()=>matchSettingsDialog.close();
 function matchImportanceLabel(){
@@ -153,9 +178,10 @@ function updateMatchImportanceAvailability(available){
 $('#match-importance').onchange=()=>updateMatchImportanceAvailability(!$('#match-importance').disabled);
 $('#match-importance-custom').oninput=updateMatchSettingsSummary;
 function updateExecutionAvailability(available){
- const enabled=$('#execution-enabled');
+ const enabled=$('#execution-enabled'),arrives=available&&enabled.disabled;
  enabled.disabled=!available;
  if(!available)enabled.checked=false;
+ if(arrives)restoreFamiliarity();
  $('#execution-availability').hidden=available;
  enabled.onchange();
 }
@@ -177,8 +203,7 @@ async function careerOriginal(){
  return corrected;
 }
 function updateRunContext(){
- if(catalog&&qualityList.children.length===1)qualityList.insertAdjacentHTML('beforeend',catalog.lab_matchups.map(row=>
-  `<label><input type="checkbox" value="${row.id}" autocomplete="off">${labMatchupLabel(row)}</label>`).join(''));
+ listQualities();
  const history=view==='results';
  $('#mode-switch').hidden=history;modePanel.hidden=history||saveMode!=='save';
  $('#match-settings-open').textContent=history?'下次运行设置':'比赛设置';
@@ -646,6 +671,7 @@ resultsView=function(){
   <button class="button small" id="rename-experiment">重命名</button>
   <button class="button small" id="delete-experiment" ${busy?'disabled title="请等待实验结束或取消后再删除"':''}>删除实验</button>
  </div></div>${experimentOverview(j)}<p class="experiment-conditions tiny muted">${[historicalConditions(j),...runConditionsText(j),startConditionText(j)].filter(Boolean).map(part=>esc(FM27I18n.translate(part))).join(' · ')}</p>
+ ${j.board_teams?`<p class="experiment-teams tiny">${boardTeamsHtml(j.board_teams)}</p>`:''}
  ${html}${saveEventLeaderboards(j)}`;
 };
 async function deleteExperiment(button){

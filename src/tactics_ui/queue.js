@@ -20,9 +20,11 @@ function queueOpen(){
  return queueChoice==='open'||window.innerHeight>=800&&(rows.length>1||rows[0].state==='waiting');
 }
 function queueFigures(row){
- if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${row.open_total?'最多 ':''}${Number(row.total).toLocaleString('en-US')} 场`,row.alone?'单独运行':''];
+ const resumes=row.stopping?'':resumeNote(row);if(resumes)return [jobProgress(row),resumes];
+ if(row.state==='waiting')return [row.preparing?'正在准备对手':row.completed?jobProgress(row):`${row.open_total?'最多 ':''}${Number(row.total).toLocaleString('en-US')} 场`,[row.completed?'等待继续':'',row.alone?'单独运行':''].filter(Boolean).join(' · ')];
  if(row.state==='paused')return [jobProgress(row),'已暂停'];
  if(row.stopping)return [jobProgress(row),'正在停止…'];
+ if(row.idle&&row.stage)return [jobProgress(row),row.stage];
  return [jobProgress(row),[runSpeed(row),queueRows('playing').length>1?`使用 ${row.workers_now} 个并行`:''].filter(Boolean).join(' · ')||row.stage||''];
 }
 function queueRow(row,index,rows){
@@ -99,9 +101,10 @@ bind=function(){queueBindPrevious();labelStarts();};
 new MutationObserver(()=>labelStarts()).observe(document.body,{childList:true}); // dialogs
 
 // The experiment the page keeps reading: the one shown if it plays or waits, otherwise the first one playing.
+// With none shown yet, the one already being read is about to be.
 function followedExperiment(){
  const listed=queueState.experiments.filter(row=>row.state!=='paused');
- return (selectedJob&&listed.find(row=>row.id===selectedJob.id)||queueRows('playing')[0])?.id??null;
+ return (listed.find(row=>row.id===(selectedJob?selectedJob.id:activeJob))||queueRows('playing')[0])?.id??null;
 }
 async function readQueue(){
  clearTimeout(queueTimer);const number=++queueReads;
@@ -116,6 +119,7 @@ async function readQueue(){
    const job=history.find(job=>job.id===row.id);
    if(job)for(const key of ['status','completed','total','open_total','projected','stage'])if(key in row)job[key]=row[key];
   }
+  for(const row of next.ended||[])experimentUnkept(row);
   labelStarts();drawQueue();
   // An experiment that has just ended is read once more by poll, which then lets go of it.
   const active=next.experiments.find(row=>row.id===activeJob&&row.state!=='paused'),wanted=followedExperiment();
