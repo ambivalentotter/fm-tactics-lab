@@ -3,7 +3,7 @@ const formatDuration=s=>s<60?`${Math.round(s)} 秒`:`${Math.floor(s/60)} 分 ${M
 const jobState=j=>j.status==='complete'?'实验已完成':j.status==='error'?'实验未完成':j.status==='cancelled'?'实验已取消':j.status==='interrupted'?'实验已中断':j.status==='paused'&&!resumeNote(j)?'实验已暂停':stopping===j.id?'正在停止…':pausing===j.id?'正在暂停…':resumeNote(j)?'正在继续':j.preparing?'正在准备同联赛对手':j.stage==='在队列中等待'?'等待中':'正在比赛';
 // What went wrong, or what a run without figures yet is doing; a lab's report says that itself.
 const jobNotice=j=>(!j.error?'':unreadableLog(j.error)?`<div class="results-error" title="${esc(j.error)}">有一场比赛的日志无法读取。已完成的场次已保留。</div>`:`<div class="results-error">${esc(j.error)}</div>`)
- +(j.resume_refusal&&j.resume_refusal!==j.error&&!j.earlier_version&&j.completed<j.total?`<div class="notice">${esc(j.resume_refusal)}</div>`:'')+(resumeNote(j)?`<div class="notice" role="status">${resumeNote(j)}</div>`:['queued','running'].includes(j.status)&&j.completed&&j.stage&&!j.active?.length?`<div class="notice">${esc(j.stage)}</div>`:j.metrics?.B||j.tactical_report||j.status==='complete'||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
+ +(j.resume_refusal&&j.resume_refusal!==j.error&&!j.earlier_version&&j.completed<j.total?`<div class="notice">${esc(j.resume_refusal)}</div>`:'')+(resumeNote(j)?`<div class="notice" role="status">${resumeNote(j)}</div>`:['queued','running'].includes(j.status)&&j.completed&&j.stage&&!j.active?.length?`<div class="notice">${esc(j.stage)}</div>`:j.metrics?.B||j.tactical_report||j.status==='complete'||j.status==='error'&&j.error||!j.stage&&!['queued','running'].includes(j.status)?'':`<div class="notice">${esc(j.stage||'正在准备')}</div>`);
 // Python's own words for a log line it could not read, as experiments of earlier versions stored them.
 const unreadableLog=text=>/^(Expecting|Invalid|Unterminated|Extra data).*\(char \d+\)$/.test(text);
 // What a run of one tactic, of several, or of changes to one was played for.
@@ -107,12 +107,13 @@ $('#run').before(quickModeLabel);
 const telemetryLabel=document.createElement('label');
 telemetryLabel.className='compare-toggle';
 telemetryLabel.hidden=true;
-telemetryLabel.innerHTML='<input id="event-telemetry" type="checkbox">导出逐事件日志';
+telemetryLabel.innerHTML='<input id="event-telemetry" type="checkbox">导出逐事件日志<span class="muted" hidden>（需关闭快速模式）</span>';
 $('#run').before(telemetryLabel);
 const telemetryToggle=$('#event-telemetry');
 function updateTelemetryAvailability(available){
  telemetryLabel.hidden=!available;
  telemetryToggle.disabled=!available||$('#quick-score-mode').checked;
+ telemetryLabel.querySelector('span').hidden=!$('#quick-score-mode').checked;
 }
 $('#quick-score-mode').addEventListener('change',()=>updateTelemetryAvailability(!telemetryLabel.hidden));
 const apiBeforeQuickMode=api;

@@ -6,7 +6,14 @@ const pct=x=>(x*100).toFixed(1)+'%', fmt=x=>Number(x).toFixed(2);
 const team=()=>state.teams[side], current=()=>team().phases[phase][slot];
 const positions=()=>Object.fromEntries(catalog.positions.map(p=>[p.id,p]));
 const roles=()=>Object.fromEntries(catalog.roles.map(r=>[r.id,r]));
-function toast(s){$('#toast').textContent=s;$('#toast').classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('visible'),4400)}
+function toast(s){
+ const box=$('#toast');box.textContent=s;
+ // An open window lies above the whole page; as a popover opened after it, the message lies above the window.
+ if(box.popover)box.popover=null;
+ if(document.querySelector('dialog:modal')){box.popover='manual';box.showPopover();}
+ box.classList.add('visible');clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>{box.classList.remove('visible');box.popover=null;},4400);
+}
 async function api(url,data){
  if(boardStarts.has(url)&&!await correctionsSeen())throw Error('未开始：请先确认对已保存战术的修正');
  const result=await editorRequest(url,data);
@@ -217,7 +224,9 @@ function giveRole(cell,role){if(role!==cell.role){cell.role=role;cell.duty=catal
 const unknownDuty=roles=>roles.length?`<p class="notice">${roles.map(role=>`<span class="lab-estimate-line">${esc(catalog.roles.find(r=>r.id===role)?.label||role)}：职责值未知，按应用一贯的方式测试</span>`).join('')}</p>`:'';
 function fallbackRole(pos,op){if(pos==='GK')return op?'OPGoalkeeper':'Goalkeeper';if(pos.startsWith('DC'))return op?'OPCentreBack':'CentreBack';if(['DL','DR'].includes(pos))return op?'OPFullBack':'FullBack';if(pos.startsWith('WB'))return op?'OPWingBack':'WingBack';if(pos.startsWith('DM'))return op?'OPDefensiveMidfielder':'DefensiveMidfielder';if(['MR','ML'].includes(pos))return op?'OPWideMidfielder':'WideMidfielder';if(['AMR','AML'].includes(pos))return op?'OPWinger':'Winger';if(pos.startsWith('MC'))return op?'OPCentralMidfielder':'CentralMidfielder';if(pos.startsWith('AMC'))return op?'OPAttackingMidfielder':'AttackingMidfielder';return op?'OPCentreForward':'CentreForward'}
 const POS_ATTR={GK:0,DL:2,DR:4,DCR:3,DC:3,DCL:3,WBL:13,WBR:14,DMC:5,DMR:5,DML:5,ML:6,MCL:7,MC:7,MCR:7,MR:8,AML:9,AMC:10,AMCR:10,AMCL:10,AMR:11,ST:12,STR:12,STL:12};
-function autoLineup(){const used=new Set();const order=team().phases[0].map((c,i)=>({c,i})).sort((a,b)=>a.i===0?-1:b.i===0?1:0);for(const {c,i}of order){let best=-1,score=-Infinity;team().players.forEach((p,j)=>{if(used.has(j)||j>=(team().roster_size??team().players.length))return;const value=p.attributes[POS_ATTR[c.position]];if(value>score){best=j;score=value}});team().lineup[i]=best;used.add(best)}save();render();toast('已按位置熟练度选择首发；同熟练度时保留名单顺序')}
+function autoLineup(){const chosen=team(),before=[...chosen.lineup],used=new Set();const order=team().phases[0].map((c,i)=>({c,i})).sort((a,b)=>a.i===0?-1:b.i===0?1:0);for(const {c,i}of order){let best=-1,score=-Infinity;team().players.forEach((p,j)=>{if(used.has(j)||j>=(team().roster_size??team().players.length))return;const value=p.attributes[POS_ATTR[c.position]];if(value>score){best=j;score=value}});team().lineup[i]=best;used.add(best)}save();render();toast('已按位置熟练度选择首发；同熟练度时保留名单顺序');
+ const undo=document.createElement('button');undo.type='button';undo.className='button small';undo.textContent='撤销';
+ undo.onclick=()=>{chosen.lineup=before;save();render();toast('已恢复原来的首发');};$('#toast').append(' ',undo);}
 function bind(){
  $$('[data-editor]').forEach(b=>b.onclick=()=>{teamTab=b.dataset.editor;render()});
  $$('[data-side]').forEach(b=>b.onclick=()=>{side=+b.dataset.side;slot=0;player=0;render()});

@@ -78,7 +78,7 @@ conditionInputs.innerHTML=`
 runSettings.before(conditionInputs);
 function showConditionNote(){
  const venues=$('#run-venues');
- $('#run-condition-note').textContent=venues.value&&!venues.closest('label').hidden?'每队 23 人':'';
+ $('#run-condition-note').textContent=[venues.value&&!venues.closest('label').hidden&&'每队 23 人',$('#execution-enabled').checked&&'使用战术执行力实验'].filter(Boolean).join(' · ');
 }
 // Team quality: a button that opens a checklist. No quality ticked means "unchanged".
 const qualityList=$('#run-matchup-list');
@@ -446,7 +446,7 @@ async function discoverSaveOpponents(request=++saveOpponentRequest,id=saveInfo?.
 function showSaveOpponents(report,{initial=saveChosen,onAccept=null,scope}={}){
  const dialog=document.createElement('dialog');dialog.className='save-dialog opponent-picker';
  dialog.innerHTML=`<h2>选择存档对手方案</h2><p class="tiny muted">${report.save_mode==='online_draft'?'使用同一选秀存档里的球队、球员与存储战术。':'按各队主教练的风格和主次偏好阵型匹配原装预设，完整保留预设中的球队指令、个人指令和双阶段映射。球员属性来自存档，名单按位置补齐；这是教练偏好配置，不代表当天实战战术。'}</p><input data-search placeholder="搜索球队"><div class="career-opponent-list">${report.opponents.map(o=>`<label data-opponent-row="${esc(o.name)}"><input type="checkbox" data-opponent="${esc(o.key)}" ${initial.has(o.key)?'checked':''}><span><b>${esc(o.name)}</b><small>${o.source_kind==='assistant_preference_preset'?esc(o.source):o.source_kind==='coach_preference_preset'?'教练偏好预设':o.source_kind==='saved_template'?'存档保存模板':'已保存方案'} · ${o.roster_pending?'名单按需读取':'比赛名单 '+o.match_roster_count+'人'}</small></span><button type="button" class="button small" data-preview="${o.key}">查看阵容与战术</button></label>`).join('')||'<p>未找到完整的存档对手方案。</p>'}</div><details><summary>未接入的记录（${report.failures.length}）</summary>${report.failures.map(f=>`<p class="tiny">${esc(f.name||f.member||'')}：${esc(f.error)}</p>`).join('')}</details><div class="dialog-actions"><button class="button" data-close>取消</button><button class="button primary" data-accept>使用选中方案</button></div>`;
- document.body.append(dialog);dialog.querySelectorAll('[data-preview]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();previewSaveOpponent(b.dataset.preview);});dialog.querySelector('[data-search]').oninput=e=>dialog.querySelectorAll('[data-opponent-row]').forEach(r=>r.hidden=!r.dataset.opponentRow.toLowerCase().includes(e.target.value.toLowerCase()));dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-accept]').onclick=()=>{const chosen=[...dialog.querySelectorAll('[data-opponent]:checked')].map(e=>e.dataset.opponent),clubs=chosen.map(key=>report.opponents.find(o=>o.key===key).club_uid);if(new Set(clubs).size!==clubs.length){toast('同一球队请选择一套方案');return;}dialog.close();if(onAccept){onAccept(new Set(chosen));return;}saveChosen=new Set(chosen);drawSaveMode();if(view==='opposition')render();};dialog.onclose=()=>dialog.remove();dialog.showModal();
+ document.body.append(dialog);dialog.querySelectorAll('[data-preview]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();previewSaveOpponent(b.dataset.preview,b);});dialog.querySelector('[data-search]').oninput=e=>dialog.querySelectorAll('[data-opponent-row]').forEach(r=>r.hidden=!r.dataset.opponentRow.toLowerCase().includes(e.target.value.toLowerCase()));dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.querySelector('[data-accept]').onclick=()=>{const chosen=[...dialog.querySelectorAll('[data-opponent]:checked')].map(e=>e.dataset.opponent),clubs=chosen.map(key=>report.opponents.find(o=>o.key===key).club_uid);if(new Set(clubs).size!==clubs.length){toast('同一球队请选择一套方案');return;}dialog.close();if(onAccept){onAccept(new Set(chosen));return;}saveChosen=new Set(chosen);drawSaveMode();if(view==='opposition')render();};dialog.onclose=()=>dialog.remove();dialog.showModal();
  enhanceOpponentPicker(dialog,report,scope);
 }
 function opponentSearchText(o){
@@ -501,7 +501,9 @@ function opponentPreviewPlayer(t,index,p=null,slot=null){
  const pis=cell?`<div class="preview-instructions">${catalog.player_instructions.filter(g=>g.phase===p).map(g=>`<div><span>${esc(g.label||g.name)}</span><b>${esc(g.options.find(o=>o.id===cell.instructions[g.id])?.label||'标准')}</b></div>`).join('')}</div>`:'';
  return `<h3>${esc(displayName(player))}${cell?' · '+(p?'无球':'有球')+' · '+esc(desktopPositionNames[cell.position])+' · '+esc(rs[cell.role]?.label||cell.role):' · 推演替补'}</h3>${pis}<details ${cell?'':'open'}><summary>查看当前存档属性（${player.attributes.length} 项）</summary><div class="preview-attributes">${player.attributes.map((v,a)=>`<span>${esc(catalog.attributes[a].label||catalog.attributes[a].name)} <b>${a<15?v:Number((v/5).toFixed(1))}</b></span>`).join('')}</div></details>`;
 }
-async function previewSaveOpponent(key){
+async function previewSaveOpponent(key,button){
+ const label=button.textContent;
+ button.disabled=true;button.textContent='正在读取…';
  try{
   const id=saveInfo.id,club=saveClub;
   const r=await api('/api/save/preview',{id,club_uid:club,key,scenario:state});
@@ -521,6 +523,7 @@ async function previewSaveOpponent(key){
  }catch(e){toast(e.message);}
 }
 api=async function(url,data){
+ finally{button.disabled=false;button.textContent=label;}
  // A comparison of several tactics has the labs' own conditions; what is changed here counts for it too.
  const compares=data?.plan==='compare',sizing=url==='/api/tactical-screen/estimate';
  if((url==='/api/run'||url==='/api/run-attribute-screen'||compares)&&data){
@@ -673,7 +676,7 @@ const saveBindPrevious=bind;
 bind=function(){saveBindPrevious();updateRunContext();
  if($('#lineup-player'))[...$('#lineup-player').options].forEach(o=>o.disabled=Number(o.value)>=team().roster_size);
  if($('#sp-strategy')&&view==='setpieces'){const select=$('#sp-strategy'),value=spCurrent().strategy;if(![...select.options].some(o=>+o.value===value)){select.add(new Option('原版存储策略（代码 '+value+'）',value));select.value=value;}}
- if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;if(!activeJob&&barJob?.id===r.id)showRunbar(h);render();}catch(e){toast(e.message)}};
+ if($('#rename-experiment'))$('#rename-experiment').onclick=async()=>{const name=prompt('实验名称（1–100字）',FM27I18n.label(selectedJob.name)||'');if(name===null)return;try{const r=await api('/api/jobs/rename',{id:selectedJob.id,name});selectedJob.name=r.name;const h=history.find(h=>h.id===r.id);if(h)h.name=r.name;if(polledJob?.id===r.id)polledJob.name=r.name;if(!activeJob&&barJob?.id===r.id)showRunbar(h);render();toast('名称已保存');}catch(e){toast(e.message)}};
  if($('#delete-experiment'))$('#delete-experiment').onclick=e=>deleteExperiment(e.currentTarget);
  if($('[data-retry-save-leaderboards]'))$('[data-retry-save-leaderboards]').onclick=()=>{
   saveLeaderboardCache.delete(selectedJob.id+':'+selectedJob.completed);render();
