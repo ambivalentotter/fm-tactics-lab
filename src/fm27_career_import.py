@@ -104,7 +104,7 @@ def inspect(payload, game, club, native_clubs, app, tmp):
     env = {k:v for k,v in os.environ.items() if not k.startswith(('FM27_EPISODE_', 'FM27_IMPORT_', 'FM27_EXPORT_'))}
     env['FM27_READ_CAREER_KICKOFF'] = '1'
     proc = subprocess.run([str(app.native_host()), '--fixture', str(path), '--output', str(log), '--inspect-fixture'],
-                          cwd=app.ROOT, env=env, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+                          cwd=app.ROOT, env=env, capture_output=True, timeout=app.desktop_engine.CHECK_LIMIT, creationflags=subprocess.CREATE_NO_WINDOW)
     require_activation(proc.returncode, log)
     if proc.returncode:
         raise ValueError(f'录像读取退出码 {proc.returncode}')

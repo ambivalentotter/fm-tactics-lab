@@ -28,7 +28,7 @@ from fm27_simulator import inspect_log
 from fm27_batch import BatchRunner, automatic_workers, worker_limits, own_child_processes
 import desktop_experiment_context as experiment_context
 from desktop_warm_batch import DesktopWarmRunner
-from desktop_resume import check_finished_runs, restart_after_crash, BackgroundCheck
+from desktop_resume import check_finished_runs, BackgroundCheck
 from fm27_event_telemetry import SUPPORTED_DLLS as TELEMETRY_DLLS
 import fm27_setpieces as setpieces
 import fm27_phase_inputs as phase_inputs
@@ -1892,10 +1892,25 @@ def complete_table(job):
         if rows is not None:job['tactical_report']=rows
         job['_table_current']=True
 
+class Repairs:
+    """What a run repaired by itself, added to what the experiment counted before. Every failed try is kept."""
+    def __init__(self,job,runner):
+        self.job,self.runner,self.kept=job,runner,0
+        self.before={key:job.get(key,0)for key in('start_retries','engine_restarts','replayed_matches','set_aside_matches')}
+    def note(self):
+        """Needs LOCK."""
+        runner=self.runner
+        now={'start_retries':getattr(runner,'start_retries',0),'engine_restarts':getattr(runner,'engine_restarts',0),
+             'replayed_matches':len(getattr(runner,'replays',())),'set_aside_matches':getattr(runner,'set_aside',0)}
+        self.job.update({key:self.before[key]+count for key,count in now.items()if count})
+        troubles=getattr(runner,'troubles',())[self.kept:]
+        if troubles:self.job.setdefault('failure_history',[]).extend(troubles);self.kept+=len(troubles)
+
+
 def execute(job,scenarios,seeds):
     if not job.get('_picked') and not picked_up(job):return
     job.pop('_table_current',None)
-    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];retried_before=job.get('start_retries',0);next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
+    began=time.perf_counter();previous=job.get('elapsed_seconds',0);initial=job['completed'];next_save=0;stale=False;next_table=began+(COMPARISON_REFRESH_SECONDS if 'compare' in job.get('tactical_screen',{}) else TABLE_REFRESH_SECONDS)
     def checkpoint():
         # Refresh statistics and save together. Spacing saves by their own
         # cost keeps bookkeeping under about 5% of the run at any size.
@@ -1945,7 +1960,7 @@ def execute(job,scenarios,seeds):
             job.update(status='error',error=f'比赛引擎未能启动：{error}',stage=None,finished=time.time());job.pop('_runner',None);job.pop('_run_json',None)
             released(job);PACKING.end(job);persist(job)
         return
-    recorder=None
+    recorder=None;repairs=Repairs(job,runner)
     try:
         completed={(r['variant'],r['seed'])for r in job['runs']}
         pool_variants=job.get('_pool_variants')or{}
@@ -2002,7 +2017,7 @@ def execute(job,scenarios,seeds):
         def progress(active):
             with LOCK:
                 elapsed=time.perf_counter()-began;n=job['completed']-initial;seconds,part=pace(elapsed,n)
-                if getattr(runner,'start_retries',0):job['start_retries']=retried_before+runner.start_retries
+                repairs.note()
                 job.update(active=active,current=active[0]if active else None,elapsed_seconds=round(previous+elapsed,3),matches_per_minute=round(part*60/seconds,2)if seconds else 0,eta_seconds=round((job.get('projected',job['total'])-job['completed'])*seconds/part)if part else None)
                 if time.perf_counter()>=next_save:checkpoint()
         if job.get('attribute_screen'):
@@ -2028,17 +2043,8 @@ def execute(job,scenarios,seeds):
             with LOCK:
                 job['attribute_report']=attribute_analysis.research_report(job['runs'],details)
         elif job.get('season') or tactical_analysis.planned(job.get('tactical_screen', {})):
-            crashes={};play=season_suite.play if job.get('season') else run_automatic_plan
-            while True:
-                stopped=None
-                try:play(job, runner, job.get('tactical_screen'), result, progress)
-                except RuntimeError as error:stopped=error
-                with LOCK:
-                    if not restart_after_crash(job,crashes):
-                        if stopped:raise stopped
-                        break
-                    runner=POOL.attach(job,DesktopWarmRunner(ROOT,job['workers'],retries=0,host=host))
-                    job['_runner']=runner;persist(job)
+            play=season_suite.play if job.get('season') else run_automatic_plan
+            play(job, runner, job.get('tactical_screen'), result, progress)
         elif job.get('tactical_screen'):
             settings = job['tactical_screen']
             discovery = set(settings['exploration_seeds'])
@@ -2088,6 +2094,7 @@ def execute(job,scenarios,seeds):
         check=job.pop('_background_check',None)
         if check:check.finish(cancelled=True)
         with LOCK:
+            repairs.note()
             if hasattr(runner,'session_diagnostics'):job['session_diagnostics']=runner.session_diagnostics
             if stale:
                 try:update_metrics(job,scenarios)

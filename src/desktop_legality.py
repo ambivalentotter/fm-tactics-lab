@@ -389,7 +389,7 @@ def ask_game(app, folder):
     output.unlink(missing_ok=True)
     try:
         result = subprocess.run([str(app.native_host()), '--policy-audit', '--output', str(output)], cwd=app.ROOT, env=os.environ.copy(),
-                                capture_output=True, timeout=90, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                capture_output=True, timeout=app.desktop_engine.CHECK_LIMIT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if result.returncode:
             raise ValueError('the host could not read the rules')
         return [json.loads(line) for line in output.read_text(encoding='utf8').splitlines()]

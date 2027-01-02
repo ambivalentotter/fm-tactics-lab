@@ -120,7 +120,7 @@ class SeasonCase(HistoryCase):
         folder.mkdir()
         self.addCleanup(__import__('shutil').rmtree, folder)
         self.library = Library(folder, squad_of(self.squad))
-        self.inputs, self.batches, self.events, self.stops, self.crashes, self.ends = {}, [], {}, {}, {}, {}
+        self.inputs, self.batches, self.events, self.stops, self.ends = {}, [], {}, {}, {}
         test = self
 
         class Runner:
@@ -143,10 +143,6 @@ class SeasonCase(HistoryCase):
                     if label in test.ends:
                         raise test.ends.pop(label)
                     test.inputs[label] = task
-                    failures = test.crashes.get(label)
-                    if failures:
-                        result(dict(variant=label, seed=task['seed'], failed=True, failure_phase='native_session', errors=[failures.pop()]))
-                        return
                     task['path'].write_text('log ' + label, encoding='utf8')
                     result(test.outcome(task))
                     progress([])
@@ -575,15 +571,6 @@ class StopAndResume(SeasonCase):
         self.resume()
         self.work()
         self.assertEqual(job['status'], 'complete')
-
-    def test_an_engine_crash_plays_only_that_match_again(self):
-        self.crashes['S1_03'] = ['原生会话退出 3']
-        job = self.play()
-        self.assertEqual((job['completed'], len(job['failure_history'])), (8, 1))
-        self.crashes['S1_03'] = ['原生会话退出 3', '原生会话退出 3']
-        job = self.begin()
-        self.work()
-        self.assertEqual((job['status'], job['completed']), ('error', 2))
 
     def test_a_run_ended_by_the_engine_leaves_a_table_of_every_kept_match(self):
         # The last of three seasons is played when the engine gives up; the two before it are whole.

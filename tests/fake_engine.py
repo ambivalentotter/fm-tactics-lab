@@ -7,11 +7,20 @@ if not child:
     engine=subprocess.Popen([sys.executable,'-S',__file__,'--child','1',*sys.argv[1:]])
     with open(manifest,encoding='utf8')as stream:assert stream.readline()=='FM27DW2\n'
     (home/f'started_{os.getpid()}_{engine.pid}').write_text('')
-    sys.exit(engine.wait())
+    code=engine.wait();ctypes.windll.kernel32.ExitProcess(ctypes.c_uint(code))
 rules=json.loads((home/'rules.json').read_text())
 def note(event,**more):
     with startup.open('a')as stream:stream.write(json.dumps(dict(event=event,**more))+'\n')
 def close(code):time.sleep(rules.get('linger',0));note('steam_session_cleanup',ok=True);sys.exit(code)
+def claim(name):
+    """True once for every file name.1, name.2, ... that a test has put there."""
+    for path in home.glob(name+'.*'):
+        try:path.unlink();return True
+        except OSError:pass
+def crash(log):
+    with log.open('a')as stream:stream.write('{"event":"native_av_diagnostic","module":"game_plugin.dll"}\n{"event":"cut o')
+    ctypes.windll.kernel32.ExitProcess(ctypes.c_uint(0xC0000005))
+if claim('crash_start'):crash(startup)
 slow=home/'slow_starts'
 if slow.exists()and int(slow.read_text()):
     slow.write_text(str(int(slow.read_text())-1));note('activation_still_pending');close(82)
@@ -28,7 +37,9 @@ while True:
     if event and ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(event),0)==0:close(86)
     index+=1;log=Path(fields[2]);seed=fields[3]
     if log.exists():close(187)
-    if seed in rules.get('crash',()):os._exit(3)
+    if seed in rules.get('crash',()):log.write_text('{"event":"started"}\n');os._exit(3)
+    if claim(f'crash_{seed}'):crash(log)
+    if claim(f'hang_{seed}'):log.write_text('');time.sleep(60)
     if seed in rules.get('hang',()):(home/f'hanging_{seed}').write_text('');time.sleep(rules.get('hang_for',60))
     time.sleep(rules.get('match',{}).get(seed,.02))
     broken=home/f'damage_{seed}';text=''
@@ -37,4 +48,5 @@ while True:
     if(home/f'split_{seed}').exists():text='{"event":"state","players":[1{"event":"exception","code":1}\n,2]}\n'
     log.write_text('{"event":"host_icu_data_initialized"}\n{"event":"native_engine_bootstrap_returned"}\n'+text)
     done=Path(str(log)+'.tmp');done.write_text(json.dumps(dict(released=True,exit_code=0,index=index,pid=os.getpid())));done.replace(str(log)+'.worker_done')
+    if claim(f'crash_after_{seed}'):crash(startup)
 close(0 if index==expected else 184)
