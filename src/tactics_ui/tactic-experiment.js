@@ -100,6 +100,7 @@ function drawTacticRun(size){
  const board=[!tests.length&&'测试：主队',!opponents.length&&'对手：客队'].filter(Boolean);
  if(board.length)lines.push(board.map(text=>`<span>${text}</span>`).join(' · '));
  lines.push(conditions);
+ if(!qualities.length)lines.push(boardTeamsHtml(runTeams()));
  if(tests.length>1)lines.push(...matches<catalog.points.least?[`两套战术之差的 95% 区间：约 ±${usualRange(matches)} 净 xG`,`估计积分需要每套至少 ${catalog.points.least} 场`]:[`两套战术之差的 95% 区间：约 ±${usualRange(matches)} 估计积分`]);
  if(tests.length)lines.push(qualities.length?'定位球和针对性指令：与战术板相同':'球员、定位球和针对性指令：与战术板相同');
  if(idle&&!many)lines.push(`<span class="over">场数太少：${idle} 个对手没有比赛</span>`);

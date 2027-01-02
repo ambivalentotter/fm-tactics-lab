@@ -15,7 +15,7 @@ function page(stored={},saveMode='free'){
   state:scenario(team('Home','4-4-2',{roster_source:{id:'s',club_uid:1}}),team('Away','3-5-2')),saveChosen:new Set([1,2]),runMatchCount:{textContent:''},
   runQualities:()=>c.qualities,qualities:[],labMatchupNames:{even:'Even'},compareCount:String,poolAllocate:(shares,count)=>shares.map(()=>count/shares.length),poolDefaults:()=>({}),
   tacticShape:()=>'4-4-2',tacticMentality:String,select:(options,value,attributes)=>`<select ${attributes}>${options.map(option=>`<option value="${option.id}">${option.label}</option>`).join('')}</select>`,
-  updateSaveTotal(){},drawTacticList(){},tacticsChanged(){},labPaneNow:null,tacticListDialog:null,view:'tactics',catalog:{},save(){},render(){},
+  updateSaveTotal(){},drawTacticList(){},tacticsChanged(){},labPaneNow:null,tacticListDialog:null,view:'tactics',catalog:{strength:{standard:63}},teamStrength:team=>team.strength,boardTeamsHtml:JSON.stringify,save(){},render(){},
   restoreScenario:async value=>value,storedScenario:async key=>JSON.parse(store.get(key)??'null'),careerOriginal:async()=>JSON.parse(store.get('fm27-career-original')),
   api:async(url,data)=>{c.asked.push([url,data]);return {differences:c.differences??[]};}});
  c.tacticsTaking=box=>c.ticked[box];
