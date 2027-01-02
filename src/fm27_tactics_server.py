@@ -2092,6 +2092,8 @@ def execute(job,scenarios,seeds):
             try:persist(job);saved=True
             finally:job.pop('_run_json',None);PACKING.end(job,saved)
         if not unplayed:desktop_series.settled(sys.modules[__name__],job)
+        import desktop_combined_results
+        desktop_combined_results.follow(sys.modules[__name__])
 
 def resume_automatic_plan(job, provenance, scenarios, waited=False):
     settings = job['tactical_screen']
@@ -3044,6 +3046,8 @@ def main():
     parser.add_argument('--stdio', action='store_true')
     args = parser.parse_args()
     initialize_service()
+    import desktop_combined_results
+    desktop_combined_results.begin(sys.modules[__name__])
     if args.stdio:
         from desktop_stdio import serve
         return serve(TacticsApi, request_size_limit)
