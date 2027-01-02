@@ -656,9 +656,14 @@ def listed(app, rows):
     book, keys, items = ready(app)[0], {}, []
     for number, row in enumerate(rows):
         try:
-            keys[str(row['id'])] = key = identify(app, row['tactic'])
+            what = content(row['tactic'])
+            try:
+                key = identify(app, row['tactic'])
+            except (KeyError, ValueError, IndexError):
+                key = mark(what)  # against the rules of the game, so it was never played
             # A tactic of the list that was never played comes after those that were.
-            items.append({'id': key, 'name': row['name'], 'content': content(row['tactic']), 'since': time.time() + number})
+            items.append({'id': key, 'name': row['name'], 'content': what, 'since': time.time() + number})
+            keys[str(row['id'])] = key
         except (KeyError, TypeError, ValueError, IndexError, AttributeError):
             continue  # not a tactic at all
     named = assign(_items(book) + items, book['labels'])
