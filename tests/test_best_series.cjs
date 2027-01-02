@@ -1,12 +1,12 @@
 // Find best tactic for several tactics: what each may change, copying a choice by position, and the overview.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui'),read=name=>fs.readFileSync(path.join(ui,name),'utf8');
 const results=read('experiment-results.js'),labs=read('tactical-analysis.js'),best=read('best-tactic.js'),source=read('best-series.js');
 const fields={'#seed-mode':{value:'fixed'},'#seed':{value:'7'},'#workers':{value:'2'}};
 const c=vm.createContext({structuredClone,esc:String,fmt:x=>Number(x).toFixed(2),FM27I18n:{language:'en',translate:x=>x,label:x=>x},localStorage:{getItem:()=>null},
  tacticSignature:JSON.stringify,poll(){},openBestTactic(){},bind(){},tacticalReport:()=>'the report',view:'results',history:[],$:key=>fields[key]??null,$$:()=>[],clone:value=>structuredClone(value),
  poolData:()=>({profile:'p'}),tacticEntry:row=>({name:row.name,weight:1,tactic:row.tactic}),state:{teams:[{name:'A',tactic_name:'board'},{name:'B'}]}});
-vm.runInContext(labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
+vm.runInContext(tacticNames+labs.slice(labs.indexOf('function sortHeader'),labs.indexOf('const automaticHelp'))
  +results.slice(results.indexOf('const abT95'),results.indexOf('// Matches from the tested team'))
  +results.slice(results.indexOf('const abNumber'),results.indexOf('function abVerdict'))+read('tactic-table.js')+read('compare-results.js')
  +best.slice(best.indexOf('const bestKinds'),best.indexOf('function bestChange'))+source+';this.views=seriesViews;',c);

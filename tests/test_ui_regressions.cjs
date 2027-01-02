@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const {tacticNames}=require('./page_stub.cjs');
 const ui=path.join(__dirname,'../src/tactics_ui');
 function fragment(file,start,end){const text=fs.readFileSync(path.join(ui,file),'utf8');return text.slice(text.indexOf(start),end?text.indexOf(end,text.indexOf(start)):undefined);}
 function context(values){return vm.createContext(values);}
@@ -62,7 +63,7 @@ test('result overview identifies both tactic snapshots and compares B with a com
  const different=job('Different opponent',4,'other','new',.5,.8);
  const c=context({history:[now,different,same],esc:String,fmt:x=>x.toFixed(2),pct:x=>(x*100).toFixed(1)+'%',
   bind(){},comparedName:(job,group)=>group==='A'?'战术 A':'战术 B',isComparison:j=>j.mode==='comparison',careerResultScope:()=>null,FM27I18n:{label:name=>name}});
- vm.runInContext(fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
+ vm.runInContext(tacticNames+fragment('experiment-results.js','const historyBaselines','function openExperimentPicker'),c);
  assert.equal(c.historyBaseline(now,c.history).id,'Earlier');
  const html=c.experimentOverview(now);
  assert.match(html,/战术 A.*Same FMF/s);

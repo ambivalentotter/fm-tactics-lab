@@ -1,8 +1,8 @@
 // The tactic list: order, the line, the two boxes, twins, the opponents of the scenario and the bar's button. The page itself is tried in a browser.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {Element}=require('./page_stub.cjs');
+const {Element,tacticNames}=require('./page_stub.cjs');
 const source=fs.readFileSync(path.join(__dirname,'../src/tactics_ui/tactic-list.js'),'utf8');
-const logic=source.slice(0,source.indexOf('function tacticListChanged()'))
+const logic=tacticNames+source.slice(0,source.indexOf('function tacticListChanged()'))
  +source.slice(source.indexOf('const chosenTactics'),source.indexOf('const tacticBoxNames'))+source.slice(source.indexOf('function selectTactic'),source.indexOf('function moveChosen'))
  +source.slice(source.indexOf('function removeTactics'),source.indexOf('// The tactic of a row for the home team'));
 const cells=(...positions)=>positions.map(position=>({position,role:'R',duty:'1',instructions:{1:0,2:0}}));
@@ -42,7 +42,7 @@ async function openWindow(home,away){
   playsList:()=>true,runButtonText:()=>'',runNoteText:()=>'',readKeptSetups:async()=>{},showFastMode(){},updateSaveTotal(){},estimateTacticRun(){},labPaneNow:null,
   tacticRunSize:()=>({tests:[],opponents:[],against:[],many:false}),compareCount:String,drawTacticRun(){},drawRunBoard(){},bindTacticRun(){},setupSaid:''});
  c.poolData=()=>c.state.away_tactic_pool;
- vm.runInContext(source+';this.rows=()=>tacticRows;this.seen=tacticListView;this.add=addTactic;this.taking=tacticsTaking;this.openList=openTacticList;',c);
+ vm.runInContext(tacticNames+source+';this.rows=()=>tacticRows;this.seen=tacticListView;this.add=addTactic;this.taking=tacticsTaking;this.openList=openTacticList;',c);
  await pause();
  const dialog=c.openList(),button=name=>dialog.querySelector(`[data-tactic-do="${name}"]`);
  return {c,dialog,button,press:name=>dialog.onclick({target:button(name)}),said:()=>dialog.querySelector('[data-tactic-status]').text,

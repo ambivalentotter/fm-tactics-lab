@@ -118,7 +118,7 @@ function variantLabel(variant, job=selectedJob){
  const fixture=job?.schedule?.[variant];
  const group=fixture?.group||variant;
  const label=isComparison(job)?comparedName(job,group):'';
- const name=job?.tactic_snapshots?.[group]?.name||(!fixture&&job?.variant_names?.[variant]);
+ const saved=job?.tactic_snapshots?.[group]?.name||(!fixture&&job?.variant_names?.[variant]),name=saved&&tacticFullName(saved,tacticLabelOf(job,group));
  return [label,name,fixture?.opponent,fixture?.matchup&&labMatchupNames[fixture.matchup],fixture?(fixture.venue==='H'?'主场':'客场'):null].filter(Boolean).join(' · ')||'本次战术';
 }
 // A match's scenario without its tactics, and the tactics that played at home and away;
@@ -191,7 +191,7 @@ function playersView(){const t=team(),p=t.players[player],groups=attrMode==='pos
 function poolDrawCount(pool,index){return pool.draws?.counts?.[String(index)]??0}
 function poolCard(pool){
  const entries=pool.entries||[];
- return `<div class="card pool-summary"><div class="card-head"><h3>对手战术</h3><span class="tag">${entries.length} 套</span></div><div class="table-scroll"><table><thead><tr><th>战术</th><th>比例</th><th>实际占比</th><th>${pool.matches?'已完成／计划场数':'种子数'}</th></tr></thead><tbody>${entries.map((e,i)=>`<tr><td>${esc(e.name)}</td><td>${e.weight}</td><td>${pct(e.probability??0)}</td><td>${pool.matches?`${pool.matches.played[i]} / ${pool.matches.planned[i]}`:poolDrawCount(pool,e.index??i)}</td></tr>`).join('')}</tbody></table></div></div>`;
+ return `<div class="card pool-summary"><div class="card-head"><h3>对手战术</h3><span class="tag">${entries.length} 套</span></div><div class="table-scroll"><table><thead><tr><th>战术</th><th>比例</th><th>实际占比</th><th>${pool.matches?'已完成／计划场数':'种子数'}</th></tr></thead><tbody>${entries.map((e,i)=>`<tr><td>${tacticNameHtml(e.name,tacticLabelOf(selectedJob,'o'+(e.index??i)))}</td><td>${e.weight}</td><td>${pct(e.probability??0)}</td><td>${pool.matches?`${pool.matches.played[i]} / ${pool.matches.planned[i]}`:poolDrawCount(pool,e.index??i)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
 // Every listed match passed its checks; only the scorers and cards of one can still fail theirs.

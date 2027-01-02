@@ -45,4 +45,7 @@ class Element{
  click(){if(this.disabled)throw Error('disabled: '+JSON.stringify(this.attributes));return this.onclick?.({currentTarget:this,target:this});}
  tick(on=!this.checked){if(this.disabled)throw Error('disabled: '+JSON.stringify(this.attributes));this.checked=on;return this.onchange?.({currentTarget:this,target:this});}
 }
-module.exports={Element};
+// The names of tactics as the pages write them, without the part that asks the server while a page is drawn.
+const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/tactics_ui/tactic-names.js'),'utf8');
+const tacticNames=source.slice(0,source.indexOf('{\n const previous=render;'));
+module.exports={Element,tacticNames};

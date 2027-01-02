@@ -16,7 +16,7 @@ function resultExperimentShown(job){
  return (!resultFilters.tactics.length||resultFilters.tactics.some(chosen=>known.tactics.some(([id,name])=>resultSameTactic(chosen,id,name))))
   &&(!resultFilters.opponents.length||known.opponents.some(resultOpponentShown));
 }
-// What can be chosen: every known tactic once, numbered where one name stands for several.
+// What can be chosen: every known tactic once, with its label where one name stands for several.
 function resultFilterChoices(){
  const tactics=new Map(),opponents=new Set();
  for(const known of Object.values(resultFilters.index||{})){
@@ -29,7 +29,7 @@ function resultFilterChoices(){
  const names=[...tactics.keys()].sort((a,b)=>a.localeCompare(b));
  return {opponents:[...opponents].sort((a,b)=>a.localeCompare(b)).map(name=>({name,label:resultName(name)})),tactics:names.flatMap(name=>{
   const ids=[...tactics.get(name)],label=resultName(name);
-  return ids.length<2?[{id:ids[0]??'',name,label}]:ids.map((id,index)=>({id,name,label:`${label} #${index+1}`}));
+  return ids.length<2?[{id:ids[0]??'',name,label}]:ids.map((id,index)=>({id,name,label:label+(tacticLabel(id)?` · ${tacticAdded(name,tacticLabel(id))||FM27I18n.translate('最早的版本')}`:` #${index+1}`)}));
  })};
 }
 function resultFilterBar(){
@@ -65,5 +65,5 @@ function resultFilterBind(place,changed){
   if(focus)place.querySelector(focus)?.focus({preventScroll:true});
  };
  redraw();
- resultFilterLoad().then(read=>{if(read&&place.isConnected)redraw();});
+ Promise.all([resultFilterLoad(),tacticNamesLoad()]).then(([read,named])=>{if((read||named)&&place.isConnected)redraw();});
 }

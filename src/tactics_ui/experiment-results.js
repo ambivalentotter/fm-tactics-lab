@@ -44,7 +44,7 @@ function tacticSnapshotLabel(job, group){
  const legacy=job.experiment_type==='save_opponents'?null:job.variant_names?.[group];
  const name=snapshot?.name||legacy;
  const label=!isComparison(job)?'':comparedName(job,group);
- const title=name?`<strong translate="no">${esc(name)}</strong>`:
+ const title=name?`<strong translate="no">${tacticNameHtml(name,tacticLabelOf(job,group))}</strong>`:
   `<strong>${snapshot?'手动战术':'旧记录无战术名称'}</strong>`;
  return `<div class="tactic-snapshot">${label?`<small>${label}</small>`:''}${title}${
   snapshot?.team?`<span translate="no">${esc(snapshot.team)}</span>`:''
@@ -284,7 +284,7 @@ function abReport(job){
  const against=opponents?row=>abSorted(abOpponents(row.part)).map(part=>[abOpponentName(part),part]):null;
  const tables=qualities.length?abBreakdown(matches,qualities,'球队实力',abQualityName,false,against):'';
  const name=group=>job.tactic_snapshots?.[group]?.name;
- const row=(group,label)=>abLine(total[group],label+(name(group.toUpperCase())?` <span translate="no">${esc(name(group.toUpperCase()))}</span>`:''));
+ const row=(side,label)=>{const group=side.toUpperCase();return abLine(total[side],label+(name(group)?' '+tacticNameHtml(name(group),tacticLabelOf(job,group)):''));};
  const [tone,verdict]=abVerdict(job,abDifference(all),all),chosen=splitQuery(abFilter(job)),part=chosen&&job.points_gaps?.[chosen];
  // What the verdict rests on, and why these matches have no estimate of their own.
  const partNote=!chosen?'':' <span>结论按全部比赛得出，不随筛选改变。</span>'+(job.points_gap&&!part&&Math.min(total.a.n,total.b.n)<100?' <span>按此筛选每套不足 100 场：没有估计积分。</span>':'');
