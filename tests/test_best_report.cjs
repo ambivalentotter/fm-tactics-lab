@@ -172,7 +172,7 @@ const read = name => fs.readFileSync(path.join(ui, name), 'utf8');
  assert.match(view.text,/Not proven: keep your tactic[^]*Prove further: up to 2,400 more matches/);
  assert.match(view.html,/data-best-more="proof"/);
  const about=english([...view.html.matchAll(/title="([^"]*)"/g)].map(match=>match[1]).join('<br>'));
- assert.match(about,/Each proof has its own 95% range\. With two proofs, a tactic that is no better has two chances to be called better by luck\./);
+ assert.match(about,/Each proof has its own 95% range\. If no change does anything, simulations call the tactic better by mistake in about 3% to 4% of cases with one proof and 4% to 5% with two; by a cautious estimate up to about 7% and 11%\./);
  assert.match(about,/Starting new experiments with the same tactic adds new chances of a false "better" each time\./);
  // Only a complete experiment offers it: not one cancelled while its finished matches are checked again.
  assert.doesNotMatch(show('cancelled',{stage:'done',round:6,rounds:6,best,history:[],proof:proof(4,'unclear',.1,-.2,.4),result:{verdict:'unclear',offer:{kind:'proof',search:0,proof:2400,matches:2400,smallest:.12}}}).html,/data-best-more/);

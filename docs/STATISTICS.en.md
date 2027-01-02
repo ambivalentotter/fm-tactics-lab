@@ -77,7 +77,7 @@ Every option is played against the unchanged tactic on the same seeds. The two b
 
 **Chance from luck** is a two-sided paired t-test on the change in estimated points, with one value per seed, averaged over the contexts. Its error holds the luck of the matches and what the estimate misses. The smaller figure is the Benjamini-Hochberg adjusted value over all options explored, also in the retest [1].
 
-The Attribute Lab judges in the same way. Its standard errors and ranges hold both errors.
+In the Attribute Lab only "Stable recommendation" has a test. Its limit for `p` is 5% divided by the number of attributes explored at the position, so if no attribute has an effect, at most 5% of positions get one by mistake. The other labels only compare the change in the exploration and in the retest with the gains set in the form: up to about half of the retested attributes that do nothing reach the lower one twice. The standard errors and ranges hold both errors. With few seeds the degrees of freedom follow from the usual luck of so many matches, not from the luck measured in them.
 
 ## Labs: automatic plan
 
@@ -85,7 +85,7 @@ Options are judged by the estimated points described above, with the weights for
 
 The user chooses the target effect (0.03 to 0.32 estimated points per match), the confidence `1 − α` (80, 90, 95 or 99%), improvements only or both directions, and whether interactions are flagged at no extra cost or the first stage is sized to find them.
 
-**What the confidence means.** Of the options reported as real, on average at most `α` are false (false discovery rate). This covers the luck of the matches and what the estimate misses about a tactic. An option with an effect of the target size is confirmed with a probability of about `1 − α`.
+**What the confidence means.** Of the options reported as real, on average at most `α` are false (false discovery rate). The average is taken over experiments, and one that reports none counts as 0. If nothing tested has an effect, at most a share `α` of experiments reports anything. This covers the luck of the matches and what the estimate misses about a tactic. An option with an effect of the target size is confirmed with a probability of at least about `1 − α`; in simulations at 95% it was 98% to 99%.
 
 **Small effects.** What the calm score misses does not shrink with more matches, so it can never prove a small effect. The goal score and the points won miss less and take over as matches are added, so small targets need many more matches. Where a target needs more than 100,000, the page says so beside it and names the smallest one that fits.
 
@@ -202,13 +202,13 @@ The page says so when the points really won speak against the estimate by more t
 
 If the whole proof is unclear but in favour of the new tactic, the user can add one second proof of at least 2,400 matches. It is judged on its own matches alone. Each proof has its own 95% range; that is not 95% for both together. A second proof is a second chance to be lucky, so a tactic that gains nothing is called better more often than with one proof.
 
-Fresh matches remove the luck of the search, but not what the calm score misses about a tactic. The search chooses by that score, so it favours tactics the score flatters.
+Fresh matches remove the luck of the search, but not what the calm score misses about a tactic. The search chooses by that score, so it favours tactics the score flatters. In simulated searches in which no change gains anything, one proof then called the tactic better in about 3% to 4% of cases, and two proofs in 4% to 5%. The larger the search, the higher the rate. These rates rest on the size of the miss in recorded searches: for the gap to the original its variance grows by about .00003 with each setting changed (95% range .000004 to .000054). At the upper end of that range one proof was wrong in up to 7% and two in up to 11%.
 
 ### 3. Several starting tactics
 
 The search and its proof run once for each tactic, one after the other, each on its own. Every gain is measured against that tactic's own original, so gains do not rank the tactics.
 
-The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. They remove the luck of the searches, but not what the calm score misses about the tactics they chose. It plays the same opponents as the searches, so its ranking holds for these opponents.
+The optional final round does. It is a comparison of several tactics (above) between the originals and the new versions, on fresh matches. They remove the luck of the searches, but not what the calm score misses about the tactics they chose. In the same simulations some tactic was falsely called behind in 3% to 4% of final rounds, and in up to 6% at the upper end of that range. It plays the same opponents as the searches, so its ranking holds for these opponents.
 
 ## Seeds
 

@@ -232,6 +232,44 @@ class AnotherMeasure(unittest.TestCase):
         self.assertAlmostEqual(row['exploration']['estimated_delta'], clipped('V') - clipped('B'))
 
 
+class AttributeLabels(unittest.TestCase):
+    def test_stable_is_a_test_for_every_attribute_explored_and_few_pairs_need_more(self):
+        def report(pairs, attributes_explored):
+            def run(label, seed, xg):
+                return dict(variant=label, seed=seed, result={'score': [1, 1]}, statistics={'teams': [
+                    dict(xg=own, shots=12, shots_on_target=4) for own in (xg, 1)]})
+            seeds, others = list(range(4 + pairs)), range(attributes_explored)
+            details = dict(side=0, tested_slots=[0], exploration_seeds=seeds[:4], validation_seeds=seeds[4:], measure='points',
+                           figures=points.saved(), selection_policy='dual_v1', stable_min_pairs=2, candidate_threshold=.01,
+                           strong_threshold=.03, cases=[dict(slot=0, attribute=at, before=60, after=75, baseline='B', variant=f'V{at}',
+                                                             opponent_name='x') for at in others])
+            runs = [run('B', seed, 1) for seed in seeds] + [
+                run(f'V{at}', seed, 1 + (not at) * (.8 + .2 * (-1) ** seed)) for at in others for seed in seeds]
+            return attributes.research_report(runs, details)[0]
+        few, many = report(4, 24), report(60, 24)
+        for row in (few, many):
+            self.assertGreater(row['xg_difference_per_three'], 4 * row['standard_error'])
+        self.assertEqual((few['recommendation_tier'], many['recommendation_tier']), ('recommended', 'stable'))
+        self.assertEqual(report(4, 1)['recommendation_tier'], 'stable')
+
+
+class FewSeeds(unittest.TestCase):
+    def test_seeds_alike_by_luck_are_trusted_no_more(self):
+        measure = points.now()
+        for seeds, most in ((2, 1.5), (4, 3.5)):
+            for spread in (.001, .1, 2.):
+                effect = measure.of_changes([(0., 0., .3 + spread * (-1) ** seed) for seed in range(seeds)], seeds)
+                self.assertLess(max(effect.freedom, effect.range_freedom), most)
+
+    def test_useless_changes_are_seldom_called_certain(self):
+        measure, rng = points.now(), random.Random(11)
+        sure = 0
+        for _ in range(2000):
+            changes = [tuple(rng.gauss(0, math.sqrt(2 * measure.luck[at][at])) for at in range(3)) for _ in range(3)]
+            sure += measure.of_changes(changes, 3).p < .005
+        self.assertLess(sure, 20)       # 10 expected
+
+
 class Stored(unittest.TestCase):
     def test_an_experiment_goes_on_with_the_figures_it_was_planned_with(self):
         value, tables = settings([2, 1], .32), []

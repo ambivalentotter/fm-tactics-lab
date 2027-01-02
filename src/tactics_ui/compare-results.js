@@ -64,7 +64,7 @@ function compareModel(job,table=compareShown(job).table){
   rangeNote:reference===table.leader&&table.critical?.some(Boolean)?'同时比较多套战术，所以比单独比较两套时的区间更宽。':'',shared:false,sort:view.sort,open:view.open,
   rows:compareOrder(table).map(tactic=>{
    const figures=compareFigures(table,table.tactics[tactic].figures),dropped=table.dropped?.[tactic];
-   return {id:String(tactic),name:settings.tactics[tactic].name,figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),
+   return {id:String(tactic),name:settings.tactics[tactic].name,figures,matches:figures?.matches,difference:compareDifference(table,tactic,reference),reference:tactic===reference,
     mark:part?'':tactic===table.leader?'第一':dropped?`第 ${dropped} 轮后淘汰`:compareBehind(table).includes(tactic)?table.stage==='done'?'落后':'目前落后':'',
     lead:more?`<input type="checkbox" data-compare-tick="${tactic}" ${view.ticked.has(tactic)?'checked':''} aria-label="继续比赛">`:'',
     unfolds:!!figures,lines:view.open.has(String(tactic))?compareLines(job,table,tactic):null};

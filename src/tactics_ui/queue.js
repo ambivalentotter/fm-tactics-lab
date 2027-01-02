@@ -101,9 +101,10 @@ bind=function(){queueBindPrevious();labelStarts();};
 new MutationObserver(()=>labelStarts()).observe(document.body,{childList:true}); // dialogs
 
 // The experiment the page keeps reading: the one shown if it plays or waits, otherwise the first one playing.
+// With none shown yet, the one already being read is about to be.
 function followedExperiment(){
  const listed=queueState.experiments.filter(row=>row.state!=='paused');
- return (selectedJob&&listed.find(row=>row.id===selectedJob.id)||queueRows('playing')[0])?.id??null;
+ return (listed.find(row=>row.id===(selectedJob?selectedJob.id:activeJob))||queueRows('playing')[0])?.id??null;
 }
 async function readQueue(){
  clearTimeout(queueTimer);const number=++queueReads;

@@ -131,7 +131,7 @@ window.FM27I18n = (() => {
   }
   text = text.replace(/[\u3400-\u9fff]+/g, (word,at,all) => counted(all.slice(0,at), dictionary[word] === undefined ? word.replace(phrases, phrase=>` ${dictionary[phrase]} `) : ` ${dictionary[word]} `))
    .replace(/（/g,' (' ).replace(/）/g,')').replace(/：/g,': ').replace(/；/g,'; ').replace(/。/g,'. ').replace(/、/g,', ').replace(/，/g,', ').replace(/ ～ /g,' to ')
-   .replace(/\s+([,;:.!?])/g,'$1').replace(/\(\s+/g,'(')
+   .replace(/\s+([,;:.!?)])/g,'$1').replace(/\(\s+/g,'(')
    .replace(/ {2,}/g,' ').trim()
    .replace(/\uE000(\d+)\uE001/g, (_, index) => held[Number(index)]);
   text=text.replace(/^([a-z])/,(letter)=>letter.toUpperCase());

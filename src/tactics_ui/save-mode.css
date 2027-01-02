@@ -60,7 +60,7 @@
 .bench-panel{border-top:1px solid #5556;margin-top:16px;padding:16px}.bench-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.bench-panel-heading h3{margin:0}.bench-player-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.bench-player{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:10px;border:1px solid #5558;border-radius:8px;background:#ffffff05;color:inherit;text-align:left;cursor:pointer}.bench-player b{max-width:100%;overflow-wrap:anywhere}.bench-player small{color:#aaa}.bench-player:hover{border-color:#a855f7}.bench-empty{grid-column:1/-1}@media(max-width:1100px){.bench-player-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .opponent-picker[open]{display:flex;flex-direction:column;gap:10px;box-sizing:border-box;height:min(760px,88dvh);max-height:88dvh;overflow:hidden}.opponent-picker h2,.opponent-picker .opponent-match-count{margin:0}.opponent-picker [data-search]{flex:none;box-sizing:border-box;width:100%;min-width:0}.opponent-picker .career-opponent-list{flex:1 1 auto;min-height:100px;max-height:none;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable}.opponent-picker [data-opponent-row]{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;margin:0;padding:12px 8px}.opponent-picker [data-opponent-row][hidden]{display:none!important}.opponent-picker [data-opponent-row] span{min-width:0;overflow-wrap:anywhere}.opponent-picker .dialog-actions{flex:none;margin:0;padding-top:10px;border-top:1px solid #5557}.opponent-picker .opponent-rules{flex:none;max-height:130px;overflow:auto}.opponent-picker .opponent-no-match{padding:16px;line-height:1.6;color:#bbb}.opponent-picker>details:not(.opponent-rules){flex:none;max-height:90px;overflow:auto}@media(max-width:650px){.opponent-picker [data-opponent-row]{grid-template-columns:24px minmax(0,1fr)}.opponent-picker [data-preview]{grid-column:2;justify-self:start}}
 .library-table tbody tr:hover{background:#ffffff05}.pool-summary{margin-bottom:20px}.pool-summary .card-head{align-items:center}.pool-summary p{margin:6px 0}
-#library-path,#library-directory{min-width:340px}
+#library-path,#library-directory{min-width:340px}#library-path{margin-inline-start:8px}
 .league-list{display:grid;gap:4px;margin-bottom:14px}.league-group:last-of-type .league-list{margin-bottom:0}.league-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:10px 12px;border:1px solid #45474f;border-radius:8px;background:#26272f;color:#e8e5f0;text-align:left}.league-row:hover{background:#2d2e37}.league-row.active{background:#40304e;border-color:#b66fff}.league-row small{margin-left:8px;font-size:11px;color:#a5a5b0}.league-row .tag{white-space:nowrap}
 
 .library-layout{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:16px;align-items:start}
@@ -179,7 +179,7 @@
 .ab-table td:last-child,.ab-table thead tr:last-child th:last-child{padding-inline-end:16px}
 .ab-table .ab-first{border-inline-start:1px solid var(--border)}
 .ab-table thead th.ab-first[colspan]{text-align:center}
-.ab-table small{color:var(--muted)}
+.ab-table small{color:var(--muted)}.ab-estimate small,.ab-estimated th small{display:block}
 .ab-summary{margin-bottom:12px}
 .ab-difference>*,.ab-table tfoot tr:first-child>*{font-weight:600}
 .ab-report .ab-sub>*{color:var(--muted);border-top-style:dashed}
@@ -257,6 +257,6 @@ label.combined-option{display:flex;gap:8px;align-items:flex-start;margin:0}
 .compare-results table{min-width:0}.compare-results :is(th,td:first-child){min-width:0}
 .compare-results td small{display:inline}
 .series-table td small{display:inline;color:var(--muted)}.series-table tr[aria-current] :is(th,td){background:#8128d722}.series-table .better{color:#7fdba6}.series-table .worse{color:#e89a8f}
-.best-series table{min-width:0}.best-series :is(th,td){min-width:0;white-space:nowrap}@media(max-width:1400px){.best-series .series-table :is(th,td){padding-inline:8px}.best-series .series-table td:last-child{white-space:normal}.series-table td:last-child .button{margin-block:3px}}
+.best-series table{min-width:0}.best-series :is(th,td){min-width:0;white-space:nowrap}@media(max-width:1400px){.best-series .series-table :is(th,td){padding-inline:8px}.best-series .series-table td:last-child{white-space:normal}.best-series .series-table td:last-child small{white-space:nowrap}.best-series .series-table td:nth-child(5){white-space:normal}.series-table td:last-child .button{margin-block:3px}}
 
 .best-series .table-scroll+.table-scroll{margin-top:16px}.series-table tbody th{background:none;color:inherit;font-size:12px;letter-spacing:0}.series-table tbody tr:not(:last-child) th{border-bottom:1px solid var(--line)}

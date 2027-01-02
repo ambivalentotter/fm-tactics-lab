@@ -239,18 +239,22 @@ class Measure:
         """Variance of a weighted gap that more matches do not lower."""
         return tactics * self.share(kind) * math.fsum(w * w * miss for w, miss in zip(weight, self.misfit))
 
-    def error(self, variance, below, gap, weight, uneven, tactics=2, kind=None):
+    def error(self, variance, below, gap, weight, uneven, tactics=2, kind=None, usual=None):
         """(variance, degrees of freedom) of a gap with what the figures themselves miss.
 
         ``variance``: from the spread of the matches; ``below``: the sum of its squared parts, each divided by its
-        matches + 1; ``gap``: 0 for a test of no gap; ``uneven``: the share of conditions between unequal teams.
+        matches + 1; ``gap``: 0 for a test of no gap; ``uneven``: the share of conditions between unequal teams;
+        ``usual``: the variance to expect of so many matches. The freedom then follows from that: a few matches that
+        happen to be alike are no reason to trust their spread more.
         """
         leaning = math.fsum(w for w, scaled in zip(weight, self.scaled) if scaled)
         other = (self.misfit_of(weight, tactics, kind)
                  + (gap * leaning) ** 2 * (self.worth_error[0] ** 2 + (uneven * self.worth_error[1]) ** 2))
         parts = (variance, max(1., variance * variance / below - 2) if below else 1e6), (other, self.freedom)
         total = variance + other
-        return total, total * total / math.fsum(part * part / free for part, free in parts) if total else 1e6
+        if usual and total:
+            parts = (usual, parts[0][1]), parts[1]
+        return total, math.fsum(part for part, _ in parts) ** 2 / math.fsum(part * part / free for part, free in parts) if total else 1e6
 
     # Gaps between whole tactics
 
@@ -360,7 +364,7 @@ class Measure:
         gap = math.fsum(w * mean for w, mean in zip(weight, means))
         variance = math.fsum(x * y * spread[a][b] for a, x in enumerate(weight) for b, y in enumerate(weight)) / max(1, count - 1) / count
         variance = variance if variance > 1e-18 / count else 0.
-        effect = Effect(self, gap, variance, variance ** 2 / max(1, count - 1), weight, 2 / matches, 2, kind, uneven)
+        effect = Effect(self, gap, variance, variance ** 2 / max(1, count - 1), weight, 2 / matches, 2, kind, uneven, few=True)
         if count > 1 and not any(means) and not variance:
             effect.p = 1.
         return effect
@@ -472,18 +476,19 @@ class Effect:
     test. ``luck``: the luck of these matches as a multiple of what the measure expects; ``luck_freedom``: the degrees of freedom it is known with.
     """
 
-    def __init__(self, measure, gap, variance, below, weight, size, tactics, kind, uneven):
+    def __init__(self, measure, gap, variance, below, weight, size, tactics, kind, uneven, few=False):
         self.luck_freedom = variance * variance / below if below else 0.
         below = variance * variance / (self.luck_freedom + 2) if below else 0.    # the freedom itself is known here
-        total, self.freedom = measure.error(variance, below, 0., weight, uneven, tactics, kind) if variance else (0., 0.)
+        self.expected = measure.luck_of(weight)
+        usual = self.expected * size if few else None
+        total, self.freedom = measure.error(variance, below, 0., weight, uneven, tactics, kind, usual) if variance else (0., 0.)
         self.gap, self.error, self.size, self.weight, self.variance = gap, math.sqrt(total), size, weight, variance
         self.misfit = measure.misfit_of(weight, tactics, kind)
-        self.expected = measure.luck_of(weight)
         self.score = normal_score(gap / self.error, self.freedom) if self.error else 0.
         self.p = t_test_p(gap / self.error, self.freedom) if self.error else None
         if measure.errs and self.error:
             # The range also holds the error of a large gap itself: how much a point of each score is worth.
-            total, self.range_freedom = measure.error(variance, below, gap, weight, uneven, tactics, kind)
+            total, self.range_freedom = measure.error(variance, below, gap, weight, uneven, tactics, kind, usual)
             self.range_error = math.sqrt(total)
             self.unit, self.step = self.range_error * critical(.025, round(self.range_freedom, 1)) / NORMAL_RANGE, self.error
         else:
@@ -559,10 +564,10 @@ def for_page():
     between two tactics, and half that of net xG for every smaller number of matches. For the text on the weights: from how
     many matches the calm score counts less than half, and from how many the points join in, to the hundred."""
     measure = now()
-    sizes = range(100, 100000, 100)
+    sizes = range(100, 100000, 10)
     return dict(least=measure.least, ranges=measure.usual_ranges(),
-                half=next((size for size in sizes if measure.weights(2 / size)[-1] < .5), 0),
-                joined=next((size for size in sizes if measure.weights(2 / size)[0] > 0), 0),
+                half=round(next((size for size in sizes if measure.weights(2 / size)[-1] < .5), 0), -2),
+                joined=round(next((size for size in sizes if measure.weights(2 / size)[0] > 0), 0), -2),
                 xg=[round(NORMAL_RANGE * WHOLE_XG * math.sqrt(2 / max(1, count)), 4) for count in range(measure.least)])
 
 

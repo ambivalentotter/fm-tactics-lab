@@ -645,7 +645,7 @@ def report(runs, settings):
                               points_delta=mean(b[1] - a[1] for a, b in pairs),
                               xg_difference=mean(b[2] for a, b in pairs),
                               xg_delta=mean(b[2] - a[2] for a, b in pairs),
-                              win_error=(1.96 * stdev(seed_changes) / len(seed_changes)**.5
+                              win_error=(points.critical(.025, len(seed_changes) - 1) * stdev(seed_changes) / len(seed_changes)**.5
                                          if len(seed_changes) > 1 and any(seed_changes) else None),
                               figures=paired_figures(figures))
                 # One row per seed: matches with the same seed are not separate evidence.

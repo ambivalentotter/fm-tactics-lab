@@ -1165,7 +1165,7 @@ def prepare_attribute_screen(data,scenario,seeds):
     if not math.isfinite(candidate_threshold)or not 0<=candidate_threshold<=1:raise ValueError('候选收益线须为0–1之间的数值')
     if not math.isfinite(strong_threshold)or not candidate_threshold<=strong_threshold<=1:raise ValueError('强候选收益线须不低于候选收益线且不超过1')
     candidate_limit=integer(data.get('candidate_limit',5),1,15,'候选属性数')
-    recommendation_limit=integer(data.get('recommendation_limit',3),1,candidate_limit,'总览推荐数')
+    recommendation_limit=integer(data.get('recommendation_limit',3),1,candidate_limit,'总览显示数')
     stable_min_pairs=integer(data.get('stable_min_pairs',8),2,200,'稳定推荐参考配对数')
     validation_mode=data.get('validation_mode','two_stage')
     if validation_mode not in('two_stage','full'):raise ValueError('验证运行方式无效')

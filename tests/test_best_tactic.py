@@ -809,11 +809,11 @@ class EndsByItself(unittest.TestCase):
         settings['contexts'] = [dict(base=base, opponent=str(base), reverse=reverse) for base in (0, 1) for reverse in (0, 1)]
         for look in (1, 2, 4):
             result, size = best.proof_look(settings, (0,), values, look), settings['plan']['checks'][look - 1]
-            sides = [{(context, None, 'even'): points.summary([values[tactic, context, number][1:] for number in range(size)]) for context in range(4)}
+            sides = [{(context, None, 'even'): MEASURE.summary([values[tactic, context, number][1:] for number in range(size)]) for context in range(4)}
                      for tactic in ((), (0,))]
             for block in result['blocks']:
                 members = {0, 1} if block['context'] < 2 else {2, 3}
-                wanted = points.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in sides))
+                wanted = MEASURE.of_pair(*({key: row for key, row in side.items() if key[0] in members} for side in sides))
                 self.assertEqual(block['estimate'], wanted)
                 self.assertEqual(wanted is None, 2 * size < 100)
 
