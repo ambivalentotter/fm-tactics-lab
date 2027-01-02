@@ -62,7 +62,7 @@ async function openAttributeScreen() {
   const inputs=slotInputs(),selected=inputs.filter(input=>input.checked).length;
   get('all').checked=selected===inputs.length;get('all').indeterminate=selected>0&&selected<inputs.length;
  };
- const renderSlots = (team, selected=[slot]) => {
+ const renderSlots = (team, selected=team.lineup.keys()) => {
   const chosen=new Set(selected);
   get('slots').innerHTML=team.lineup.map((index,slot)=>`<label class="attribute-slot-option">
    <input type="checkbox" data-screen-slot value="${slot}" ${chosen.has(slot)?'checked':''}>

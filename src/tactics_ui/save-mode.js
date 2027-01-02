@@ -523,9 +523,9 @@ async function previewSaveOpponent(key,button){
   if(!generated)showPlayer(t.lineup[0],0,0);
   document.body.append(dialog);dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();
  }catch(e){toast(e.message);}
+ finally{button.disabled=false;button.textContent=label;}
 }
 api=async function(url,data){
- finally{button.disabled=false;button.textContent=label;}
  // A comparison of several tactics has the labs' own conditions; what is changed here counts for it too.
  const compares=data?.plan==='compare',sizing=url==='/api/tactical-screen/estimate';
  if((url==='/api/run'||url==='/api/run-attribute-screen'||compares)&&data){

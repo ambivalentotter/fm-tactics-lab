@@ -48,9 +48,9 @@ function seriesProblem(row){
  return !choice.kinds.length?'请选择可以改动的内容':seriesPerPlayer(choice)&&!choice.players.size?'请至少选择一名球员':
   choice.kinds.includes('position')&&!seriesPlaces(row,choice)?'请为至少一名球员选择可以改踢的位置':'';
 }
-// One short line: what may change in this tactic.
-function seriesSummary(row){
- const choice=seriesChoice(row),parts=bestKinds.filter(([kind])=>choice.kinds.includes(kind)).map(([,label])=>label);
+// One short line: what may change in this tactic. Brief: without the kinds, where they are the same for all.
+function seriesSummary(row,brief=false){
+ const choice=seriesChoice(row),parts=brief&&seriesPerPlayer(choice)?[]:bestKinds.filter(([kind])=>choice.kinds.includes(kind)).map(([,label])=>label);
  if(seriesPerPlayer(choice))parts.push(`${choice.players.size} 名球员`);
  if(choice.kinds.includes('position'))parts.push(`${seriesPlaces(row,choice)} 个位置`);
  if(choice.phases.length===1)parts.push(bestPhases[choice.phases[0]]);

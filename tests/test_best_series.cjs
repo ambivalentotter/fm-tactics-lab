@@ -28,6 +28,7 @@ assert.equal(c.seriesProblem(a),'');
 assert.deepEqual(plain(c.seriesSelection(a).positions),{0:{9:['AMCL']},1:{9:['AML']}});assert.equal(c.seriesSelection(a).experimental,true);
 first.players.add(10);assert.deepEqual(plain(c.seriesSelection(a).positions[0]),{9:['AMCL','STC'],10:['AMC']});first.players.delete(10);
 assert.match(c.seriesSummary(a).replace(/<[^>]*>/g,''),/角色 · 位置 · 10 名球员 · 2 个位置/);
+assert.match(c.seriesSummary(a,true).replace(/<[^>]*>/g,''),/^10 名球员 · 2 个位置/);
 // The same for the other tactic: by position, whatever the shirt. A position the first one lacks keeps its own choice.
 const second=c.seriesChoice(b);second.players.delete(1);
 c.seriesCopy(a,b);

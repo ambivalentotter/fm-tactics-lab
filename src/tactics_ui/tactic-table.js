@@ -75,7 +75,7 @@ function tacticTableRow(model,row,width){
 }
 function tacticTableHtml(model){
  const header=(key,label,first=false)=>sortHeader(key,label,first?'class="ab-first"':'',model.sort,'table-sort');
- const head=header('name','战术')+(model.compared?header('delta',model.compared,true)+`<th${model.rangeNote?` title="${model.rangeNote}"`:''}>差值 95% 区间</th>`+(model.shared===false?'':header('shared','共同情境')):'')
+ const head=header('name',(model.rows.some(row=>row.lead)?'<small>继续比赛</small> ':'')+'战术')+(model.compared?header('delta',model.compared,true)+`<th${model.rangeNote?` title="${model.rangeNote}"`:''}>差值 95% 区间</th>`+(model.shared===false?'':header('shared','共同情境')):'')
   +model.counts.map(([key,label],index)=>header(key,label,!index)).join('')
   +tacticFigureColumns.map(([key,label])=>header(key,label,key==='xg'||key==='gf')).join('');
  const width=(model.compared?model.shared===false?2:3:0)+model.counts.length+tacticFigureColumns.length;

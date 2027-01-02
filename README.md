@@ -83,7 +83,7 @@ How the labs and the search work, with formulas and limits: [Statistics](docs/ST
 
 **Save match mode** reads an FM27 save, so that you can play your real squad and tactic against clubs from your league or the five major leagues. The opponents use a preset that fits their head coach.
 
-**Save tactics** lists the coaches of any loaded league with their preferred tactics, which you can export or add to the tactic list as opponents. For opponents in your league the original engine can also generate their real AI tactics, at home and away.
+**Tactics from a save** lists the coaches of any loaded league with their preferred tactics, which you can export or add to the tactic list as opponents. For opponents in your league the original engine can also generate their real AI tactics, at home and away.
 
 ### Season
 

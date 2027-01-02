@@ -177,7 +177,7 @@ function matchTactics(job,variant,entry){
  }
  const tested=job?.tactic_snapshots?.[group]?.name,other=entry?.name??game?.opponent??job?.tactic_snapshots?.[group]?.opponent?.name??job?.team_names?.[variant]?.[1-side];
  // With several opponents the opposing tactic is known only once the match has been played.
- const cells=[`${tested?name(tested):!isComparison(job)?'本次战术':comparedName(job,group)} <span class="tag">被测</span>`,!entry&&job?.tactic_pool?.enabled?'多套对手战术':other?name(other):job?.tactical_screen||job?.attribute_screen?'—':side?'主队':'客队'];
+ const cells=[`${tested?name(tested):!isComparison(job)?'本次战术':comparedName(job,group)} <span class="tag">被测</span>`,!entry&&job?.tactic_pool?.enabled?'多套对手战术':other?name(other):job?.tactical_screen||job?.attribute_screen?'—':'对手'];
  return side?cells.reverse():cells;
 }
 function toolbar(){return `<div class="toolbar"><div class="toolbar-left">${view==='tactics'?'':teamSwitch()}</div><div class="toolbar-right"><button id="reset" class="button small ghost">恢复样本</button></div></div>`}

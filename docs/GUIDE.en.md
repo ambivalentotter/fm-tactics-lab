@@ -315,9 +315,9 @@ Opponents play an original tactic of the game that fits the style and formation 
 
 **Play the full league slate** plays one home and one away match against every opponent of your league. With **retest with fresh seeds** ticked, a second round on new seeds follows, with its own number of matches per opponent. In both rounds opposition instructions and marking of specific players are then switched off for both teams.
 
-### Save tactics
+### Tactics from a save
 
-On **Save tactics**, read a save and pick any league loaded in it. The page lists the clubs except your own, with the preferences of their head coaches. League and country names come from the game database on this PC and follow the language of the app; where a name is missing, the number of the league is shown.
+On **Tactics from a save**, read a save and pick any league loaded in it. The page lists the clubs except your own, with the preferences of their head coaches. League and country names come from the game database on this PC and follow the language of the app; where a name is missing, the number of the league is shown.
 
 **Presets.** For each coach there are up to two original tactics of the game: tactic 1 for the preferred formation, tactic 2 for the second choice. If the second choice is missing or the same, there is only tactic 1. Presets come close to a coach's style; they are not the tactics of a particular match.
 
