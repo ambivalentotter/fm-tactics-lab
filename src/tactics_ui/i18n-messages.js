@@ -1292,7 +1292,7 @@ window.FM27EnglishMessages = {
  "已进行 {} 场比赛；有 1 场没有使用（计划 {} 场）。": "{} matches played; 1 of the {} planned was not used.",
  "已进行 {} 场比赛；有 {} 场没有使用（计划 {} 场）。": "{} matches played; {} of the {} planned were not used.",
  "{} 项可搜索的改动": "{} changes to search",
- "未计入验证的比赛：{} 场，没有进球、射门或射正数据。": "Matches left out of the proof: {}, without goals, shots or shots on target.",
+ "未计入验证的比赛：{} 场，没有进球、射门或射正数据，或双方种子不同。": "Matches left out of the proof: {}, without goals, shots or shots on target, or without a partner on the same seed.",
  "验证无法得出结果：每套战术至少需要 {} 场有进球、射门和射正数据的比赛。": "The proof has no result: each tactic needs at least {} matches with goals, shots and shots on target.",
  "未计入搜索的比赛：{} 场，没有进球、射门或射正数据。": "Matches left out of the search: {}, without goals, shots or shots on target.",
  "最多只有 {} 场搜索比赛可用（共 {} 场），无法继续搜索：{} 场没有进球、射门或射正数据。": "The search cannot go on. At most {} of its {} matches can be used: {} have no goals, shots or shots on target.",

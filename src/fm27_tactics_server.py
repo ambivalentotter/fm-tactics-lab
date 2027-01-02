@@ -1785,7 +1785,7 @@ def points_gaps(job,runs):
         side=spec['tested_side'];goals=run['result']['score'];teams=(run.get('statistics') or {}).get('teams') or ({},{})
         both=[(team.get('xg'),team.get('shots'),team.get('shots_on_target'))for team in(teams[side],teams[1-side])]
         if any(value is None for team in both for value in team):continue
-        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],run['seed']),{})[spec['group']]=measure.measures(
+        pairs.setdefault((spec['venue'],spec.get('matchup')),{}).setdefault((spec['opponent_key'],desktop_points.seed_played(run)),{})[spec['group']]=measure.measures(
             goals[side],goals[1-side],*(value for pair in zip(*both)for value in pair))
     pairs={key:[(pair['A'],pair['B'])for pair in found.values()if {'A','B'}<=set(pair)]for key,found in pairs.items()}
     gaps={'':measure.of_pairs(pairs)}
@@ -1857,7 +1857,7 @@ def update_metrics(job,scenarios):
             paired_runs=[r for r in paired_runs if r['seed'] in active_seeds]
         for run in paired_runs:
             spec=job['schedule'][run['variant']]
-            pairs.setdefault((spec['opponent_key'],spec['venue'],run['seed'],quality(run)),{})[spec['group']]=oriented(run)
+            pairs.setdefault((spec['opponent_key'],spec['venue'],desktop_points.seed_played(run),quality(run)),{})[spec['group']]=oriented(run)
         deltas={}
         for key,v in pairs.items():
             if 'A'in v and 'B'in v:deltas.setdefault(key[3],[]).append((v['B']['result']['score'][0]-v['B']['result']['score'][1])-(v['A']['result']['score'][0]-v['A']['result']['score'][1]))
@@ -1873,7 +1873,7 @@ def update_metrics(job,scenarios):
     job['distributions']={v:fm27_match_events.distribution([r for r in job['runs']if r['variant']==v])for v,s in scenarios}
     if len(scenarios)==2:
         job['points_gaps']=points_gaps(job,job['runs']);job['points_gap']=job['points_gaps']['']
-        aa={r['seed']:r for r in job['runs']if r['variant']=='A'};bb={r['seed']:r for r in job['runs']if r['variant']=='B'}
+        aa,bb=({desktop_points.seed_played(r):r for r in job['runs']if r['variant']==group}for group in'AB')
         pairs=[(aa[k],bb[k])for k in aa.keys()&bb.keys()]
         job['paired']={'n':len(pairs),'goal_difference_delta':sum((b['result']['score'][0]-b['result']['score'][1])-(a['result']['score'][0]-a['result']['score'][1])for a,b in pairs)/len(pairs)if pairs else None}
 

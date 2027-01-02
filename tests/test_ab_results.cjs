@@ -30,6 +30,11 @@ near([rows[1].d.xgd,...rows[1].d.range],[-.4,-.5837,-.2163]);
 near([total.d.xgd],[-.05]);
 assert.deepEqual([...rows.map(row=>row.name)],['Press','Block']);
 near([c.abRow(rows[0].part.filter(m=>m.venue==='A')).d.xgd],[.2]);
+// A match that had to be played with another seed is left out with its partner.
+{
+ const moved=c.abMatches({...job,runs:runs.map((r,i)=>i?r:{...r,played_seed:77})}).matches,d=c.abRow(moved).d;
+ assert.deepEqual([d.paired,d.n],[true,7]);near([d.xgd],[(-.4-.2)/7]);
+}
 // Different seeds: unpaired, Welch.
 const apart=c.abDifference(matches.filter(m=>m.key==='0').map(m=>({...m,seed:m.seed+(m.group==='B'?100:0)})));
 assert.equal(apart.paired,false);near([apart.xgd],[.3]);assert.ok(apart.range[0]<0&&apart.range[1]>.6);

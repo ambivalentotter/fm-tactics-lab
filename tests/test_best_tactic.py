@@ -192,6 +192,20 @@ class Flow(unittest.TestCase):
         edit(runs[place])
         return runs
 
+    def test_a_proof_match_with_another_seed_is_no_pair(self):
+        proof = best.split_runs(self.s, self.runs)[1]
+        places = [place for place, run in enumerate(self.runs) if run['variant'][0] != 'S']
+        own = next(place for place in places if not best.parse_label(self.s, self.runs[place]['variant'])[0])
+        new = next(place for place in places if self.runs[place]['seed'] == self.runs[own]['seed'] and place != own)
+        for place in (own, new):
+            changed = best.split_runs(self.s, self.changed(place, lambda run: run.update(played_seed=77)))[1]
+            lost = [key for key in proof if changed[key] != proof[key]]
+            self.assertEqual([(key[0] != (), changed[key]) for key in lost], [(True, None)])
+        both = copy.deepcopy(self.runs)
+        for place in (own, new):
+            both[place]['played_seed'] = 77
+        self.assertEqual(best.split_runs(self.s, both)[1], proof)
+
     def test_proof_stays_with_its_tactic(self):
         search, proof = best.split_runs(self.s, self.runs)
         found, last = self.tables[-1]['best']['options'], self.s['plan']['rounds'][-1]

@@ -126,6 +126,17 @@ class Manual(unittest.TestCase):
         best = sorted(range(3), key=lambda i: -rows[i]['exploration']['estimated_delta'])[:2]
         self.assertEqual(tactical.shortlist(rows), set(best))
 
+    def test_a_match_with_another_seed_takes_its_whole_seed_out(self):
+        rng = random.Random(3)
+        runs = [match(rng, label, seed) for label in ('B', 'V0') for seed in range(8)]
+        value = dict(measure='points', exploration_seeds=list(range(8)), validation_seeds=[],
+                     cases=[dict(phase=0, slot=1, group='g', entries=[{'baseline': 'B', 'variant': 'V0', 'side': 0}])])
+        without = tactical.report([run for run in runs if run['seed'] != 3], value)
+        runs[3]['played_seed'] = 77
+        self.assertEqual(tactical.report(runs, value), without)
+        runs[11]['played_seed'] = 77   # the same replacement on both sides is a pair again
+        self.assertEqual(tactical.report(runs, value)[0]['exploration']['seeds'], 8)
+
     def test_an_older_experiment_chooses_as_before(self):
         rows = self.rows({})
         self.assertNotIn('estimated_delta', rows[1]['exploration'])
@@ -148,6 +159,16 @@ class Attributes(unittest.TestCase):
         self.assertNotAlmostEqual(row['metrics']['xg_difference']['delta'], wanted)
         old, = attributes.research_report(runs, {k: v for k, v in value.items() if k not in ('measure', 'figures')})
         self.assertAlmostEqual(old['xg_difference_per_three'], row['metrics']['xg_difference']['delta'])
+
+    def test_a_match_with_another_seed_is_left_out_with_its_partner(self):
+        case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x')
+        value = dict(side=0, cases=[case], tested_slots=[0], exploration_seeds=[1, 2], validation_seeds=[3, 4, 5],
+                     measure='points', figures=points.saved(), selection_policy='dual_v1')
+        rng = random.Random(7)
+        runs = [match(rng, label, seed) for label in 'BV' for seed in range(1, 6)]
+        without = attributes.research_report([run for run in runs if run['seed'] != 4], value)
+        next(run for run in runs if run['variant'] == 'V' and run['seed'] == 4)['played_seed'] = 77
+        self.assertEqual(attributes.research_report(runs, value), without)
 
     def test_many_matches_do_not_remove_the_error_of_the_estimate(self):
         case = dict(slot=0, attribute=1, before=50, after=65, baseline='B', variant='V', opponent_name='x')

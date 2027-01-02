@@ -827,6 +827,12 @@ class Report(unittest.TestCase):
         self.assertIsNone(verdict([(2, 1)])['verdict'])
         self.assertIsNone(self.report([self.run_of('S', 0, 0, [1, 0])], True)['difference'])
 
+    def test_a_season_with_a_replaced_match_is_not_compared(self):
+        runs = [self.run_of(kind, season, number, [int(kind == 'S'), 0]) for kind in 'SP' for season in range(3) for number in range(2)]
+        runs[0]['played_seed'] = 77
+        found = self.report(runs, True)
+        self.assertEqual((found['difference']['n'], found['kinds']['S']['complete']), (2, 3))
+
     def test_the_league_table_has_no_place_in_it(self):
         self.assertNotIn('position', json.dumps(self.report([self.run_of('S', 0, 0, [1, 0])])))
 

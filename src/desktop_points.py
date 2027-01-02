@@ -104,6 +104,12 @@ def _xg_alone(figures):
 FORMULAS = {'points, goal score, calm score': _three_figures, 'calm score': _calm_alone, 'xG difference': _xg_alone}
 
 
+def seed_played(run):
+    """The seed a match was really played with, which is another than its place in the plan has where a replacement
+    was needed. Only matches with the same one are a pair."""
+    return run.get('played_seed', run['seed'])
+
+
 def inputs(run, side):
     """What a formula takes from a recorded match, seen from one side. None for a figure the match does not have."""
     score, (own, other) = run.get('result', {}).get('score', (None, None)), (run['statistics']['teams'][at] for at in (side, 1 - side))

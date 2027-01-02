@@ -70,7 +70,7 @@ Set the matches in the bottom bar, then select **Run matches**. **Matches** coun
 
 **Fast mode still runs complete detailed matches.** Only the collection of events differs.
 
-**Faults are repaired during the run.** An engine that crashes or stands still is started again, and a match that did not finish or failed its checks is played again with the same seed. After three failed tries a match with another seed takes its place, so every tactic keeps the same number of matches against each opponent. The line under the progress counts these repairs. The run ends with an error only when that match fails three more times, or when engines end five times in a row without any match being finished; the message names the cause.
+**Faults are repaired during the run.** An engine that crashes or stands still is started again, and a match that did not finish or failed its checks is played again with the same seed. After three failed tries a match with another seed takes its place, so every tactic keeps the same number of matches against each opponent. Where matches are compared in pairs with the same seed, that pair is left out of the comparison on both sides. The line under the progress counts these repairs. The run ends with an error only when that match fails three more times, or when engines end five times in a row without any match being finished; the message names the cause.
 
 ### Queue and several experiments at once
 
