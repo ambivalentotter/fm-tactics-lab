@@ -67,6 +67,7 @@ async function environment(system,browser){
   ['1 / 1 场','1 of 1 match'],['已完成 0 / 1 场','0 of 1 match complete'],['已读取 1 套战术','1 tactic read'],['1 个实验','1 experiment'],['1 × 1 种实力 = 1 场','1 × 1 quality = 1 match'],
   ['场数太少：1 个对手没有比赛','Too few matches: 1 opponent gets none'],['1 个文件正在使用，未清理','1 file is in use and was not removed'],['平均每赛季 0.1 分','0.1 points per season on average'],
   ['请选择1–1个不重复的真实对手方案','Choose 1–1 different real opponent plans'],['已选 1 队','Selected 1 team'],['已选 11 队','Selected 11 teams'],
+  ['同联赛（11/11可用）','Same league (11/11 Available)'],['Adelaide（23人） · 人类经理执教','Adelaide (23 players) · Human-managed'],
   ['1项原生比赛或数据校验失败；现场与原种子保留','1 match failed simulation or data checks. Its files and seed were kept']])assert.equal(translate(text),english);
  // No message says "1 matches" or "1 match are". Records of one match that differ are never one.
  for(const key of Object.keys(en.context.window.FM27EnglishMessages).filter(key=>key.includes('{}')&&!key.startsWith('{} 份记录属于'))){

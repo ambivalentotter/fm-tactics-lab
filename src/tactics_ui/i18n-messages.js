@@ -2017,6 +2017,7 @@ window.FM27EnglishMessages = {
  "正在分析比赛…": "Analysing matches…",
  "对手球员进球与助攻": "Goals and assists by opponents",
  "比赛心态（全队共用）": "Mentality (shared by the whole team)",
+ "可以选择同联赛或其他已加载联赛的球队。电脑球队使用已核实的主教练偏好预设，球员属性来自当前存档。": "Select clubs from the same league or another loaded league. AI clubs use verified manager presets, and player attributes come from the current save.",
  "在队列中等待": "Waiting in the queue",
  "该实验不在等待中": "This experiment is not waiting",
  "该实验正在运行或已在队列中": "This experiment is running or already in the queue",
