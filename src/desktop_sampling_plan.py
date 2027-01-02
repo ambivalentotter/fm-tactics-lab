@@ -249,6 +249,29 @@ def _path(upper, drift, lower=None, miss=None, first=1.):
     return success, futile, bounds
 
 
+def _both_ways(upper, lower, first=1.):
+    """Chances of success and futility per look for a claim without an effect that is tested both ways:
+    it goes on while it is far enough from 0 on either side, which happens more often than on one."""
+    looks, times = len(upper), look_times(len(upper), first)
+    points, mass, success, futile, before = [0.], [1.], [], [], 0.
+    for i, t in enumerate(times):
+        root, step = math.sqrt(t), t - before
+        high = upper[i] * root
+        low = high if i == looks - 1 else min(max(0., lower[i]) * root, high)
+        above = lambda bound: _above(points, mass, step, 0, bound)
+        up = above(high) + sum(mass) - above(-high)
+        success.append(up)
+        futile.append(above(-low) - above(low))
+        if high - low < 1e-9:
+            rest = looks - 1 - i
+            return success + [0.] * rest, futile + [0.] * rest
+        ys, weights = _grid(low, high, .3 * math.sqrt(min(step, times[i + 1] - t)))
+        ys, weights = [-y for y in reversed(ys)] + ys, weights[::-1] + weights
+        mass = [p * w for p, w in zip(_advance(points, mass, step, 0, ys), weights)]
+        points, before = ys, t
+    return success, futile
+
+
 def _played(success, futile):
     """Chance that each look is reached."""
     reached, left = [], 1.
@@ -267,7 +290,8 @@ def stopping_rule(alpha, miss, looks, first=1.):
     success, futile, lower = _path(upper, drift, miss=miss, first=first)
     quiet = _path(upper, 0, lower=lower, first=first)
     return dict(upper=upper, lower=tuple(lower), drift=drift,
-                played_real=_played(success, futile), played_null=_played(*quiet[:2]))
+                played_real=_played(success, futile), played_null=_played(*quiet[:2]),
+                played_both=_played(*_both_ways(upper, lower, first)))
 
 
 @lru_cache(None)
@@ -494,7 +518,7 @@ def brief_cost(settings, briefs, real):
     claims, sizes = _claims(settings, range(len(briefs)), [(0, 1)] * len(briefs), [dict(b, kind='option') for b in briefs])
     for claim, job in zip(claims, briefs):
         claim['weight'] = 9 if job['kind'] == 'pair' else 1
-        claim['played'] = claim['rule']['played_real' if claims.index(claim) < real else 'played_null']
+        claim['played'] = claim['rule']['played_real' if claims.index(claim) < real else 'played_null' if job['sign'] else 'played_both']
     matches = baseline = looks = 0.
     for look in range(sizes['looks']):
         any_live = 1 - math.prod(1 - c['played'][look] for c in claims)
