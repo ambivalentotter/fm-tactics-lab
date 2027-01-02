@@ -208,6 +208,11 @@ class DataFolderTests(unittest.TestCase):
         self.assertEqual(found['labels'][groups['A']]['en'], '')
         self.assertEqual(found['labels'][groups['B']]['en'], 'own opposition instructions')
 
+    def test_a_manual_lab_has_a_list_for_its_report(self):
+        self.experiment('20270101_100000', tactic())
+        self.jobs['20270101_100000']['tactical_report'] = [{'variant': 'A'}]
+        self.assertIn('A', self.answer()['jobs']['20270101_100000'])
+
     def test_labels_last_and_a_list_has_them_too(self):
         changed = tactic(team_1=other(1))
         self.experiment('20270101_100000', tactic(), changed)

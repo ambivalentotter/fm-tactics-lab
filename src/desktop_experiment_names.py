@@ -199,8 +199,8 @@ def about(app, job):
         except DAMAGED:
             first = _document(job, next(iter(job['variant_names'])) + '.json')
         tested = _team(first, side)
-        chosen = ((job.get('tactical_report') or {}).get('best') or {}).get('options')
-        if kind == 'best' and chosen:
+        chosen = kind == 'best' and ((job.get('tactical_report') or {}).get('best') or {}).get('options')
+        if chosen:
             try:
                 from desktop_best_mode import found_scenario
                 found = words.content(found_scenario(app, settings, first, chosen)['teams'][side])

@@ -216,7 +216,7 @@ def played(app, job):
             found += [(str(number), entry['name'], entry['tactic'], None, None) for number, entry in enumerate(settings['tactics'])]
         else:
             add('start', first, side)
-        result = (job.get('tactical_report') or {}).get('result') or {}
+        result = _result(job)
         if first and 'best' in settings and result.get('options'):
             from desktop_best_mode import found_scenario
             add('found', found_scenario(app, settings, first, result['options']), side, job.get('name'), 'start')
@@ -267,9 +267,15 @@ def _book(app):
     return path, _books[str(path)]
 
 
+def _result(job):
+    """What a search found. The report of a manual lab is a list of its options."""
+    report = job.get('tactical_report')
+    return report.get('result') or {} if isinstance(report, dict) else {}
+
+
 def _stage(job):
     """Read again once it changes: a search finds its tactic at the end."""
-    result = (job.get('tactical_report') or {}).get('result') or {}
+    result = _result(job)
     return [job.get('name'), result.get('options'), job.get('started_from')]
 
 
