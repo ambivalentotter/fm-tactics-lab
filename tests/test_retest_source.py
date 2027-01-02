@@ -50,7 +50,7 @@ class RetestSourceTests(unittest.TestCase):
                     ENGINE_COMPATIBILITY={'resource_fingerprint':'fixture'},ENGINE_DLL_SHA256='fixture',FORK_VERSION=18,TELEMETRY_DLLS={'fixture'},
                     secrets=SimpleNamespace(token_hex=lambda _:str(len(jobs))),RUNS=root/'runs',NATIVE=native,
                     datetime=datetime,phase_inputs=SimpleNamespace(pack=lambda s,_:s),desktop_points=SimpleNamespace(saved=dict),CATALOG={},time=time,copy=copy,
-                    experiment_name=lambda n,f:n or f,experiment_context=desktop_experiment_context,
+                    experiment_name=lambda n,f:n or f,desktop_experiment_names=SimpleNamespace(for_run=lambda *_,**__:''),experiment_context=desktop_experiment_context,
                     profiles=SimpleNamespace(CONTROLLED_START={}),role_duty=SimpleNamespace(unknown=lambda *_:[]),
                     persist=lambda job:(job['_dir']/'summary.json').write_text(json.dumps({k:v for k,v in job.items() if not k.startswith('_')}),encoding='utf8'),
                     POOL=SimpleNamespace(submit=lambda *_:None),execute=lambda *_:None,waiting_stage=lambda job:None)

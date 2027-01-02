@@ -345,7 +345,7 @@
   "tests/test_results_fold.cjs": "9da39952bdc0719a0f014af3db54a7287a0f644ddba4c27cd6e39f124a96468a",
   "tests/test_resume.py": "e6f0c0d01173c64d45d5403b6682bf5f5159c257e17110864810dc23489e86ab",
   "tests/test_resume_progress.py": "57fcd94ba208365813019bef2b8be06b578d709776099ffa5aba5f87350ee43b",
-  "tests/test_retest_source.py": "d1f1e21d284741e4b87b1996126c3159b39355d10a054ca68ce9fb1b4ccf5ec8",
+  "tests/test_retest_source.py": "f1010bf5e75fa9660dcefe7ab7dae845adbc0a3b14ec1f221e23816a5b1e7cd2",
   "tests/test_role_duty.cjs": "4b8e37eb2556f7c4389ccbc526a764e13e78956f4ab493eaaab1b83f54e24f08",
   "tests/test_role_duty.py": "686e61e5fdde514165be6731a21a575d6702ba71661fe5a60e9f5e214caa5858",
   "tests/test_round_sizes.py": "68dc1b0aa880bfa69dda9b930dc0ca29e419bf94e3c08c5fb86ae5467fe7b436",
